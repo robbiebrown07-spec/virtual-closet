@@ -77,6 +77,10 @@ if (fs.existsSync(storePath)) {
   fs.writeFileSync(path.join(dataOutDir, 'closet-snapshot.json'), JSON.stringify(snapshot));
 }
 
+const privatePortrait = path.join(distDir, 'tryon/robbie_palette_portrait.jpg');
+if (fs.existsSync(privatePortrait)) {
+  fs.unlinkSync(privatePortrait);
+}
 fs.copyFileSync(path.join(distDir, 'index.html'), path.join(distDir, '404.html'));
 fs.writeFileSync(path.join(distDir, '.nojekyll'), '');
 console.log('3/3 Option A PWA bundle ready in dist/!');
