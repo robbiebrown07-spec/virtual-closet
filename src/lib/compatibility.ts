@@ -1,5 +1,16 @@
 import type { ClosetItem } from '../types';
-import { classifyTryOnSlot, matchItemToPalette, type OwnerColorPalette, type TryOnSlotKey } from './best-colors';
+import {
+  classifyTryOnSlot,
+  matchItemToPalette,
+  type OwnerColorPalette,
+  type TryOnSlotKey,
+} from './best-colors';
+import {
+  areMonochromaticBuckets,
+  inferItemMicroCategories,
+  inferItemStyles,
+  isTactileTextureItem,
+} from './style-taxonomy';
 
 export interface CompatibleItemMatch {
   item: ClosetItem;
@@ -13,6 +24,12 @@ export interface CompatibleSlotGroup {
   label: string;
   isFilled: boolean;
   matches: CompatibleItemMatch[];
+}
+
+export interface CompatibilityFilterOptions {
+  styleId?: string;
+  microCategoryId?: string;
+  combinationStyleId?: string;
 }
 
 function hexToRgb(hex: string): [number, number, number] {
@@ -107,12 +124,19 @@ function detectFormalityTier(item: ClosetItem, slot: TryOnSlotKey): FormalityTie
 
 function isBoldPattern(item: ClosetItem): boolean {
   const p = item.pattern;
-  if (p === 'Graphic' || p === 'Plaid / Check' || p === 'Stripe' || p === 'Micro-Print') {
+  if (
+    p === 'Graphic' ||
+    p === 'Tartan' ||
+    p === 'Plaid / Check' ||
+    p === 'Stripe' ||
+    p === 'Micro-Print'
+  ) {
     return true;
   }
   const txt = `${item.name} ${item.subcategory}`.toLowerCase();
   return (
     txt.includes('fair isle') ||
+    txt.includes('tartan') ||
     txt.includes('print') ||
     txt.includes('plaid') ||
     txt.includes('gingham') ||
@@ -153,16 +177,33 @@ const HARMONIOUS_COLOR_PAIRS: Record<string, string[]> = {
 };
 
 /**
- * Scores whether `candidate` (in `candSlot`) is menswear-compatible with the
- * currently selected `anchors` (`[slot, item][]`). Returns `null` if incompatible.
+ * Scores whether `candidate` (in `candSlot`) is compatible with the currently selected
+ * `anchors`, honoring optional `styleId`, `microCategoryId`, and `combinationStyleId`
+ * formulas (such as Monochromatic, Eclectic, High-Low Mix, Tonal, Sandwich Dressing, etc.).
  */
 export function scoreItemCompatibility(
   candidate: ClosetItem,
   candSlot: TryOnSlotKey,
   anchors: Array<{ slot: TryOnSlotKey; item: ClosetItem }>,
   palette: OwnerColorPalette,
+  options?: CompatibilityFilterOptions,
 ): CompatibleItemMatch | null {
   if (anchors.length === 0) return null;
+
+  const combo = options?.combinationStyleId && options.combinationStyleId !== 'All'
+    ? options.combinationStyleId
+    : undefined;
+  const targetStyle = options?.styleId && options.styleId !== 'All' ? options.styleId : undefined;
+  const targetMicro = options?.microCategoryId && options.microCategoryId !== 'All'
+    ? options.microCategoryId
+    : undefined;
+
+  if (targetStyle && !inferItemStyles(candidate).includes(targetStyle)) {
+    return null;
+  }
+  if (targetMicro && !inferItemMicroCategories(candidate).includes(targetMicro)) {
+    return null;
+  }
 
   let score = 55;
   let reason = 'Versatile match';
@@ -170,8 +211,10 @@ export function scoreItemCompatibility(
   const candSub = `${candidate.category} ${candidate.subcategory} ${candidate.name}`.toLowerCase();
   const candTier = detectFormalityTier(candidate, candSlot);
   const candRgb = hexToRgb(candidate.colorHex);
+  const candLuma = getLuminance(candRgb);
   const candBucket = detectColorBucket(candidate);
   const candBold = isBoldPattern(candidate);
+  const isHighLowOrEclectic = combo === 'high-low' || combo === 'eclectic';
 
   const anchorSlots = new Map<TryOnSlotKey, ClosetItem>();
   for (const a of anchors) anchorSlots.set(a.slot, a.item);
@@ -189,43 +232,62 @@ export function scoreItemCompatibility(
     );
   });
 
-  // 1. Formality & Silhouette Guardrails
+  // 1. Formality & Silhouette Guardrails (relaxed intentionally for High-Low Mix & Eclectic!)
   if (hasTailoredAnchor) {
-    if (
-      candTier === 0 ||
-      candSub.includes('short') ||
-      candSub.includes('swim') ||
-      candSub.includes('running') ||
-      candSub.includes('hoodie') ||
-      candSub.includes('t-shirt') ||
-      candSub.includes('tee') ||
-      candSub.includes('cap') ||
-      candSub.includes('beanie')
-    ) {
+    if (candSub.includes('swim') || candSub.includes('trunk') || candSub.includes('slide')) {
       return null;
     }
-    if (candTier >= 2) {
-      score += 16;
-      reason = 'Tailored smart-casual fit';
+    if (!isHighLowOrEclectic) {
+      if (
+        candTier === 0 ||
+        candSub.includes('short') ||
+        candSub.includes('running') ||
+        candSub.includes('hoodie') ||
+        candSub.includes('t-shirt') ||
+        candSub.includes('tee') ||
+        candSub.includes('cap') ||
+        candSub.includes('beanie')
+      ) {
+        return null;
+      }
+      if (candTier >= 2) {
+        score += 16;
+        reason = 'Tailored smart-casual fit';
+      }
+    } else if (candTier <= 1) {
+      score += 28;
+      reason = combo === 'high-low' ? 'High-low tailored + casual contrast' : 'Eclectic smart-casual mix';
     }
   }
 
   if (hasSportOrShortsAnchor) {
-    if (
-      candTier === 3 ||
-      candSlot === 'neckwear' ||
-      candSub.includes('blazer') ||
-      candSub.includes('suit') ||
-      candSub.includes('topcoat') ||
-      candSub.includes('parka') ||
-      candSub.includes('dress') ||
-      candSub.includes('oxford shoe')
-    ) {
+    if (candSub.includes('suit') || candSlot === 'neckwear') {
       return null;
     }
-    if (candSub.includes('polo') || candSub.includes('tee') || candSub.includes('sneaker') || candSub.includes('woven') || candSub.includes('sunglass')) {
-      score += 14;
-      reason = 'Relaxed warm-weather pairing';
+    if (!isHighLowOrEclectic) {
+      if (
+        candTier === 3 ||
+        candSub.includes('blazer') ||
+        candSub.includes('topcoat') ||
+        candSub.includes('parka') ||
+        candSub.includes('dress') ||
+        candSub.includes('oxford shoe')
+      ) {
+        return null;
+      }
+      if (
+        candSub.includes('polo') ||
+        candSub.includes('tee') ||
+        candSub.includes('sneaker') ||
+        candSub.includes('woven') ||
+        candSub.includes('sunglass')
+      ) {
+        score += 14;
+        reason = 'Relaxed warm-weather pairing';
+      }
+    } else if (candTier === 3) {
+      score += 26;
+      reason = 'High-low tailored piece over casual base';
     }
   }
 
@@ -234,13 +296,13 @@ export function scoreItemCompatibility(
     const topIt = anchorSlots.get('top')!;
     const topSub = `${topIt.subcategory} ${topIt.name}`.toLowerCase();
     const topIsTee = topSub.includes('t-shirt') || topSub.includes('tee');
-    if (topIsTee && (candSub.includes('suit') || candSub.includes('quarter'))) {
+    if (topIsTee && (candSub.includes('suit') || candSub.includes('quarter')) && !isHighLowOrEclectic) {
       return null;
     }
     if (!topIsTee && (candSub.includes('blazer') || candSub.includes('quarter') || candSub.includes('crewneck') || candSub.includes('jacket'))) {
       score += 18;
       reason = `Layers cleanly over ${topIt.subcategory || 'shirt'}`;
-    } else if (topIsTee && (candSub.includes('jacket') || candSub.includes('fleece') || candSub.includes('chore') || candSub.includes('hoodie'))) {
+    } else if (topIsTee && (candSub.includes('jacket') || candSub.includes('fleece') || candSub.includes('chore') || candSub.includes('hoodie') || (isHighLowOrEclectic && candSub.includes('blazer')))) {
       score += 18;
       reason = `Wears open over ${topIt.subcategory || 'tee'}`;
     }
@@ -250,12 +312,19 @@ export function scoreItemCompatibility(
     const outIt = anchorSlots.get('outer')!;
     const outSub = `${outIt.subcategory} ${outIt.name}`.toLowerCase();
     const candIsTee = candSub.includes('t-shirt') || candSub.includes('tee');
-    if (candIsTee && (outIt.category === 'Tailoring & Formal' || outSub.includes('suit') || outSub.includes('quarter'))) {
+    if (
+      candIsTee &&
+      (outIt.category === 'Tailoring & Formal' || outSub.includes('suit') || outSub.includes('quarter')) &&
+      !isHighLowOrEclectic
+    ) {
       return null;
     }
     if (!candIsTee) {
       score += 16;
       reason = `Collar frames ${outIt.subcategory || 'outer layer'}`;
+    } else if (isHighLowOrEclectic) {
+      score += 22;
+      reason = `Relaxed tee under ${outIt.subcategory || 'blazer'}`;
     }
   }
 
@@ -287,10 +356,10 @@ export function scoreItemCompatibility(
         continue;
       }
       const otherTone = detectLeatherTone(other);
-      if (candTone === 'black' && (otherTone === 'brown' || otherTone === 'tan') && !isWovenOrRope) {
+      if (candTone === 'black' && (otherTone === 'brown' || otherTone === 'tan') && !isWovenOrRope && combo !== 'eclectic') {
         return null;
       }
-      if ((candTone === 'brown' || candTone === 'tan') && otherTone === 'black' && !isWovenOrRope) {
+      if ((candTone === 'brown' || candTone === 'tan') && otherTone === 'black' && !isWovenOrRope && combo !== 'eclectic') {
         return null;
       }
       if (candTone !== 'neutral' && candTone === otherTone) {
@@ -306,26 +375,38 @@ export function scoreItemCompatibility(
     }
   }
 
-  // 4. Pattern Clash Prevention & Garment Color Contrast
+  // 4. Pattern & Color Harmony (with Combination Style Formula Overrides!)
+  const allowMonochromaticSameHue =
+    combo === 'monochromatic' ||
+    combo === 'tonal' ||
+    combo === 'indigo-tonal' ||
+    combo === 'dark-sleek' ||
+    combo === 'column-of-color';
+
   const garmentSlots: TryOnSlotKey[] = ['top', 'outer', 'bottom', 'neckwear'];
   if (garmentSlots.includes(candSlot)) {
     for (const a of anchors) {
       if (!garmentSlots.includes(a.slot) || a.slot === candSlot) continue;
 
-      // Never clash two bold patterns right next to each other
       if (candBold && isBoldPattern(a.item)) {
-        return null;
-      }
-      if (!candBold && isBoldPattern(a.item)) {
+        if (combo === 'eclectic') {
+          score += 26;
+          reason = `Eclectic pattern-play with ${a.item.pattern.toLowerCase()}`;
+        } else {
+          return null;
+        }
+      } else if (!candBold && isBoldPattern(a.item)) {
         score += 14;
         reason = `Solid anchor balances ${a.item.pattern.toLowerCase()}`;
+      } else if (candBold && combo === 'eclectic') {
+        score += 20;
+        reason = 'Expressive statement motif';
       }
 
       const aRgb = hexToRgb(a.item.colorHex);
       const dist = colorDistance(candRgb, aRgb);
       const aBucket = detectColorBucket(a.item);
 
-      // Avoid muddy near-identical top + bottom twins (except deliberate matched suiting!)
       const isMatchedSuit =
         (candSlot === 'bottom' && a.slot === 'outer' && candSub.includes('suit') && a.item.category === 'Tailoring & Formal') ||
         (candSlot === 'outer' && a.slot === 'bottom' && a.item.subcategory.toLowerCase().includes('suit') && candidate.category === 'Tailoring & Formal');
@@ -336,24 +417,24 @@ export function scoreItemCompatibility(
         continue;
       }
 
-      if (
-        ((candSlot === 'bottom' && (a.slot === 'top' || a.slot === 'outer')) ||
-          ((candSlot === 'top' || candSlot === 'outer') && a.slot === 'bottom')) &&
-        (dist < 32 || (candBucket === aBucket && candBucket !== 'black'))
-      ) {
-        return null;
-      }
-
-      // Layer contrast between `top` and `outer`
-      if (
-        ((candSlot === 'top' && a.slot === 'outer') || (candSlot === 'outer' && a.slot === 'top')) &&
-        dist < 28
-      ) {
-        return null;
+      if (!allowMonochromaticSameHue) {
+        if (
+          ((candSlot === 'bottom' && (a.slot === 'top' || a.slot === 'outer')) ||
+            ((candSlot === 'top' || candSlot === 'outer') && a.slot === 'bottom')) &&
+          (dist < 32 || (candBucket === aBucket && candBucket !== 'black'))
+        ) {
+          return null;
+        }
+        if (
+          ((candSlot === 'top' && a.slot === 'outer') || (candSlot === 'outer' && a.slot === 'top')) &&
+          dist < 28
+        ) {
+          return null;
+        }
       }
 
       const goodPartners = HARMONIOUS_COLOR_PAIRS[aBucket] ?? HARMONIOUS_COLOR_PAIRS.neutral;
-      if (goodPartners.includes(candBucket)) {
+      if (goodPartners.includes(candBucket) || (allowMonochromaticSameHue && areMonochromaticBuckets(candBucket, aBucket))) {
         score += 18;
         if (reason === 'Versatile match') {
           reason = `Pairs with ${a.item.color}`;
@@ -363,7 +444,6 @@ export function scoreItemCompatibility(
       }
     }
   } else {
-    // Accessories (eyewear, hats, watches, belts) — reward harmony with anchor garment colors
     for (const a of anchors) {
       const aBucket = detectColorBucket(a.item);
       if (candBucket === aBucket || ['brown', 'tan', 'black', 'grey', 'navy'].includes(candBucket)) {
@@ -372,7 +452,169 @@ export function scoreItemCompatibility(
     }
   }
 
-  // 5. Flattering Color Palette Bonus
+  // 5. Explicit Combination Style Formula Scoring!
+  if (combo) {
+    const primaryAnchor =
+      anchorSlots.get('outer') ??
+      anchorSlots.get('top') ??
+      anchorSlots.get('bottom') ??
+      anchors[0].item;
+    const primaryBucket = detectColorBucket(primaryAnchor);
+    const primaryLuma = getLuminance(hexToRgb(primaryAnchor.colorHex));
+
+    switch (combo) {
+      case 'monochromatic': {
+        if (garmentSlots.includes(candSlot)) {
+          if (!areMonochromaticBuckets(candBucket, primaryBucket)) return null;
+          score += 34;
+          reason = `Monochromatic ${primaryAnchor.color.toLowerCase()} family`;
+        }
+        break;
+      }
+      case 'tonal': {
+        if (!['white', 'sand', 'camel', 'grey', 'green', 'brown'].includes(candBucket)) return null;
+        score += 28;
+        reason = 'Soft tonal neutral layering';
+        break;
+      }
+      case 'eclectic': {
+        if (candBold || isTactileTextureItem(candidate)) {
+          score += 24;
+          reason = candBold ? 'Eclectic pattern-play piece' : 'Eclectic tactile texture';
+        }
+        break;
+      }
+      case 'high-low': {
+        const anchorTiers = anchors.map((a) => detectFormalityTier(a.item, a.slot));
+        const hasFormal = anchorTiers.some((t) => t >= 3);
+        const hasCasual = anchorTiers.some((t) => t <= 1);
+        if (hasFormal && candTier <= 1) {
+          score += 30;
+          reason = 'Relaxed counterbalance to tailoring';
+        } else if (hasCasual && candTier >= 2) {
+          score += 30;
+          reason = 'Elevated piece over casual anchor';
+        }
+        break;
+      }
+      case 'high-contrast': {
+        if (garmentSlots.includes(candSlot)) {
+          const delta = Math.abs(candLuma - primaryLuma);
+          if (delta < 55) return null;
+          score += 30;
+          reason = 'Crisp light-against-dark contrast';
+        }
+        break;
+      }
+      case 'complementary': {
+        const compMap: Record<string, string[]> = {
+          navy: ['camel', 'rust', 'sand'],
+          blue: ['camel', 'rust', 'brown'],
+          green: ['camel', 'rust', 'sand'],
+          camel: ['navy', 'blue', 'green'],
+          rust: ['navy', 'blue', 'green', 'grey'],
+          grey: ['rust', 'camel', 'navy'],
+        };
+        const targets = compMap[primaryBucket] ?? ['camel', 'navy', 'rust'];
+        if (garmentSlots.includes(candSlot) && targets.includes(candBucket)) {
+          score += 30;
+          reason = `Complementary color-pop against ${primaryAnchor.color.toLowerCase()}`;
+        }
+        break;
+      }
+      case 'analogous': {
+        const coolGroup = ['navy', 'blue', 'green', 'white'];
+        const warmGroup = ['camel', 'sand', 'brown', 'rust', 'white'];
+        const inSameWheel =
+          (coolGroup.includes(primaryBucket) && coolGroup.includes(candBucket)) ||
+          (warmGroup.includes(primaryBucket) && warmGroup.includes(candBucket));
+        if (garmentSlots.includes(candSlot) && !inSameWheel) return null;
+        score += 26;
+        reason = 'Analogous color-wheel flow';
+        break;
+      }
+      case 'texture-rich': {
+        if (isTactileTextureItem(candidate)) {
+          score += 28;
+          reason = 'Rich tactile weave layer';
+        } else if (garmentSlots.includes(candSlot)) {
+          score -= 10;
+        }
+        break;
+      }
+      case 'column-of-color': {
+        const topA = anchorSlots.get('top');
+        const btmA = anchorSlots.get('bottom');
+        if (candSlot === 'bottom' && topA) {
+          if (!areMonochromaticBuckets(candBucket, detectColorBucket(topA))) return null;
+          score += 32;
+          reason = `Forms continuous color column with ${topA.color.toLowerCase()} top`;
+        } else if (candSlot === 'top' && btmA) {
+          if (!areMonochromaticBuckets(candBucket, detectColorBucket(btmA))) return null;
+          score += 32;
+          reason = `Forms continuous color column with ${btmA.color.toLowerCase()} bottom`;
+        } else if (candSlot === 'outer' && (topA || btmA)) {
+          const baseB = detectColorBucket((topA ?? btmA)!);
+          if (areMonochromaticBuckets(candBucket, baseB)) return null;
+          score += 30;
+          reason = 'Contrasting outer frame over inner color column';
+        }
+        break;
+      }
+      case 'sandwich': {
+        const upperA = anchorSlots.get('outer') ?? anchorSlots.get('top');
+        const shoeA = anchorSlots.get('shoes');
+        if (candSlot === 'shoes' && upperA) {
+          if (!areMonochromaticBuckets(candBucket, detectColorBucket(upperA))) return null;
+          score += 34;
+          reason = `Sandwich method — echoes ${upperA.color.toLowerCase()} top`;
+        } else if ((candSlot === 'top' || candSlot === 'outer') && shoeA) {
+          if (!areMonochromaticBuckets(candBucket, detectColorBucket(shoeA))) return null;
+          score += 34;
+          reason = `Sandwich method — echoes ${shoeA.color.toLowerCase()} shoes`;
+        } else if (candSlot === 'bottom' && upperA) {
+          if (areMonochromaticBuckets(candBucket, detectColorBucket(upperA))) return null;
+          score += 26;
+          reason = 'Contrasting middle layer for sandwich method';
+        }
+        break;
+      }
+      case 'earth-woods': {
+        if (!['green', 'camel', 'sand', 'brown', 'rust'].includes(candBucket)) return null;
+        score += 26;
+        reason = 'Organic earth & woodland palette';
+        break;
+      }
+      case 'coastal-cool': {
+        if (garmentSlots.includes(candSlot) && !['navy', 'blue', 'white', 'sand'].includes(candBucket)) {
+          return null;
+        }
+        score += 26;
+        reason = 'Breezy coastal-cool palette';
+        break;
+      }
+      case 'indigo-tonal': {
+        if (garmentSlots.includes(candSlot) && !['navy', 'blue', 'white'].includes(candBucket)) {
+          return null;
+        }
+        score += 28;
+        reason = 'Layered indigo & chambray harmony';
+        break;
+      }
+      case 'dark-sleek': {
+        if (garmentSlots.includes(candSlot) && !['black', 'grey', 'navy', 'brown'].includes(candBucket)) {
+          return null;
+        }
+        score += 28;
+        reason = 'Sleek dark-monochrome tone';
+        break;
+      }
+      default:
+        break;
+    }
+  }
+
+  // 6. Flattering Color Palette Bonus
   const palMatch = matchItemToPalette(candidate, palette);
   if (palMatch && palMatch.isStrongMatch) {
     score += 9;
@@ -393,6 +635,7 @@ export function getCompatibleRecommendationsBySlot(
   selectedSlots: Record<string, string | null>,
   slotDefs: Array<{ key: TryOnSlotKey; label: string }>,
   palette: OwnerColorPalette,
+  options?: CompatibilityFilterOptions,
 ): CompatibleSlotGroup[] {
   const byId = new Map<string, ClosetItem>();
   for (const it of allItems) {
@@ -411,7 +654,6 @@ export function getCompatibleRecommendationsBySlot(
   const groups: CompatibleSlotGroup[] = [];
   for (const s of slotDefs) {
     const isFilled = Boolean(selectedSlots[s.key]);
-    // Score against all OTHER selected anchors (or all anchors when slot is unfilled)
     const anchorsForSlot = allAnchors.filter((a) => a.slot !== s.key);
     const effectiveAnchors = anchorsForSlot.length > 0 ? anchorsForSlot : allAnchors;
 
@@ -421,7 +663,7 @@ export function getCompatibleRecommendationsBySlot(
 
     const matches: CompatibleItemMatch[] = [];
     for (const cand of candidates) {
-      const m = scoreItemCompatibility(cand, s.key, effectiveAnchors, palette);
+      const m = scoreItemCompatibility(cand, s.key, effectiveAnchors, palette, options);
       if (m) matches.push(m);
     }
 
@@ -436,7 +678,6 @@ export function getCompatibleRecommendationsBySlot(
     }
   }
 
-  // Show unfilled clothing types first so the user immediately sees what completes the outfit!
   groups.sort((a, b) => Number(a.isFilled) - Number(b.isFilled));
   return groups;
 }

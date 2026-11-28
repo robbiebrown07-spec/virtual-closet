@@ -29,6 +29,7 @@ interface GeminiStylistBarProps {
   savedOutfits: SavedOutfit[];
   trips: PackingTrip[];
   openSignal?: number;
+  queuedPrompt?: { id: number; text: string } | null;
   onWearOutfitSlots: (slots: Record<string, string | null>) => void;
   onSaveOutfitPackage: (
     name: string,
@@ -61,6 +62,7 @@ export const GeminiStylistBar: React.FC<GeminiStylistBarProps> = ({
   savedOutfits,
   trips,
   openSignal = 0,
+  queuedPrompt = null,
   onWearOutfitSlots,
   onSaveOutfitPackage,
   onAddOutfitToSuitcase,
@@ -220,6 +222,15 @@ export const GeminiStylistBar: React.FC<GeminiStylistBarProps> = ({
       setBusy(false);
     }
   };
+
+  const lastQueuedIdRef = useRef<number>(0);
+  useEffect(() => {
+    if (queuedPrompt && queuedPrompt.id !== lastQueuedIdRef.current) {
+      lastQueuedIdRef.current = queuedPrompt.id;
+      void runSearch(queuedPrompt.text);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [queuedPrompt]);
 
   const togglePinItem = (item: ClosetItem) => {
     const sl = classifyTryOnSlot(item);

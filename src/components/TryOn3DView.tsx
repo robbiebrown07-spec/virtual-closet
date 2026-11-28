@@ -19,6 +19,19 @@ import {
 } from '../lib/best-colors';
 import { getCompatibleRecommendationsBySlot } from '../lib/compatibility';
 import type { OutfitOccasion, SavedOutfit } from '../lib/persistence';
+import {
+  COMBINATION_STYLE_DEFINITIONS,
+  inferItemMicroCategories,
+  inferItemStyles,
+  itemMatchesCombinationStyleInCloset,
+  MICRO_CATEGORY_DEFINITIONS,
+  MICRO_CATEGORY_GROUPS,
+  outfitMatchesCombinationStyle,
+  outfitMatchesMicroCategory,
+  outfitMatchesStyle,
+  STYLE_DEFINITIONS,
+  STYLE_GROUPS,
+} from '../lib/style-taxonomy';
 import type { LightboxImageTarget } from './ImageLightboxModal';
 
 interface TryOn3DViewProps {
@@ -272,6 +285,101 @@ const STUDIO_LOOKS: StudioLook[] = [
     },
     url: tryonUrl('blz_000_nat.jpg'),
   },
+  {
+    id: 'preppy-tartan-layered',
+    title: 'Preppy Tartan Mallard Knit over Sky Oxford',
+    subtitle: 'Preppy / Ivy · Tartan & Critter jacquard + tan chinos',
+    weather: 'Mild',
+    formality: 'Smart Casual',
+    occasion: 'Weekend',
+    slots: {
+      top: 'drive-8898',
+      outer: 'drive-9110',
+      bottom: 'drive-8768',
+      shoes: 'drive-9039',
+      eyewear: null,
+      belt: 'drive-8776',
+      watch: 'drive-8772',
+      neckwear: null,
+      hat: null,
+    },
+  },
+  {
+    id: 'monochromatic-navy',
+    title: 'Monochromatic Navy Blazer, Linen Shirt & Indigo',
+    subtitle: 'Monochromatic · Layered navy, slate & indigo tones',
+    weather: 'Mild',
+    formality: 'Smart Casual',
+    occasion: 'Date Night',
+    slots: {
+      top: 'drive-8900',
+      outer: 'drive-8861',
+      bottom: 'drive-8840',
+      shoes: 'drive-9040',
+      eyewear: null,
+      belt: 'drive-8942',
+      watch: 'drive-9070',
+      neckwear: null,
+      hat: null,
+    },
+  },
+  {
+    id: 'eclectic-corduroy-gingham',
+    title: 'Eclectic Corduroy Sport Coat & Gingham Check',
+    subtitle: 'Eclectic / Academic · Ribbed corduroy + gingham + repp tie',
+    weather: 'Cold',
+    formality: 'Smart Casual',
+    occasion: 'Work',
+    slots: {
+      top: 'drive-8911',
+      outer: 'drive-8876',
+      bottom: 'drive-8840',
+      shoes: 'drive-9039',
+      eyewear: 'drive-9036',
+      belt: 'drive-8942',
+      watch: 'drive-8772',
+      neckwear: 'drive-9104',
+      hat: null,
+    },
+  },
+  {
+    id: 'high-low-tweed-tee',
+    title: 'High-Low Grey Tweed Blazer, White Tee & Denim',
+    subtitle: 'High-Low Mix · Tailored wool tweed relaxed with tee & sneakers',
+    weather: 'Mild',
+    formality: 'Casual',
+    occasion: 'Date Night',
+    slots: {
+      top: 'drive-8817',
+      outer: 'drive-8867',
+      bottom: 'drive-8840',
+      shoes: 'drive-9040',
+      eyewear: null,
+      belt: null,
+      watch: 'drive-9070',
+      neckwear: null,
+      hat: null,
+    },
+  },
+  {
+    id: 'tonal-seawool-camel',
+    title: 'Tonal Oatmeal Seawool Knit & Tan Chinos',
+    subtitle: 'Tonal Neutrals · Quiet-luxury oatmeal, camel & woven leather',
+    weather: 'Mild',
+    formality: 'Smart Casual',
+    occasion: 'Weekend',
+    slots: {
+      top: null,
+      outer: 'drive-9108',
+      bottom: 'drive-8768',
+      shoes: 'drive-9040',
+      eyewear: null,
+      belt: 'drive-8776',
+      watch: 'drive-8772',
+      neckwear: null,
+      hat: null,
+    },
+  },
 ];
 
 const HERO_UPPER_URLS: Record<string, string> = {
@@ -327,6 +435,9 @@ export const TryOn3DView: React.FC<TryOn3DViewProps> = ({
   const [activeSlot, setActiveSlot] = useState<TryOnSlotKey>('top');
   const [slotSearch, setSlotSearch] = useState<string>('');
   const [bestColorsOnly, setBestColorsOnly] = useState<boolean>(false);
+  const [mixerStyleFilter, setMixerStyleFilter] = useState<string>('All');
+  const [mixerMicroFilter, setMixerMicroFilter] = useState<string>('All');
+  const [mixerComboFilter, setMixerComboFilter] = useState<string>('All');
   const [compatibleOnly, setCompatibleOnly] = useState<boolean>(false);
   const [compatSlotView, setCompatSlotView] = useState<'all' | TryOnSlotKey>('all');
   const [expandedCompatSlots, setExpandedCompatSlots] = useState<Record<string, boolean>>({});
@@ -334,11 +445,16 @@ export const TryOn3DView: React.FC<TryOn3DViewProps> = ({
   const [activeLookId, setActiveLookId] = useState<string>('quince');
   const [studioWeatherFilter, setStudioWeatherFilter] = useState<'All' | StudioWeather>('All');
   const [studioFormalityFilter, setStudioFormalityFilter] = useState<'All' | StudioFormality>('All');
+  const [studioStyleFilter, setStudioStyleFilter] = useState<string>('All');
+  const [studioMicroFilter, setStudioMicroFilter] = useState<string>('All');
+  const [studioComboFilter, setStudioComboFilter] = useState<string>('All');
 
   const [saveComposerOpen, setSaveComposerOpen] = useState<boolean>(false);
   const [newOutfitName, setNewOutfitName] = useState<string>('');
   const [newOutfitOccasion, setNewOutfitOccasion] = useState<OutfitOccasion>('Weekend');
   const [occasionFilter, setOccasionFilter] = useState<'All' | OutfitOccasion>('All');
+  const [savedStyleFilter, setSavedStyleFilter] = useState<string>('All');
+  const [savedComboFilter, setSavedComboFilter] = useState<string>('All');
   const [layerStyleOverride, setLayerStyleOverride] = useState<'auto' | 'open' | 'closed'>('auto');
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -2057,8 +2173,22 @@ export const TryOn3DView: React.FC<TryOn3DViewProps> = ({
     }
   }, [owner, mode, activeLookId, onZoomImage]);
 
+  const activeWornEntries = useMemo(() => {
+    const list: Array<{ slot: TryOnSlotKey; item: ClosetItem }> = [];
+    for (const s of SLOT_TABS) {
+      const id = selectedSlots[s.key];
+      const it = id ? itemsById.get(id) : undefined;
+      if (it) list.push({ slot: s.key, item: it });
+    }
+    return list;
+  }, [selectedSlots, itemsById]);
+
   const compatibleGroups = useMemo(() => {
-    const rawGroups = getCompatibleRecommendationsBySlot(items, selectedSlots, SLOT_TABS, palette);
+    const rawGroups = getCompatibleRecommendationsBySlot(items, selectedSlots, SLOT_TABS, palette, {
+      styleId: mixerStyleFilter,
+      microCategoryId: mixerMicroFilter,
+      combinationStyleId: mixerComboFilter,
+    });
     const q = slotSearch.trim().toLowerCase();
     return rawGroups
       .map((g) => ({
@@ -2075,7 +2205,17 @@ export const TryOn3DView: React.FC<TryOn3DViewProps> = ({
         }),
       }))
       .filter((g) => g.matches.length > 0);
-  }, [items, selectedSlots, palette, slotSearch, bestColorsOnly, paletteMatches]);
+  }, [
+    items,
+    selectedSlots,
+    palette,
+    slotSearch,
+    bestColorsOnly,
+    paletteMatches,
+    mixerStyleFilter,
+    mixerMicroFilter,
+    mixerComboFilter,
+  ]);
 
   const totalCompatibleCount = useMemo(
     () => compatibleGroups.reduce((acc, g) => acc + g.matches.length, 0),
@@ -2088,6 +2228,15 @@ export const TryOn3DView: React.FC<TryOn3DViewProps> = ({
       if (it.archived) return false;
       if (classifyTryOnSlot(it) !== activeSlot) return false;
       if (bestColorsOnly && !paletteMatches.has(it.id)) return false;
+      if (mixerStyleFilter !== 'All' && !inferItemStyles(it).includes(mixerStyleFilter)) {
+        return false;
+      }
+      if (mixerMicroFilter !== 'All' && !inferItemMicroCategories(it).includes(mixerMicroFilter)) {
+        return false;
+      }
+      if (mixerComboFilter !== 'All' && !itemMatchesCombinationStyleInCloset(it, mixerComboFilter)) {
+        return false;
+      }
       if (!q) return true;
       return (
         it.name.toLowerCase().includes(q) ||
@@ -2096,17 +2245,16 @@ export const TryOn3DView: React.FC<TryOn3DViewProps> = ({
         it.subcategory.toLowerCase().includes(q)
       );
     });
-  }, [items, activeSlot, slotSearch, bestColorsOnly, paletteMatches]);
-
-  const activeWornEntries = useMemo(() => {
-    const list: Array<{ slot: TryOnSlotKey; item: ClosetItem }> = [];
-    for (const s of SLOT_TABS) {
-      const id = selectedSlots[s.key];
-      const it = id ? itemsById.get(id) : undefined;
-      if (it) list.push({ slot: s.key, item: it });
-    }
-    return list;
-  }, [selectedSlots, itemsById]);
+  }, [
+    items,
+    activeSlot,
+    slotSearch,
+    bestColorsOnly,
+    paletteMatches,
+    mixerStyleFilter,
+    mixerMicroFilter,
+    mixerComboFilter,
+  ]);
 
   const filteredStudioLooks = useMemo(
     () =>
@@ -2115,9 +2263,32 @@ export const TryOn3DView: React.FC<TryOn3DViewProps> = ({
         if (studioFormalityFilter !== 'All' && look.formality !== studioFormalityFilter) {
           return false;
         }
+        const lookItems = Object.values(look.slots)
+          .filter((id): id is string => Boolean(id))
+          .map((id) => itemsById.get(id))
+          .filter((x): x is ClosetItem => Boolean(x));
+        if (studioStyleFilter !== 'All' && !outfitMatchesStyle(lookItems, studioStyleFilter)) {
+          return false;
+        }
+        if (studioMicroFilter !== 'All' && !outfitMatchesMicroCategory(lookItems, studioMicroFilter)) {
+          return false;
+        }
+        if (
+          studioComboFilter !== 'All' &&
+          !outfitMatchesCombinationStyle(lookItems, studioComboFilter)
+        ) {
+          return false;
+        }
         return true;
       }),
-    [studioWeatherFilter, studioFormalityFilter],
+    [
+      studioWeatherFilter,
+      studioFormalityFilter,
+      studioStyleFilter,
+      studioMicroFilter,
+      studioComboFilter,
+      itemsById,
+    ],
   );
 
   const savedOutfitNames = useMemo(
@@ -2127,10 +2298,24 @@ export const TryOn3DView: React.FC<TryOn3DViewProps> = ({
 
   const filteredSavedOutfits = useMemo(
     () =>
-      savedOutfits.filter((o) =>
-        occasionFilter === 'All' ? true : (o.occasion ?? 'Weekend') === occasionFilter,
-      ),
-    [savedOutfits, occasionFilter],
+      savedOutfits.filter((o) => {
+        if (occasionFilter !== 'All' && (o.occasion ?? 'Weekend') !== occasionFilter) return false;
+        const pieceList = Object.values(o.slots)
+          .filter((id): id is string => Boolean(id))
+          .map((id) => itemsById.get(id))
+          .filter((it): it is ClosetItem => Boolean(it));
+        if (savedStyleFilter !== 'All' && !outfitMatchesStyle(pieceList, savedStyleFilter)) {
+          return false;
+        }
+        if (
+          savedComboFilter !== 'All' &&
+          !outfitMatchesCombinationStyle(pieceList, savedComboFilter)
+        ) {
+          return false;
+        }
+        return true;
+      }),
+    [savedOutfits, occasionFilter, savedStyleFilter, savedComboFilter, itemsById],
   );
 
   const handleCommitSaveOutfit = (e: React.FormEvent) => {
@@ -2438,7 +2623,7 @@ export const TryOn3DView: React.FC<TryOn3DViewProps> = ({
                 </button>
               </div>
 
-              <div style={{ display: 'flex', gap: 6, overflowX: 'auto', paddingBottom: 8, marginBottom: 12 }}>
+              <div style={{ display: 'flex', gap: 6, overflowX: 'auto', paddingBottom: 6, marginBottom: 8 }}>
                 {(['All', ...OCCASIONS] as const).map((occ) => (
                   <button
                     key={occ}
@@ -2452,9 +2637,55 @@ export const TryOn3DView: React.FC<TryOn3DViewProps> = ({
                 ))}
               </div>
 
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 12 }}>
+                <select
+                  className="filter-bar__select"
+                  value={savedStyleFilter}
+                  onChange={(e) => setSavedStyleFilter(e.target.value)}
+                  aria-label="Filter saved outfits by style"
+                >
+                  <option value="All">All Styles</option>
+                  {STYLE_GROUPS.map((grp) => (
+                    <optgroup key={grp} label={grp}>
+                      {STYLE_DEFINITIONS.filter((s) => s.group === grp).map((s) => (
+                        <option key={s.id} value={s.id}>
+                          {s.label}
+                        </option>
+                      ))}
+                    </optgroup>
+                  ))}
+                </select>
+                <select
+                  className="filter-bar__select"
+                  value={savedComboFilter}
+                  onChange={(e) => setSavedComboFilter(e.target.value)}
+                  aria-label="Filter saved outfits by combination style"
+                >
+                  <option value="All">All Combination Styles</option>
+                  {COMBINATION_STYLE_DEFINITIONS.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.label}
+                    </option>
+                  ))}
+                </select>
+                {(savedStyleFilter !== 'All' || savedComboFilter !== 'All' || occasionFilter !== 'All') && (
+                  <button
+                    type="button"
+                    className="btn btn--sm"
+                    onClick={() => {
+                      setOccasionFilter('All');
+                      setSavedStyleFilter('All');
+                      setSavedComboFilter('All');
+                    }}
+                  >
+                    Reset
+                  </button>
+                )}
+              </div>
+
               {filteredSavedOutfits.length === 0 ? (
                 <div style={{ padding: '28px 16px', textAlign: 'center', color: 'var(--ink-2)', fontSize: 13.5 }}>
-                  No saved outfits yet. Pick clothing &amp; accessories in <strong>Build an Outfit</strong> and tap{' '}
+                  No saved outfits match these filters. Pick clothing &amp; accessories in <strong>Build an Outfit</strong> and tap{' '}
                   <strong>Save Look</strong>.
                 </div>
               ) : (
@@ -2546,8 +2777,8 @@ export const TryOn3DView: React.FC<TryOn3DViewProps> = ({
             </div>
           ) : mode === 'studio' && owner === 'robbie' ? (
             <div style={{ display: 'grid', gap: 10, minWidth: 0 }}>
-              {/* Weather & Formality Filter Bars */}
-              <div style={{ display: 'grid', gap: 8, paddingBottom: 6, borderBottom: '1px solid var(--line)' }}>
+              {/* Weather, Formality, Style, Motif & Combination Style Filter Bars */}
+              <div style={{ display: 'grid', gap: 8, paddingBottom: 8, borderBottom: '1px solid var(--line)' }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 6, overflowX: 'auto' }}>
                   <span style={{ fontSize: 12, fontWeight: 600, color: 'var(--ink-2)', flexShrink: 0 }}>
                     Weather:
@@ -2602,11 +2833,63 @@ export const TryOn3DView: React.FC<TryOn3DViewProps> = ({
                     </button>
                   ))}
                 </div>
+
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                  <select
+                    className="filter-bar__select"
+                    value={studioStyleFilter}
+                    onChange={(e) => setStudioStyleFilter(e.target.value)}
+                    aria-label="Filter pre-made outfits by style"
+                  >
+                    <option value="All">Style: All (Preppy, Quiet Luxury…)</option>
+                    {STYLE_GROUPS.map((grp) => (
+                      <optgroup key={grp} label={grp}>
+                        {STYLE_DEFINITIONS.filter((s) => s.group === grp).map((s) => (
+                          <option key={s.id} value={s.id}>
+                            {s.label}
+                          </option>
+                        ))}
+                      </optgroup>
+                    ))}
+                  </select>
+
+                  <select
+                    className="filter-bar__select"
+                    value={studioMicroFilter}
+                    onChange={(e) => setStudioMicroFilter(e.target.value)}
+                    aria-label="Filter pre-made outfits by motif or category"
+                  >
+                    <option value="All">Category / Motif: All (Tartan…)</option>
+                    {MICRO_CATEGORY_GROUPS.map((grp) => (
+                      <optgroup key={grp} label={grp}>
+                        {MICRO_CATEGORY_DEFINITIONS.filter((m) => m.group === grp).map((m) => (
+                          <option key={m.id} value={m.id}>
+                            {m.label}
+                          </option>
+                        ))}
+                      </optgroup>
+                    ))}
+                  </select>
+
+                  <select
+                    className="filter-bar__select"
+                    value={studioComboFilter}
+                    onChange={(e) => setStudioComboFilter(e.target.value)}
+                    aria-label="Filter pre-made outfits by combination style"
+                  >
+                    <option value="All">Combination: All (Monochromatic, Eclectic…)</option>
+                    {COMBINATION_STYLE_DEFINITIONS.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
               </div>
 
               {filteredStudioLooks.length === 0 ? (
                 <div style={{ padding: 24, textAlign: 'center', fontSize: 13, color: 'var(--ink-2)' }}>
-                  No pre-made outfits match both filters.{' '}
+                  No pre-made outfits match these filters.{' '}
                   <button
                     type="button"
                     className="btn btn--sm"
@@ -2614,6 +2897,9 @@ export const TryOn3DView: React.FC<TryOn3DViewProps> = ({
                     onClick={() => {
                       setStudioWeatherFilter('All');
                       setStudioFormalityFilter('All');
+                      setStudioStyleFilter('All');
+                      setStudioMicroFilter('All');
+                      setStudioComboFilter('All');
                     }}
                   >
                     Reset
@@ -2839,7 +3125,11 @@ export const TryOn3DView: React.FC<TryOn3DViewProps> = ({
                 >
                   <div style={{ fontSize: 12.5, color: 'var(--ink)', fontWeight: 500 }}>
                     {compatibleOnly
-                      ? `Showing ${totalCompatibleCount} compatible pieces by clothing type`
+                      ? `Showing ${totalCompatibleCount} compatible pieces${
+                          mixerComboFilter !== 'All'
+                            ? ` (${COMBINATION_STYLE_DEFINITIONS.find((c) => c.id === mixerComboFilter)?.shortLabel ?? mixerComboFilter})`
+                            : ''
+                        } by clothing type`
                       : 'Filter remaining options to pieces that match what you selected'}
                   </div>
                   <button
@@ -2922,50 +3212,127 @@ export const TryOn3DView: React.FC<TryOn3DViewProps> = ({
                 )}
               </div>
 
-              {/* Compact Mobile-Friendly Filter & Add Bar */}
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 12, minWidth: 0 }}>
-                <input
-                  type="search"
-                  value={slotSearch}
-                  onChange={(e) => setSlotSearch(e.target.value)}
-                  placeholder="Filter color, brand, or style..."
-                  style={{
-                    flex: '1 1 150px',
-                    minWidth: 0,
-                    height: 36,
-                    padding: '0 12px',
-                    borderRadius: 999,
-                    border: '1px solid var(--line-strong)',
-                    background: 'var(--bg)',
-                    color: 'var(--ink)',
-                    fontSize: 13,
-                  }}
-                />
-                <button
-                  type="button"
-                  className={`btn btn--sm ${bestColorsOnly ? 'btn--primary' : ''}`}
-                  onClick={() => setBestColorsOnly((v) => !v)}
-                >
-                  Best Colors
-                </button>
-                {onAddClothing && (
+              {/* Compact Mobile-Friendly Filter & Add Bar + Style, Category/Motif & Combination Style Selectors */}
+              <div style={{ display: 'grid', gap: 8, marginBottom: 12, minWidth: 0 }}>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, minWidth: 0 }}>
+                  <input
+                    type="search"
+                    value={slotSearch}
+                    onChange={(e) => setSlotSearch(e.target.value)}
+                    placeholder="Filter color, brand, tartan, preppy..."
+                    style={{
+                      flex: '1 1 150px',
+                      minWidth: 0,
+                      height: 36,
+                      padding: '0 12px',
+                      borderRadius: 999,
+                      border: '1px solid var(--line-strong)',
+                      background: 'var(--bg)',
+                      color: 'var(--ink)',
+                      fontSize: 13,
+                    }}
+                  />
                   <button
                     type="button"
-                    className="btn btn--sm"
-                    onClick={onAddClothing}
-                    title="Upload any clothing photo to try on"
+                    className={`btn btn--sm ${bestColorsOnly ? 'btn--primary' : ''}`}
+                    onClick={() => setBestColorsOnly((v) => !v)}
                   >
-                    <Plus size={13} />
-                    <span>Add Item</span>
+                    Best Colors
                   </button>
-                )}
+                  {onAddClothing && (
+                    <button
+                      type="button"
+                      className="btn btn--sm"
+                      onClick={onAddClothing}
+                      title="Upload any clothing photo to try on"
+                    >
+                      <Plus size={13} />
+                      <span>Add Item</span>
+                    </button>
+                  )}
+                </div>
+
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, minWidth: 0 }}>
+                  <select
+                    className="filter-bar__select"
+                    value={mixerStyleFilter}
+                    onChange={(e) => setMixerStyleFilter(e.target.value)}
+                    aria-label="Filter by aesthetic style"
+                  >
+                    <option value="All">Style: All (Preppy, Quiet Luxury…)</option>
+                    {STYLE_GROUPS.map((grp) => (
+                      <optgroup key={grp} label={grp}>
+                        {STYLE_DEFINITIONS.filter((s) => s.group === grp).map((s) => (
+                          <option key={s.id} value={s.id}>
+                            {s.label}
+                          </option>
+                        ))}
+                      </optgroup>
+                    ))}
+                  </select>
+
+                  <select
+                    className="filter-bar__select"
+                    value={mixerMicroFilter}
+                    onChange={(e) => setMixerMicroFilter(e.target.value)}
+                    aria-label="Filter by motif, fabric, or cut"
+                  >
+                    <option value="All">Category / Motif: All (Tartan…)</option>
+                    {MICRO_CATEGORY_GROUPS.map((grp) => (
+                      <optgroup key={grp} label={grp}>
+                        {MICRO_CATEGORY_DEFINITIONS.filter((m) => m.group === grp).map((m) => (
+                          <option key={m.id} value={m.id}>
+                            {m.label}
+                          </option>
+                        ))}
+                      </optgroup>
+                    ))}
+                  </select>
+
+                  <select
+                    className="filter-bar__select"
+                    value={mixerComboFilter}
+                    onChange={(e) => {
+                      const next = e.target.value;
+                      setMixerComboFilter(next);
+                      if (next !== 'All' && activeWornEntries.length > 0) {
+                        setCompatibleOnly(true);
+                        setCompatSlotView('all');
+                      }
+                    }}
+                    aria-label="Filter by combination style formula"
+                  >
+                    <option value="All">Combination Style: All (Monochromatic, Eclectic…)</option>
+                    {COMBINATION_STYLE_DEFINITIONS.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.label}
+                      </option>
+                    ))}
+                  </select>
+
+                  {(mixerStyleFilter !== 'All' ||
+                    mixerMicroFilter !== 'All' ||
+                    mixerComboFilter !== 'All') && (
+                    <button
+                      type="button"
+                      className="btn btn--sm"
+                      onClick={() => {
+                        setMixerStyleFilter('All');
+                        setMixerMicroFilter('All');
+                        setMixerComboFilter('All');
+                      }}
+                    >
+                      Reset Filters
+                    </button>
+                  )}
+                </div>
               </div>
 
               {/* COMPATIBLE RECOMMENDATIONS ORGANIZED BY TYPE OF CLOTHES */}
               {compatibleOnly && activeWornEntries.length > 0 ? (
                 compatibleGroups.length === 0 ? (
                   <div style={{ padding: 24, textAlign: 'center', fontSize: 13, color: 'var(--ink-2)' }}>
-                    No compatible items match your search filter.
+                    No compatible items match these style/motif filters.
                   </div>
                 ) : (
                   <div

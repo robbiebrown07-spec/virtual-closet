@@ -450,7 +450,7 @@ export async function askGeminiWardrobeStylist(
   const compactCatalogLines = payload.catalog
     .map(
       (c) =>
-        `${c.id} | slot=${c.slot ?? 'none'} | ${c.name} | ${c.category}/${c.subcategory} | ${c.color} (${c.pattern}) | ${c.designer} | ${c.material}${c.bestColor ? ' | BEST_COLOR:' + c.bestColor : ''}`,
+        `${c.id} | slot=${c.slot ?? 'none'} | ${c.name} | ${c.category}/${c.subcategory} | ${c.color} (${c.pattern}) | ${c.designer} | ${c.material}${c.styles?.length ? ` | styles=${c.styles.join(',')}` : ''}${c.microCategories?.length ? ` | motifs=${c.microCategories.join(',')}` : ''}${c.bestColor ? ' | BEST_COLOR:' + c.bestColor : ''}`,
     )
     .join('\n');
 
@@ -481,12 +481,19 @@ ${payload.query}
 STYLING & SEARCH RULES:
 1. Answer complex wardrobe questions directly, concisely, and editorially in "answer" (2-4 crisp sentences max). Cite specific garment names and explain why colors, fabrics, and layers work together.
 2. ONLY use exact item IDs from the CATALOG below. Never invent item IDs.
-3. Package 1 to 4 complete head-to-toe outfits in "outfits" whenever the user asks for outfits, styling, layering, packing, occasions, weather, or "what goes with...", OR 1 outfit if a visual example helps answer their question (return [] only for pure inventory count/list questions where outfits make no sense).
+3. Package 1 to 4 complete head-to-toe outfits in "outfits" whenever the user asks for outfits, styling, layering, packing, occasions, weather, styles, or "what goes with...", OR 1 outfit if a visual example helps answer their question (return [] only for pure inventory count/list questions where outfits make no sense).
 4. Valid outfit slot keys inside each outfit's "slots" object: "top" (shirt/polo/tee), "outer" (sweater/quarter-zip/jacket/coat/blazer/suit), "bottom" (pants/jeans/chinos/shorts), "shoes", "belt", "watch" (watch/bracelet), "eyewear" (sunglasses/eyeglasses), "neckwear" (tie/scarf), "hat".
 5. MULTI-LAYERING: You can and SHOULD populate BOTH "top" AND "outer" simultaneously when layering (e.g. an Oxford shirt or tee in "top" worn under an open jacket, blazer, quarter-zip, or crewneck sweater in "outer")!
-6. MENSWEAR / STYLING HARMONY:
+6. MENSWEAR / STYLING & COMBINATION-STYLE HARMONY:
+   - Honor specific style aesthetics (e.g., Preppy/Ivy, Quiet Luxury, British Country, Academic, Workwear, Coastal, Minimalist, Gorpcore), motifs/categories (e.g., Tartan, Gingham, Fair Isle, Critter jacquard, Repp stripe, Corduroy, Donegal, Cashmere, Linen), and Combination Styles:
+     * Monochromatic: combine multiple shades within a single color family head-to-toe (e.g., deep navy + slate + sky blue, or camel + tan + oatmeal).
+     * Tonal: layer low-contrast neutrals (cream, oatmeal, sand, camel, sage, heather grey).
+     * Eclectic / Pattern-Play: intentionally pair expressive heritage patterns (tartan, Fair Isle, critter knits, stripes) and mixed textures.
+     * High-Low Mix: pair sharp tailoring (blazer/sport coat) with casual staples (tee, hoodie, jeans, sneakers).
+     * Sandwich Dressing: echo the top/outer color family in the shoes while contrasting the trousers/shorts in between.
+     * Column of Color: unify top + bottom in one continuous color tone and frame with a contrasting outer jacket/blazer.
    - Never clash black dress leather with brown/tan leather across "shoes", "belt", and "watch".
-   - Never pair tailored suits/blazers/ties with shorts, athletic wear, hoodies, or pool slides.
+   - Unless High-Low Mix or Eclectic is requested, never pair tailored suits/ties with shorts, athletic wear, or pool slides.
    - Strictly honor negative constraints (e.g., "without black", "no shorts", "not white", "avoiding jeans").
    - When packing multiple outfits for a trip, you may smartly reuse versatile shoes, pants, or outerwear across outfits while varying tops/knits.
 7. Populate "matchedItemIds" (up to 16 exact item IDs) with individual closet pieces that best match the user's search criteria or question.

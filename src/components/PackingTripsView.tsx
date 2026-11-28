@@ -20,6 +20,14 @@ import {
 import type { ClosetItem, ClothingCategory, OwnerId } from '../types';
 import type { PackingTrip, TripDailyForecast, TripPlannedOutfit } from '../lib/persistence';
 import {
+  inferItemMicroCategories,
+  inferItemStyles,
+  MICRO_CATEGORY_DEFINITIONS,
+  MICRO_CATEGORY_GROUPS,
+  STYLE_DEFINITIONS,
+  STYLE_GROUPS,
+} from '../lib/style-taxonomy';
+import {
   convertTempForOwner,
   fetchOrEstimateTripWeather,
   formatShortForecastDay,
@@ -94,6 +102,8 @@ export const PackingTripsView: React.FC<PackingTripsViewProps> = ({
 
   const [selectCat, setSelectCat] = useState<'All' | ClothingCategory>('All');
   const [selectQuery, setSelectQuery] = useState<string>('');
+  const [selectStyleFilter, setSelectStyleFilter] = useState<string>('All');
+  const [selectMicroFilter, setSelectMicroFilter] = useState<string>('All');
 
   const [pickingForOutfitIdx, setPickingForOutfitIdx] = useState<number | null>(null);
   const [outfitPickerSource, setOutfitPickerSource] = useState<'suitcase' | 'closet'>('suitcase');
@@ -303,12 +313,18 @@ export const PackingTripsView: React.FC<PackingTripsViewProps> = ({
     const q = selectQuery.trim().toLowerCase();
     return activeItems.filter((it) => {
       if (selectCat !== 'All' && it.category !== selectCat) return false;
+      if (selectStyleFilter !== 'All' && !inferItemStyles(it).includes(selectStyleFilter)) {
+        return false;
+      }
+      if (selectMicroFilter !== 'All' && !inferItemMicroCategories(it).includes(selectMicroFilter)) {
+        return false;
+      }
       if (!q) return true;
       return `${it.name} ${it.designer} ${it.color} ${it.subcategory}`
         .toLowerCase()
         .includes(q);
     });
-  }, [activeItems, selectCat, selectQuery]);
+  }, [activeItems, selectCat, selectQuery, selectStyleFilter, selectMicroFilter]);
 
   const outfitPickerPool = useMemo(() => {
     const base = outfitPickerSource === 'suitcase' ? suitcaseItems : activeItems;
@@ -1135,6 +1151,42 @@ export const PackingTripsView: React.FC<PackingTripsViewProps> = ({
                       }}
                     />
                   </div>
+
+                  <select
+                    className="filter-bar__select"
+                    value={selectStyleFilter}
+                    onChange={(e) => setSelectStyleFilter(e.target.value)}
+                    aria-label="Filter closet items by style"
+                  >
+                    <option value="All">Style: All (Preppy, Coastal…)</option>
+                    {STYLE_GROUPS.map((grp) => (
+                      <optgroup key={grp} label={grp}>
+                        {STYLE_DEFINITIONS.filter((s) => s.group === grp).map((s) => (
+                          <option key={s.id} value={s.id}>
+                            {s.label}
+                          </option>
+                        ))}
+                      </optgroup>
+                    ))}
+                  </select>
+
+                  <select
+                    className="filter-bar__select"
+                    value={selectMicroFilter}
+                    onChange={(e) => setSelectMicroFilter(e.target.value)}
+                    aria-label="Filter closet items by motif or fabric"
+                  >
+                    <option value="All">Category / Motif: All (Tartan, Linen…)</option>
+                    {MICRO_CATEGORY_GROUPS.map((grp) => (
+                      <optgroup key={grp} label={grp}>
+                        {MICRO_CATEGORY_DEFINITIONS.filter((m) => m.group === grp).map((m) => (
+                          <option key={m.id} value={m.id}>
+                            {m.label}
+                          </option>
+                        ))}
+                      </optgroup>
+                    ))}
+                  </select>
                 </div>
 
                 <div

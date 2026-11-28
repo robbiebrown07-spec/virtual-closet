@@ -13,6 +13,12 @@ import {
 } from 'lucide-react';
 import type { ClosetItem, ClothingCategory, ClothingPattern } from '../types';
 import { fileToOptimizedDataUrl } from '../lib/api';
+import {
+  inferItemMicroCategories,
+  inferItemStyles,
+  MICRO_CATEGORY_DEFINITIONS,
+  STYLE_DEFINITIONS,
+} from '../lib/style-taxonomy';
 import type { LightboxImageTarget } from './ImageLightboxModal';
 import { GarmentFlatLaySvg } from './GarmentFlatLaySvg';
 
@@ -29,6 +35,7 @@ const CATEGORIES: ClothingCategory[] = [
 const PATTERNS: ClothingPattern[] = [
   'Solid',
   'Stripe',
+  'Tartan',
   'Plaid / Check',
   'Heathered / Donegal',
   'Herringbone',
@@ -81,6 +88,11 @@ export const ItemDetailDrawer: React.FC<ItemDetailDrawerProps> = ({
   const [material, setMaterial] = useState(item.material);
   const [careNotes, setCareNotes] = useState(item.careNotes ?? '');
   const [notes, setNotes] = useState(item.notes ?? '');
+  const [customStyles, setCustomStyles] = useState<string[]>(item.customStyles ?? []);
+  const [styleEditorOpen, setStyleEditorOpen] = useState(false);
+
+  const detectedStyles = inferItemStyles({ ...item, name, category, subcategory, color, colorHex, pattern, designer, material, notes, customStyles });
+  const detectedMicros = inferItemMicroCategories({ ...item, name, category, subcategory, color, colorHex, pattern, designer, material, notes });
 
   const photoInputRef = useRef<HTMLInputElement>(null);
   const labelInputRef = useRef<HTMLInputElement>(null);
@@ -115,6 +127,7 @@ export const ItemDetailDrawer: React.FC<ItemDetailDrawerProps> = ({
         material,
         careNotes: careNotes || undefined,
         notes: notes || undefined,
+        customStyles,
       });
     } finally {
       setBusyMsg(null);
@@ -504,6 +517,74 @@ export const ItemDetailDrawer: React.FC<ItemDetailDrawerProps> = ({
               onChange={(e) => setNotes(e.target.value)}
               onBlur={() => void handleSaveFields()}
             />
+          </div>
+
+          <div
+            style={{
+              padding: '12px 14px',
+              borderRadius: 14,
+              background: 'var(--bg-band)',
+              border: '1px solid var(--line)',
+              display: 'grid',
+              gap: 8,
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+              <span style={{ fontSize: 12, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em', color: 'var(--ink-2)' }}>
+                Styles &amp; Motifs
+              </span>
+              <button
+                type="button"
+                className="btn btn--sm"
+                onClick={() => setStyleEditorOpen((v) => !v)}
+              >
+                <Tag size={12} />
+                <span>{styleEditorOpen ? 'Done' : 'Customize Styles'}</span>
+              </button>
+            </div>
+
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+              {detectedStyles.map((sid) => {
+                const def = STYLE_DEFINITIONS.find((s) => s.id === sid);
+                return def ? (
+                  <span key={sid} className="color-chip is-active" style={{ cursor: 'default' }}>
+                    <span>{def.label}</span>
+                  </span>
+                ) : null;
+              })}
+              {detectedMicros.map((mid) => {
+                const def = MICRO_CATEGORY_DEFINITIONS.find((m) => m.id === mid);
+                return def ? (
+                  <span key={mid} className="color-chip" style={{ cursor: 'default' }}>
+                    <span>{def.label}</span>
+                  </span>
+                ) : null;
+              })}
+            </div>
+
+            {styleEditorOpen && (
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, paddingTop: 6, borderTop: '1px solid var(--line)' }}>
+                {STYLE_DEFINITIONS.map((s) => {
+                  const isCustom = customStyles.includes(s.id);
+                  return (
+                    <button
+                      key={s.id}
+                      type="button"
+                      className={`color-chip ${isCustom ? 'is-active' : ''}`}
+                      onClick={() => {
+                        const next = isCustom
+                          ? customStyles.filter((x) => x !== s.id)
+                          : [...customStyles, s.id];
+                        setCustomStyles(next);
+                        void onUpdate(item.id, { customStyles: next });
+                      }}
+                    >
+                      <span>{isCustom ? '✓ ' : '+ '}{s.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
           </div>
 
           {(item.retailer || item.orderNumber || item.purchasePrice !== undefined) && (

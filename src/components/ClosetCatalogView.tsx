@@ -1,7 +1,31 @@
 import React, { useMemo, useState } from 'react';
-import { Archive, Camera, Heart, MailCheck, Maximize2, Plus, Search, SlidersHorizontal, X } from 'lucide-react';
+import {
+  Archive,
+  Camera,
+  Heart,
+  Layers,
+  MailCheck,
+  Maximize2,
+  Plus,
+  Search,
+  SlidersHorizontal,
+  Sparkles,
+  Tag,
+  X,
+} from 'lucide-react';
 import type { ClosetItem, ClothingCategory, ClothingPattern } from '../types';
-import type { OwnerColorPalette } from '../lib/best-colors';
+import { matchItemToPalette, type OwnerColorPalette } from '../lib/best-colors';
+import {
+  COMBINATION_STYLE_DEFINITIONS,
+  detectGarmentColorBucket,
+  inferItemMicroCategories,
+  inferItemStyles,
+  itemMatchesCombinationStyleInCloset,
+  MICRO_CATEGORY_DEFINITIONS,
+  MICRO_CATEGORY_GROUPS,
+  STYLE_DEFINITIONS,
+  STYLE_GROUPS,
+} from '../lib/style-taxonomy';
 import type { LightboxImageTarget } from './ImageLightboxModal';
 import { EditableText } from './EditableText';
 import { GarmentFlatLaySvg } from './GarmentFlatLaySvg';
@@ -17,20 +41,21 @@ const CATEGORY_ORDER: Array<'All' | ClothingCategory> = [
   'Accessories',
 ];
 
-const COLOR_SWATCHES: Array<{ label: string; hex: string }> = [
-  { label: 'Navy', hex: '#1f2d44' },
-  { label: 'Blue', hex: '#5b8ec9' },
-  { label: 'White / Cream', hex: '#f2efe9' },
-  { label: 'Grey / Black', hex: '#4a4e54' },
-  { label: 'Green / Olive', hex: '#5e6b54' },
-  { label: 'Brown / Tan', hex: '#9f876c' },
-  { label: 'Red / Rust', hex: '#98432b' },
+const COLOR_SWATCHES: Array<{ label: string; hex: string; bucket: string }> = [
+  { label: 'Navy', hex: '#1f2d44', bucket: 'navy' },
+  { label: 'Blue', hex: '#5b8ec9', bucket: 'blue' },
+  { label: 'White / Cream', hex: '#f2efe9', bucket: 'white' },
+  { label: 'Grey / Black', hex: '#4a4e54', bucket: 'grey' },
+  { label: 'Green / Olive', hex: '#5e6b54', bucket: 'green' },
+  { label: 'Brown / Tan', hex: '#9f876c', bucket: 'camel' },
+  { label: 'Red / Rust', hex: '#98432b', bucket: 'rust' },
 ];
 
 interface ClosetCatalogViewProps {
   items: ClosetItem[];
   palette: OwnerColorPalette;
   archivedIds: string[];
+  activeWornIds?: string[];
   pendingEmailsCount: number;
   flaggedReturnsCount: number;
   searchQuery: string;
@@ -47,11 +72,14 @@ interface ClosetCatalogViewProps {
   onGoUpload: () => void;
   onGoInbox: () => void;
   onQuickAddManual: () => void;
+  onAskStylist?: (prompt: string) => void;
 }
 
 export const ClosetCatalogView: React.FC<ClosetCatalogViewProps> = ({
   items,
+  palette,
   archivedIds,
+  activeWornIds = [],
   pendingEmailsCount,
   searchQuery,
   onChangeSearch,
@@ -67,12 +95,20 @@ export const ClosetCatalogView: React.FC<ClosetCatalogViewProps> = ({
   onGoUpload,
   onGoInbox,
   onQuickAddManual,
+  onAskStylist,
 }) => {
   const [selectedColor, setSelectedColor] = useState<string>('All');
   const [selectedPattern, setSelectedPattern] = useState<'All' | ClothingPattern>('All');
   const [selectedDesigner, setSelectedDesigner] = useState<string>('All');
+  const [selectedStyle, setSelectedStyle] = useState<string>('All');
+  const [selectedMicroCat, setSelectedMicroCat] = useState<string>('All');
+  const [selectedComboStyle, setSelectedComboStyle] = useState<string>('All');
+  const [bestColorsOnly, setBestColorsOnly] = useState<boolean>(false);
   const [showArchived, setShowArchived] = useState<boolean>(false);
   const [moreFiltersOpen, setMoreFiltersOpen] = useState<boolean>(false);
+  const [taxonomyBrowserOpen, setTaxonomyBrowserOpen] = useState<boolean>(false);
+  const [taxonomyTab, setTaxonomyTab] = useState<'styles' | 'categories' | 'combinations'>('styles');
+  const [taxonomySearch, setTaxonomySearch] = useState<string>('');
   const [brokenImages, setBrokenImages] = useState<Record<string, boolean>>({});
 
   const archivedSet = useMemo(() => new Set(archivedIds), [archivedIds]);
@@ -87,6 +123,40 @@ export const ClosetCatalogView: React.FC<ClosetCatalogViewProps> = ({
   );
 
   const scopePool = showArchived ? archivedClosetItems : activeClosetItems;
+
+  // Precompute style & micro-category memberships for fast counts & filtering
+  const itemTaxonomyMap = useMemo(() => {
+    const stylesMap = new Map<string, Set<string>>();
+    const microMap = new Map<string, Set<string>>();
+    const styleCounts = new Map<string, number>();
+    const microCounts = new Map<string, number>();
+
+    for (const it of scopePool) {
+      const sList = inferItemStyles(it);
+      const mList = inferItemMicroCategories(it);
+      stylesMap.set(it.id, new Set(sList));
+      microMap.set(it.id, new Set(mList));
+      for (const s of sList) styleCounts.set(s, (styleCounts.get(s) ?? 0) + 1);
+      for (const m of mList) microCounts.set(m, (microCounts.get(m) ?? 0) + 1);
+    }
+
+    return { stylesMap, microMap, styleCounts, microCounts };
+  }, [scopePool]);
+
+  const anchorBuckets = useMemo(() => {
+    const out: string[] = [];
+    if (selectedColor !== 'All') {
+      const sw = COLOR_SWATCHES.find((s) => s.label === selectedColor);
+      if (sw) out.push(sw.bucket);
+    } else if (activeWornIds.length > 0) {
+      const byId = new Map(scopePool.map((i) => [i.id, i]));
+      for (const wid of activeWornIds) {
+        const w = byId.get(wid);
+        if (w) out.push(detectGarmentColorBucket(w));
+      }
+    }
+    return Array.from(new Set(out));
+  }, [selectedColor, activeWornIds, scopePool]);
 
   const designersList = useMemo(() => {
     const counts = new Map<string, number>();
@@ -115,22 +185,82 @@ export const ClosetCatalogView: React.FC<ClosetCatalogViewProps> = ({
       if (selectedColor !== 'All' && it.colorFamily !== selectedColor) return false;
       if (selectedPattern !== 'All' && it.pattern !== selectedPattern) return false;
       if (selectedDesigner !== 'All' && it.designer !== selectedDesigner) return false;
+      if (selectedStyle !== 'All' && !itemTaxonomyMap.stylesMap.get(it.id)?.has(selectedStyle)) {
+        return false;
+      }
+      if (selectedMicroCat !== 'All' && !itemTaxonomyMap.microMap.get(it.id)?.has(selectedMicroCat)) {
+        return false;
+      }
+      if (
+        selectedComboStyle !== 'All' &&
+        !itemMatchesCombinationStyleInCloset(it, selectedComboStyle, anchorBuckets)
+      ) {
+        return false;
+      }
+      if (bestColorsOnly) {
+        const pm = matchItemToPalette(it, palette);
+        if (!pm || !pm.isStrongMatch) return false;
+      }
       if (q) {
-        const hay = `${it.name} ${it.category} ${it.subcategory} ${it.color} ${it.pattern} ${it.designer} ${it.size} ${it.material} ${it.notes ?? ''}`.toLowerCase();
+        const styleLabels = Array.from(itemTaxonomyMap.stylesMap.get(it.id) ?? [])
+          .map((id) => STYLE_DEFINITIONS.find((d) => d.id === id)?.label ?? '')
+          .join(' ');
+        const microLabels = Array.from(itemTaxonomyMap.microMap.get(it.id) ?? [])
+          .map((id) => MICRO_CATEGORY_DEFINITIONS.find((d) => d.id === id)?.label ?? '')
+          .join(' ');
+        const hay =
+          `${it.name} ${it.category} ${it.subcategory} ${it.color} ${it.pattern} ${it.designer} ${it.size} ${it.material} ${it.notes ?? ''} ${styleLabels} ${microLabels}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
     });
-  }, [scopePool, activeCategory, selectedColor, selectedPattern, selectedDesigner, searchQuery]);
+  }, [
+    scopePool,
+    activeCategory,
+    selectedColor,
+    selectedPattern,
+    selectedDesigner,
+    selectedStyle,
+    selectedMicroCat,
+    selectedComboStyle,
+    bestColorsOnly,
+    palette,
+    anchorBuckets,
+    itemTaxonomyMap,
+    searchQuery,
+  ]);
 
   const secondaryFilterCount =
     (selectedColor !== 'All' ? 1 : 0) +
     (selectedPattern !== 'All' ? 1 : 0) +
     (selectedDesigner !== 'All' ? 1 : 0) +
+    (selectedStyle !== 'All' ? 1 : 0) +
+    (selectedMicroCat !== 'All' ? 1 : 0) +
+    (selectedComboStyle !== 'All' ? 1 : 0) +
+    (bestColorsOnly ? 1 : 0) +
     (showArchived ? 1 : 0);
 
   const hasActiveFilters =
     activeCategory !== 'All' || secondaryFilterCount > 0 || Boolean(searchQuery.trim());
+
+  const activeStyleObj = STYLE_DEFINITIONS.find((s) => s.id === selectedStyle);
+  const activeMicroObj = MICRO_CATEGORY_DEFINITIONS.find((m) => m.id === selectedMicroCat);
+  const activeComboObj = COMBINATION_STYLE_DEFINITIONS.find((c) => c.id === selectedComboStyle);
+
+  const resetAllFilters = () => {
+    onSelectCategory('All');
+    setSelectedColor('All');
+    setSelectedPattern('All');
+    setSelectedDesigner('All');
+    setSelectedStyle('All');
+    setSelectedMicroCat('All');
+    setSelectedComboStyle('All');
+    setBestColorsOnly(false);
+    setShowArchived(false);
+    onChangeSearch('');
+  };
+
+  const taxQ = taxonomySearch.trim().toLowerCase();
 
   return (
     <section aria-labelledby="closet-hero-heading">
@@ -185,7 +315,7 @@ export const ClosetCatalogView: React.FC<ClosetCatalogViewProps> = ({
               type="search"
               value={searchQuery}
               onChange={(e) => onChangeSearch(e.target.value)}
-              placeholder="Search shirt, color, brand, or size..."
+              placeholder="Search shirt, tartan, preppy, brand, or size..."
               aria-label="Search wardrobe"
             />
             {!searchQuery ? (
@@ -213,35 +343,33 @@ export const ClosetCatalogView: React.FC<ClosetCatalogViewProps> = ({
 
           <button
             type="button"
+            className={`btn ${taxonomyBrowserOpen ? 'btn--tonal' : ''}`}
+            onClick={() => setTaxonomyBrowserOpen((v) => !v)}
+            aria-expanded={taxonomyBrowserOpen}
+          >
+            <Tag size={15} />
+            <span>Styles &amp; Motifs</span>
+          </button>
+
+          <button
+            type="button"
             className={`btn ${moreFiltersOpen || secondaryFilterCount > 0 ? 'btn--tonal' : ''}`}
             onClick={() => setMoreFiltersOpen((v) => !v)}
             aria-expanded={moreFiltersOpen}
           >
             <SlidersHorizontal size={15} />
-            <span>
-              Filters{secondaryFilterCount > 0 ? ` (${secondaryFilterCount})` : ''}
-            </span>
+            <span>Filters{secondaryFilterCount > 0 ? ` (${secondaryFilterCount})` : ''}</span>
           </button>
 
           {hasActiveFilters && (
-            <button
-              type="button"
-              className="btn"
-              onClick={() => {
-                onSelectCategory('All');
-                setSelectedColor('All');
-                setSelectedPattern('All');
-                setSelectedDesigner('All');
-                setShowArchived(false);
-                onChangeSearch('');
-              }}
-            >
+            <button type="button" className="btn" onClick={resetAllFilters}>
               <X size={14} />
               <span>Reset</span>
             </button>
           )}
         </div>
 
+        {/* Primary Clothing Category Tabs */}
         <div className="filter-bar__pills" role="tablist" aria-label="Clothing categories">
           {CATEGORY_ORDER.map((cat) => {
             const count = categoryCounts.get(cat) ?? 0;
@@ -263,6 +391,389 @@ export const ClosetCatalogView: React.FC<ClosetCatalogViewProps> = ({
           })}
         </div>
 
+        {/* Always-Ready Quick Dropdowns for Style, Category/Motif & Combination Style (also shown inside Filters) */}
+        <div
+          style={{
+            display: 'flex',
+            flexWrap: 'wrap',
+            gap: 8,
+            paddingTop: 6,
+            alignItems: 'center',
+          }}
+        >
+          <select
+            id="filter-style"
+            className="filter-bar__select"
+            value={selectedStyle}
+            onChange={(e) => setSelectedStyle(e.target.value)}
+            aria-label="Filter by aesthetic style"
+          >
+            <option value="All">Style: All Aesthetics (20)</option>
+            {STYLE_GROUPS.map((grp) => (
+              <optgroup key={grp} label={grp}>
+                {STYLE_DEFINITIONS.filter((s) => s.group === grp).map((s) => {
+                  const cnt = itemTaxonomyMap.styleCounts.get(s.id) ?? 0;
+                  return (
+                    <option key={s.id} value={s.id}>
+                      {s.label} ({cnt})
+                    </option>
+                  );
+                })}
+              </optgroup>
+            ))}
+          </select>
+
+          <select
+            id="filter-micro-cat"
+            className="filter-bar__select"
+            value={selectedMicroCat}
+            onChange={(e) => setSelectedMicroCat(e.target.value)}
+            aria-label="Filter by detailed category, motif, or fabric"
+          >
+            <option value="All">Category / Motif: All (Tartan, Linen, OCBD…)</option>
+            {MICRO_CATEGORY_GROUPS.map((grp) => (
+              <optgroup key={grp} label={grp}>
+                {MICRO_CATEGORY_DEFINITIONS.filter((m) => m.group === grp).map((m) => {
+                  const cnt = itemTaxonomyMap.microCounts.get(m.id) ?? 0;
+                  return (
+                    <option key={m.id} value={m.id}>
+                      {m.label} ({cnt})
+                    </option>
+                  );
+                })}
+              </optgroup>
+            ))}
+          </select>
+
+          <select
+            id="filter-combo-style"
+            className="filter-bar__select"
+            value={selectedComboStyle}
+            onChange={(e) => setSelectedComboStyle(e.target.value)}
+            aria-label="Filter by outfit combination style"
+          >
+            <option value="All">Combination Style: All (Monochromatic, Eclectic…)</option>
+            {COMBINATION_STYLE_DEFINITIONS.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.label}
+              </option>
+            ))}
+          </select>
+
+          <button
+            type="button"
+            className={`color-chip ${bestColorsOnly ? 'is-active' : ''}`}
+            onClick={() => setBestColorsOnly((v) => !v)}
+          >
+            <span>Best Colors</span>
+          </button>
+        </div>
+
+        {/* Interactive Visual Directory for All Styles, Categories/Motifs & Combination Styles */}
+        {taxonomyBrowserOpen && (
+          <div
+            style={{
+              marginTop: 8,
+              padding: 14,
+              borderRadius: 18,
+              background: 'var(--bg-band)',
+              border: '1px solid var(--line)',
+              display: 'grid',
+              gap: 12,
+            }}
+          >
+            <div
+              style={{
+                display: 'flex',
+                flexWrap: 'wrap',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 8,
+              }}
+            >
+              <div style={{ display: 'inline-flex', gap: 6, flexWrap: 'wrap' }}>
+                <button
+                  type="button"
+                  className={`btn btn--sm ${taxonomyTab === 'styles' ? 'btn--primary' : ''}`}
+                  onClick={() => setTaxonomyTab('styles')}
+                >
+                  Styles ({STYLE_DEFINITIONS.length})
+                </button>
+                <button
+                  type="button"
+                  className={`btn btn--sm ${taxonomyTab === 'categories' ? 'btn--primary' : ''}`}
+                  onClick={() => setTaxonomyTab('categories')}
+                >
+                  Categories &amp; Motifs ({MICRO_CATEGORY_DEFINITIONS.length})
+                </button>
+                <button
+                  type="button"
+                  className={`btn btn--sm ${taxonomyTab === 'combinations' ? 'btn--primary' : ''}`}
+                  onClick={() => setTaxonomyTab('combinations')}
+                >
+                  Combination Styles ({COMBINATION_STYLE_DEFINITIONS.length})
+                </button>
+              </div>
+
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, flex: '0 1 260px' }}>
+                <input
+                  type="search"
+                  value={taxonomySearch}
+                  onChange={(e) => setTaxonomySearch(e.target.value)}
+                  placeholder="Filter tags (e.g. Preppy, Tartan, Monochromatic)..."
+                  style={{
+                    flex: 1,
+                    height: 32,
+                    padding: '0 12px',
+                    borderRadius: 999,
+                    border: '1px solid var(--line-strong)',
+                    background: 'var(--surface)',
+                    color: 'var(--ink)',
+                    fontSize: 12.5,
+                  }}
+                />
+                <button
+                  type="button"
+                  className="btn btn--sm"
+                  onClick={() => setTaxonomyBrowserOpen(false)}
+                >
+                  Done
+                </button>
+              </div>
+            </div>
+
+            {taxonomyTab === 'styles' && (
+              <div style={{ display: 'grid', gap: 10 }}>
+                {STYLE_GROUPS.map((grp) => {
+                  const entries = STYLE_DEFINITIONS.filter(
+                    (s) =>
+                      s.group === grp &&
+                      (!taxQ || `${s.label} ${s.description}`.toLowerCase().includes(taxQ)),
+                  );
+                  if (entries.length === 0) return null;
+                  return (
+                    <div key={grp}>
+                      <div
+                        style={{
+                          fontSize: 11.5,
+                          fontWeight: 700,
+                          textTransform: 'uppercase',
+                          letterSpacing: '0.06em',
+                          color: 'var(--ink-2)',
+                          marginBottom: 6,
+                        }}
+                      >
+                        {grp}
+                      </div>
+                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                        {entries.map((s) => {
+                          const active = selectedStyle === s.id;
+                          const cnt = itemTaxonomyMap.styleCounts.get(s.id) ?? 0;
+                          return (
+                            <button
+                              key={s.id}
+                              type="button"
+                              className={`color-chip ${active ? 'is-active' : ''}`}
+                              onClick={() => setSelectedStyle(active ? 'All' : s.id)}
+                              title={s.description}
+                            >
+                              <span>{s.label}</span>
+                              <span style={{ opacity: 0.7, fontSize: 11.5 }}>({cnt})</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+
+            {taxonomyTab === 'categories' && (
+              <div style={{ display: 'grid', gap: 10 }}>
+                {MICRO_CATEGORY_GROUPS.map((grp) => {
+                  const entries = MICRO_CATEGORY_DEFINITIONS.filter(
+                    (m) =>
+                      m.group === grp &&
+                      (!taxQ || `${m.label} ${m.description}`.toLowerCase().includes(taxQ)),
+                  );
+                  if (entries.length === 0) return null;
+                  return (
+                    <div key={grp}>
+                      <div
+                        style={{
+                          fontSize: 11.5,
+                          fontWeight: 700,
+                          textTransform: 'uppercase',
+                          letterSpacing: '0.06em',
+                          color: 'var(--ink-2)',
+                          marginBottom: 6,
+                        }}
+                      >
+                        {grp}
+                      </div>
+                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                        {entries.map((m) => {
+                          const active = selectedMicroCat === m.id;
+                          const cnt = itemTaxonomyMap.microCounts.get(m.id) ?? 0;
+                          return (
+                            <button
+                              key={m.id}
+                              type="button"
+                              className={`color-chip ${active ? 'is-active' : ''}`}
+                              onClick={() => setSelectedMicroCat(active ? 'All' : m.id)}
+                              title={m.description}
+                            >
+                              <span>{m.label}</span>
+                              <span style={{ opacity: 0.7, fontSize: 11.5 }}>({cnt})</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+
+            {taxonomyTab === 'combinations' && (
+              <div
+                style={{
+                  display: 'grid',
+                  gridTemplateColumns: 'repeat(auto-fill, minmax(230px, 1fr))',
+                  gap: 8,
+                }}
+              >
+                {COMBINATION_STYLE_DEFINITIONS.filter(
+                  (c) => !taxQ || `${c.label} ${c.description}`.toLowerCase().includes(taxQ),
+                ).map((c) => {
+                  const active = selectedComboStyle === c.id;
+                  return (
+                    <button
+                      key={c.id}
+                      type="button"
+                      onClick={() => setSelectedComboStyle(active ? 'All' : c.id)}
+                      style={{
+                        textAlign: 'left',
+                        padding: '10px 12px',
+                        borderRadius: 14,
+                        border: active ? '2px solid var(--accent)' : '1px solid var(--line)',
+                        background: active ? 'var(--accent-soft)' : 'var(--surface)',
+                        cursor: 'pointer',
+                        display: 'grid',
+                        gap: 3,
+                      }}
+                    >
+                      <span style={{ fontSize: 13, fontWeight: 600, color: 'var(--ink)' }}>
+                        {c.label}
+                      </span>
+                      <span style={{ fontSize: 12, color: 'var(--ink-2)', lineHeight: 1.35 }}>
+                        {c.description}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Active Style / Motif / Combination Style Banner + 1-Tap Outfit Packager */}
+        {(activeStyleObj || activeMicroObj || activeComboObj) && (
+          <div
+            style={{
+              marginTop: 8,
+              padding: '10px 14px',
+              borderRadius: 14,
+              background: 'var(--accent-soft)',
+              border: '1px solid var(--accent)',
+              display: 'flex',
+              flexWrap: 'wrap',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 10,
+            }}
+          >
+            <div style={{ display: 'grid', gap: 3, minWidth: 0 }}>
+              <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6 }}>
+                {activeStyleObj && (
+                  <span className="color-chip is-active">
+                    <span>Style: {activeStyleObj.label}</span>
+                    <button
+                      type="button"
+                      onClick={() => setSelectedStyle('All')}
+                      aria-label="Clear style filter"
+                      style={{ border: 'none', background: 'none', color: 'inherit', padding: 0, cursor: 'pointer', display: 'inline-flex' }}
+                    >
+                      <X size={12} />
+                    </button>
+                  </span>
+                )}
+                {activeMicroObj && (
+                  <span className="color-chip is-active">
+                    <span>Category: {activeMicroObj.label}</span>
+                    <button
+                      type="button"
+                      onClick={() => setSelectedMicroCat('All')}
+                      aria-label="Clear micro-category filter"
+                      style={{ border: 'none', background: 'none', color: 'inherit', padding: 0, cursor: 'pointer', display: 'inline-flex' }}
+                    >
+                      <X size={12} />
+                    </button>
+                  </span>
+                )}
+                {activeComboObj && (
+                  <span className="color-chip is-active">
+                    <Layers size={12} />
+                    <span>Combination: {activeComboObj.shortLabel}</span>
+                    <button
+                      type="button"
+                      onClick={() => setSelectedComboStyle('All')}
+                      aria-label="Clear combination style filter"
+                      style={{ border: 'none', background: 'none', color: 'inherit', padding: 0, cursor: 'pointer', display: 'inline-flex' }}
+                    >
+                      <X size={12} />
+                    </button>
+                  </span>
+                )}
+              </div>
+              <div style={{ fontSize: 12.5, color: 'var(--ink-2)' }}>
+                {activeComboObj
+                  ? activeComboObj.description
+                  : activeStyleObj
+                    ? activeStyleObj.description
+                    : activeMicroObj?.description}
+              </div>
+            </div>
+
+            {onAskStylist && (
+              <button
+                type="button"
+                className="btn btn--sm btn--primary"
+                onClick={() => {
+                  const parts = [
+                    activeComboObj ? activeComboObj.shortLabel.toLowerCase() : '',
+                    activeStyleObj ? activeStyleObj.label.toLowerCase() : '',
+                    activeMicroObj ? `featuring ${activeMicroObj.label.toLowerCase()}` : '',
+                  ].filter(Boolean);
+                  onAskStylist(
+                    `Package 2 complete ${parts.join(' ')} outfits from my closet`,
+                  );
+                }}
+              >
+                <Sparkles size={13} />
+                <span>
+                  Build{' '}
+                  {activeComboObj?.shortLabel ??
+                    activeStyleObj?.label.split('/')[0].trim() ??
+                    activeMicroObj?.label.split('&')[0].trim()}{' '}
+                  Outfits
+                </span>
+              </button>
+            )}
+          </div>
+        )}
+
         {moreFiltersOpen && (
           <div
             style={{
@@ -270,6 +781,7 @@ export const ClosetCatalogView: React.FC<ClosetCatalogViewProps> = ({
               flexDirection: 'column',
               gap: 10,
               paddingTop: 10,
+              marginTop: 6,
               borderTop: '1px solid var(--line)',
             }}
           >
@@ -296,15 +808,17 @@ export const ClosetCatalogView: React.FC<ClosetCatalogViewProps> = ({
                 onChange={(e) => setSelectedPattern(e.target.value as 'All' | ClothingPattern)}
                 aria-label="Filter by pattern"
               >
-                <option value="All">All Patterns</option>
+                <option value="All">All Base Patterns</option>
                 <option value="Solid">Solid</option>
                 <option value="Stripe">Stripe</option>
+                <option value="Tartan">Tartan</option>
                 <option value="Plaid / Check">Plaid / Check</option>
                 <option value="Heathered / Donegal">Heathered / Donegal</option>
                 <option value="Herringbone">Herringbone</option>
                 <option value="Waffle / Textured">Waffle / Textured</option>
                 <option value="Micro-Print">Micro-Print</option>
                 <option value="Graphic">Graphic</option>
+                <option value="Colorblock">Colorblock</option>
               </select>
 
               <button
@@ -370,6 +884,10 @@ export const ClosetCatalogView: React.FC<ClosetCatalogViewProps> = ({
               <button type="button" className="btn btn--primary" onClick={() => setShowArchived(false)}>
                 Back to Active Closet
               </button>
+            ) : hasActiveFilters ? (
+              <button type="button" className="btn btn--primary" onClick={resetAllFilters}>
+                Reset Filters
+              </button>
             ) : (
               <button type="button" className="btn btn--primary" onClick={onGoUpload}>
                 <Camera size={15} />
@@ -384,6 +902,12 @@ export const ClosetCatalogView: React.FC<ClosetCatalogViewProps> = ({
             const displayUrl =
               peekOriginals && item.originalPhotoUrl ? item.originalPhotoUrl : item.flatLayUrl;
             const showImg = Boolean(displayUrl) && !brokenImages[item.id];
+            const itemStyles = Array.from(itemTaxonomyMap.stylesMap.get(item.id) ?? []);
+            const primaryStyleLabel = itemStyles.length
+              ? STYLE_DEFINITIONS.find(
+                  (s) => s.id === (selectedStyle !== 'All' && itemStyles.includes(selectedStyle) ? selectedStyle : itemStyles[0]),
+                )?.label.split('/')[0].trim()
+              : null;
 
             return (
               <article key={item.id} id={`card-${item.id}`} className="garment-card" style={{ position: 'relative' }}>
@@ -409,28 +933,39 @@ export const ClosetCatalogView: React.FC<ClosetCatalogViewProps> = ({
                         src={displayUrl}
                         alt={`${item.name} (${item.color}, ${item.designer})`}
                         loading="lazy"
-                        onError={() =>
-                          setBrokenImages((prev) => ({ ...prev, [item.id]: true }))
-                        }
+                        style={{ width: '88%', height: '88%', objectFit: 'contain' }}
+                        onError={() => setBrokenImages((prev) => ({ ...prev, [item.id]: true }))}
                       />
                     ) : (
-                      <div style={{ width: '78%', height: '78%' }}>
-                        <GarmentFlatLaySvg
-                          category={item.category}
-                          subcategory={item.subcategory}
-                          colorHex={item.colorHex}
-                          pattern={item.pattern}
-                        />
-                      </div>
+                      <GarmentFlatLaySvg
+                        category={item.category}
+                        subcategory={item.subcategory}
+                        colorHex={item.colorHex}
+                        pattern={item.pattern}
+                      />
                     )}
                   </button>
 
-                  <div className="garment-card__top-badges">
-                    <span className="garment-card__mode-pill">{item.subcategory || item.category}</span>
-                    {item.favorite && (
-                      <Heart size={15} fill="#ea4335" color="#ea4335" aria-label="Favorite" />
-                    )}
-                  </div>
+                  <span
+                    className="garment-card__cat-badge"
+                    style={{ pointerEvents: 'none' }}
+                  >
+                    {item.subcategory || item.category}
+                  </span>
+
+                  {item.favorite && (
+                    <span
+                      style={{
+                        position: 'absolute',
+                        top: 10,
+                        right: 10,
+                        color: 'var(--g-red)',
+                        pointerEvents: 'none',
+                      }}
+                    >
+                      <Heart size={15} fill="currentColor" />
+                    </span>
+                  )}
 
                   {showImg && (
                     <button
@@ -440,26 +975,26 @@ export const ClosetCatalogView: React.FC<ClosetCatalogViewProps> = ({
                         onZoomImage({
                           src: displayUrl,
                           title: item.name,
-                          subtitle: `${item.designer !== 'Unknown' ? `${item.designer} · ` : ''}${item.color}${item.size && item.size !== 'Unknown' ? ` · Size ${item.size}` : ''}`,
+                          subtitle: `${item.designer !== 'Unknown' ? `${item.designer} · ` : ''}${item.color}`,
                         });
                       }}
-                      title="Expand & zoom image"
-                      aria-label={`Expand and zoom ${item.name}`}
+                      aria-label={`Expand ${item.name}`}
+                      title="Expand & zoom"
                       style={{
                         position: 'absolute',
-                        right: 10,
                         bottom: 10,
+                        right: 10,
                         width: 32,
                         height: 32,
-                        borderRadius: 999,
-                        border: '1px solid rgba(60,64,67,0.16)',
-                        background: 'rgba(255,255,255,0.92)',
-                        color: '#3c4043',
+                        borderRadius: '50%',
+                        border: '1px solid var(--line-strong)',
+                        background: 'rgba(255, 255, 255, 0.94)',
+                        color: '#202124',
                         display: 'inline-flex',
                         alignItems: 'center',
                         justifyContent: 'center',
-                        cursor: 'pointer',
                         boxShadow: '0 1px 4px rgba(0,0,0,0.08)',
+                        cursor: 'pointer',
                       }}
                     >
                       <Maximize2 size={14} />
@@ -472,30 +1007,52 @@ export const ClosetCatalogView: React.FC<ClosetCatalogViewProps> = ({
                   onClick={() => onOpenItem(item)}
                   className="garment-card__body"
                   style={{
+                    width: '100%',
                     border: 'none',
                     background: 'transparent',
                     textAlign: 'left',
-                    width: '100%',
                     cursor: 'pointer',
                   }}
                 >
-                  <div className="garment-card__designer-row">
+                  <div className="garment-card__meta-top">
                     <span className="garment-card__designer">
                       {item.designer !== 'Unknown' ? item.designer : item.category}
                     </span>
                     {item.size && item.size !== 'Unknown' && (
-                      <span className="garment-card__size-badge">{item.size}</span>
+                      <span className="garment-card__size">{item.size}</span>
                     )}
                   </div>
 
-                  <div className="garment-card__name">{item.name}</div>
+                  <h3 className="garment-card__name">{item.name}</h3>
 
-                  <div className="garment-card__specs">
-                    <span
-                      className="garment-card__swatch"
-                      style={{ background: item.colorHex }}
-                    />
-                    <span>{item.color}</span>
+                  <div
+                    className="garment-card__color-row"
+                    style={{ justifyContent: 'space-between', gap: 6 }}
+                  >
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
+                      <span
+                        className="garment-card__swatch"
+                        style={{ background: item.colorHex }}
+                      />
+                      <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                        {item.color}
+                      </span>
+                    </span>
+                    {primaryStyleLabel && (
+                      <span
+                        style={{
+                          fontSize: 11,
+                          padding: '1px 7px',
+                          borderRadius: 999,
+                          background: 'var(--bg-band)',
+                          border: '1px solid var(--line)',
+                          color: 'var(--ink-2)',
+                          flexShrink: 0,
+                        }}
+                      >
+                        {primaryStyleLabel}
+                      </span>
+                    )}
                   </div>
                 </button>
               </article>

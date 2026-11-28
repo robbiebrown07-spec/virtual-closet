@@ -12,6 +12,11 @@ import {
 } from './best-colors';
 import { scoreItemCompatibility } from './compatibility';
 import type { OutfitOccasion } from './persistence';
+import {
+  detectTaxonomiesInPrompt,
+  inferItemMicroCategories,
+  inferItemStyles,
+} from './style-taxonomy';
 
 export type { StylistCatalogItemSummary, StylistQueryPayload, StylistTripContext };
 
@@ -83,6 +88,8 @@ export function buildCatalogSummary(
         season: it.season,
         formality: it.formality,
         bestColor: pal && pal.isStrongMatch ? pal.swatch.name : undefined,
+        styles: inferItemStyles(it),
+        microCategories: inferItemMicroCategories(it),
       };
     });
 }
@@ -485,6 +492,11 @@ export function runLocalStylistSearch(
     return true;
   };
 
+  const detectedTax = detectTaxonomiesInPrompt(rawQ);
+  const compatTaxOpts = detectedTax.combinationStyleId
+    ? { combinationStyleId: detectedTax.combinationStyleId }
+    : undefined;
+
   // Score every closet item for search relevance
   const scoredMatches: Array<{ item: ClosetItem; score: number }> = [];
   for (const it of activeItems) {
@@ -493,6 +505,13 @@ export function runLocalStylistSearch(
     const blob = `${it.name} ${it.category} ${it.subcategory} ${it.color} ${it.colorFamily} ${it.designer} ${it.material} ${it.pattern}`.toLowerCase();
     const pal = matchItemToPalette(it, palette);
     const isBest = Boolean(pal && pal.isStrongMatch);
+
+    if (detectedTax.styleId && inferItemStyles(it).includes(detectedTax.styleId)) {
+      s += 36;
+    }
+    if (detectedTax.microCategoryId && inferItemMicroCategories(it).includes(detectedTax.microCategoryId)) {
+      s += 42;
+    }
 
     if (wantedGarments.length > 0) {
       if (wantedGarments.some((g) => g.matchItem(it))) s += 35;
@@ -574,6 +593,7 @@ export function runLocalStylistSearch(
             .map((a) => ({ slot: classifyTryOnSlot(a)!, item: a }))
             .filter((a) => Boolean(a.slot)),
           palette,
+          compatTaxOpts,
         );
         if (comp) s += Math.round(comp.score * 0.25);
       }
@@ -586,7 +606,7 @@ export function runLocalStylistSearch(
   const matchedItemIds = scoredMatches.slice(0, 24).map((m) => m.item.id);
 
   // Build 1..N complete, distinct outfit packages
-  const outfitsToBuild = wantsOutfits
+  const outfitsToBuild = wantsOutfits || Boolean(detectedTax.combinationStyleId) || Boolean(detectedTax.styleId)
     ? Math.max(1, requestedCount || (q.includes('trip') || q.includes('pack') ? 3 : anchorItems.length > 0 ? 2 : 2))
     : 0;
 
@@ -654,7 +674,7 @@ export function runLocalStylistSearch(
         .map((it) => {
           let total = 50;
           if (currentAnchors.length > 0) {
-            const comp = scoreItemCompatibility(it, slot, currentAnchors, palette);
+            const comp = scoreItemCompatibility(it, slot, currentAnchors, palette, compatTaxOpts);
             if (!comp) return null;
             total = comp.score;
           } else {

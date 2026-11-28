@@ -166,6 +166,9 @@ export const App: React.FC = () => {
   const [peekOriginals, setPeekOriginals] = useState(false);
   const [showSamplesWhenNonEmpty, setShowSamplesWhenNonEmpty] = useState(false);
   const [geminiOpenSignal, setGeminiOpenSignal] = useState(0);
+  const [geminiQueuedPrompt, setGeminiQueuedPrompt] = useState<{ id: number; text: string } | null>(
+    null,
+  );
 
   useEffect(() => {
     const onBeforeInstall = (e: Event) => {
@@ -566,6 +569,7 @@ export const App: React.FC = () => {
               savedOutfits={ownerState.savedOutfits}
               trips={ownerState.trips}
               openSignal={geminiOpenSignal}
+              queuedPrompt={geminiQueuedPrompt}
               onWearOutfitSlots={(nextSlots) =>
                 updateOverlay((prev) => ({
                   ...prev,
@@ -663,6 +667,9 @@ export const App: React.FC = () => {
               items={displayedItems}
               palette={activePalette}
               archivedIds={ownerState.archivedIds}
+              activeWornIds={Object.values(ownerState.activeSlots).filter((v): v is string =>
+                Boolean(v),
+              )}
               pendingEmailsCount={activeOwner === 'robbie' ? pendingEmails.length : 0}
               flaggedReturnsCount={activeOwner === 'robbie' ? flaggedReturnsCount : 0}
               searchQuery={searchQuery}
@@ -679,6 +686,10 @@ export const App: React.FC = () => {
               onGoUpload={() => setActiveView('upload')}
               onGoInbox={() => setActiveView('inbox')}
               onQuickAddManual={() => void handleQuickAddManual()}
+              onAskStylist={(prompt) => {
+                setGeminiQueuedPrompt((prev) => ({ id: (prev?.id ?? 0) + 1, text: prompt }));
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+              }}
             />
           ) : activeView === 'tryon' ? (
             <TryOn3DView

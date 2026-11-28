@@ -14,6 +14,7 @@ export type ClothingCategory =
 export type ClothingPattern =
   | 'Solid'
   | 'Stripe'
+  | 'Tartan'
   | 'Plaid / Check'
   | 'Heathered / Donegal'
   | 'Herringbone'
@@ -45,6 +46,8 @@ export interface ClosetItem {
   formality?: 'Casual' | 'Smart Casual' | 'Active' | 'Business / Formal';
   careNotes?: string;
   notes?: string;
+  customStyles?: string[];
+  customMicroCategories?: string[];
 
   // Images
   flatLayUrl: string;        // Clean white-background (#FFFFFF) wrinkle-free flat-lay URL (or empty if vector fallback)
@@ -141,6 +144,8 @@ export interface StylistCatalogItemSummary {
   season?: string;
   formality?: string;
   bestColor?: string;
+  styles?: string[];
+  microCategories?: string[];
 }
 
 export interface StylistTripContext {
