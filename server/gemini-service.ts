@@ -13,10 +13,9 @@ import { FLATLAYS_DIR, UPLOADS_DIR, ensureDataDirs } from './store.ts';
 const execFileAsync = promisify(execFile);
 
 export const VISION_MODELS = [
-  'gemini-3.5-flash',
-  'gemini-3.8-flash',
+  'gemini-3.5-flash-lite',
   'gemini-3.1-flash-lite',
-  'gemini-flash-latest',
+  'gemini-3.5-flash',
 ];
 
 export const IMAGE_STUDIO_MODELS = [
