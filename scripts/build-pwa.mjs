@@ -74,4 +74,5 @@ if (fs.existsSync(storePath)) {
 }
 
 fs.copyFileSync(path.join(distDir, 'index.html'), path.join(distDir, '404.html'));
+fs.writeFileSync(path.join(distDir, '.nojekyll'), '');
 console.log('3/3 Option A PWA bundle ready in dist/!');

@@ -23,6 +23,7 @@ function virtualClosetApiPlugin(): Plugin {
 }
 
 export default defineConfig({
+  base: './',
   plugins: [react(), virtualClosetApiPlugin()],
   server: {
     host: true,
