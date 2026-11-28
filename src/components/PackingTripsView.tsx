@@ -85,6 +85,15 @@ function defaultDates(): { start: string; end: string } {
   return { start: fmt(s), end: fmt(e) };
 }
 
+function addDaysIso(iso: string, days: number): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso.trim());
+  if (!m) return '';
+  const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+  if (Number.isNaN(d.getTime())) return '';
+  d.setDate(d.getDate() + days);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
 export const PackingTripsView: React.FC<PackingTripsViewProps> = ({
   owner,
   items,
@@ -296,13 +305,18 @@ export const PackingTripsView: React.FC<PackingTripsViewProps> = ({
     [trips],
   );
 
-  const handleFetchForecast = async (overrideLocation?: string) => {
+  const handleFetchForecast = async (
+    overrideLocation?: string,
+    overrideStart?: string,
+    overrideEnd?: string,
+  ) => {
     if (!activeTrip) return;
     const loc = (overrideLocation ?? activeTrip.location ?? '').trim();
     if (!loc) return;
     const defs = defaultDates();
-    const start = activeTrip.startDate || defs.start;
-    const end = activeTrip.endDate || defs.end;
+    const start = overrideStart || activeTrip.startDate || defs.start;
+    const rawEnd = overrideEnd || activeTrip.endDate || addDaysIso(start, 3);
+    const end = rawEnd > start ? rawEnd : addDaysIso(start, 1);
     setWxLoading(true);
     try {
       const res = await fetchOrEstimateTripWeather(loc, start, end);
@@ -590,9 +604,18 @@ export const PackingTripsView: React.FC<PackingTripsViewProps> = ({
                   <input
                     type="date"
                     value={activeTrip.startDate ?? ''}
-                    onChange={(e) =>
-                      updateActiveTrip((curr) => ({ ...curr, startDate: e.target.value }))
-                    }
+                    onChange={(e) => {
+                      const nextStart = e.target.value;
+                      const nextMinEnd = nextStart ? addDaysIso(nextStart, 1) : '';
+                      updateActiveTrip((curr) => ({
+                        ...curr,
+                        startDate: nextStart,
+                        endDate: nextStart ? nextMinEnd : curr.endDate,
+                      }));
+                      if (nextStart && (activeTrip.location ?? '').trim()) {
+                        void handleFetchForecast(undefined, nextStart, nextMinEnd);
+                      }
+                    }}
                     style={{
                       marginTop: 4,
                       width: '100%',
@@ -611,10 +634,26 @@ export const PackingTripsView: React.FC<PackingTripsViewProps> = ({
                   End Date
                   <input
                     type="date"
+                    min={activeTrip.startDate ? addDaysIso(activeTrip.startDate, 1) : undefined}
                     value={activeTrip.endDate ?? ''}
-                    onChange={(e) =>
-                      updateActiveTrip((curr) => ({ ...curr, endDate: e.target.value }))
-                    }
+                    onFocus={() => {
+                      if (!activeTrip.endDate && activeTrip.startDate) {
+                        const nextMinEnd = addDaysIso(activeTrip.startDate, 1);
+                        updateActiveTrip((curr) => ({ ...curr, endDate: nextMinEnd }));
+                      }
+                    }}
+                    onChange={(e) => {
+                      const rawEnd = e.target.value;
+                      const startIso = activeTrip.startDate ?? '';
+                      const nextEnd =
+                        startIso && rawEnd && rawEnd <= startIso
+                          ? addDaysIso(startIso, 1)
+                          : rawEnd;
+                      updateActiveTrip((curr) => ({ ...curr, endDate: nextEnd }));
+                      if (startIso && nextEnd && (activeTrip.location ?? '').trim()) {
+                        void handleFetchForecast(undefined, startIso, nextEnd);
+                      }
+                    }}
                     style={{
                       marginTop: 4,
                       width: '100%',
