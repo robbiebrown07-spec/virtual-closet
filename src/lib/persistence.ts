@@ -20,10 +20,20 @@ export interface TripDailyForecast {
   label: string;
 }
 
+export type TripFormalityVibe =
+  | 'Mixed'
+  | 'Relaxed'
+  | 'Smart Casual'
+  | 'Business / Formal'
+  | 'Active / Golf';
+
+export type TripClimateChoice = 'Auto' | 'Warm' | 'Mild' | 'Cold';
+
 export interface TripPlannedOutfit {
   id: string;
   label: string;
   itemIds: string[];
+  note?: string;
 }
 
 export interface PackingTrip {
@@ -36,6 +46,11 @@ export interface PackingTrip {
   endDate?: string;
   forecast?: TripDailyForecast[];
   forecastSource?: 'live' | 'seasonal';
+  vibe?: TripFormalityVibe;
+  climateOverride?: TripClimateChoice;
+  pinnedIds?: string[];
+  assistantPrompt?: string;
+  lastSummary?: string;
   outfits?: TripPlannedOutfit[];
   itemIds: string[];
   packedIds: string[];
