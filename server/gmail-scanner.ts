@@ -236,13 +236,13 @@ interface GeminiExtractedReceiptItem {
 }
 
 const APPAREL_SEARCH_QUERIES = [
-  'category:purchases ("order" OR "purchase" OR "payment" OR "confirmation" OR "we got your order" OR "processed your order") (from:taylorstitch OR from:huckberry OR from:lululemon OR from:holdernessandbourne OR from:macadegolf OR from:jcrew OR from:bonobos OR from:toddsnyder OR from:buckmason OR from:thenormalbrand OR from:reef OR from:vuori OR from:rhone OR from:uniqlo OR from:propercloth OR from:suitsupply OR from:patagonia OR from:faherty OR from:nike OR from:allbirds OR from:nordstrom OR from:mrporter OR from:golfapparel OR from:comfythreads OR from:petermillar OR from:untuckit OR from:charlestyrwhitt OR from:brooksbrothers OR from:ralphlauren OR from:clubmonaco OR from:theory OR from:tracksmith)',
+  'category:purchases ("order" OR "purchase" OR "payment" OR "confirmation" OR "we got your order" OR "processed your order") (from:taylorstitch OR from:huckberry OR from:lululemon OR from:holdernessandbourne OR from:macadegolf OR from:jcrew OR from:bonobos OR from:toddsnyder OR from:buckmason OR from:thenormalbrand OR from:reef OR from:vuori OR from:rhone OR from:uniqlo OR from:propercloth OR from:suitsupply OR from:patagonia OR from:faherty OR from:nike OR from:allbirds OR from:vivaia OR from:nordstrom OR from:mrporter OR from:golfapparel OR from:comfythreads OR from:petermillar OR from:untuckit OR from:charlestyrwhitt OR from:brooksbrothers OR from:ralphlauren OR from:clubmonaco OR from:theory OR from:tracksmith)',
   'from:auto-confirm@amazon.com ("Clothing" OR "Shirts" OR "Pants" OR "Sweaters" OR "Jackets" OR "Coats" OR "Shoes" OR "Boots" OR "Sneakers" OR "Swimwear" OR "Shorts" OR "Hats" OR "Scarves" OR "Socks" OR "Polos" OR "Jeans")',
   'subject:("Order #" OR "Order confirmed" OR "Your order confirmation" OR "Thanks for your order" OR "We got your order") ("Size:" OR "Size " OR "Medium" OR "Large" OR "32" OR "33" OR "34" OR "10.5" OR "11" OR "Shirt" OR "Sweater" OR "Pant" OR "Trouser" OR "Polo" OR "Jacket" OR "Shorts" OR "Pullover") -snack -food -dog -pet -baby -yoto -crap -audible -decor -hardware',
 ];
 
 const RETURN_SEARCH_QUERY =
-  '(subject:return OR subject:refund OR subject:returned OR from:return@amazon.com) (order OR shirt OR sweater OR pant OR shoe OR size OR huckberry OR jcrew OR macade OR lululemon OR taylor OR bonobos OR nike OR allbirds OR golf OR coofandy OR maelreg)';
+  '(subject:return OR subject:refund OR subject:returned OR from:return@amazon.com) (order OR shirt OR sweater OR pant OR shoe OR size OR huckberry OR jcrew OR macade OR lululemon OR taylor OR bonobos OR nike OR allbirds OR vivaia OR golf OR coofandy OR maelreg)';
 
 export async function scanGmailForClothingOrders(options?: {
   maxMessages?: number;
