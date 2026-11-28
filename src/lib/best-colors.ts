@@ -328,7 +328,9 @@ export type TryOnSlotKey =
 
 export function classifyTryOnSlot(item: ClosetItem): TryOnSlotKey | null {
   const sub = `${item.subcategory} ${item.name}`.toLowerCase();
+  const subOnly = item.subcategory.toLowerCase();
   if (item.category === 'Shoes') return 'shoes';
+  if (item.category === 'Bottoms') return 'bottom';
   if (
     sub.includes('sunglass') ||
     sub.includes('eyeglass') ||
@@ -338,27 +340,73 @@ export function classifyTryOnSlot(item: ClosetItem): TryOnSlotKey | null {
   ) {
     return 'eyewear';
   }
-  if (sub.includes('watch') || sub.includes('bracelet') || sub.includes('cuff')) {
-    return 'watch';
-  }
-  if (sub.includes('belt') || sub.includes('suspender')) {
-    return 'belt';
-  }
-  if (sub.includes('cap') || sub.includes('hat') || sub.includes('beanie') || sub.includes('visor')) {
+  if (
+    subOnly.includes('cap') ||
+    subOnly.includes('hat') ||
+    subOnly.includes('beanie') ||
+    subOnly.includes('visor') ||
+    (item.category === 'Accessories' &&
+      (sub.includes('cap') || sub.includes('hat') || sub.includes('beanie') || sub.includes('visor')))
+  ) {
     return 'hat';
   }
   if (
-    sub.includes('tie') ||
-    sub.includes('bow') ||
-    sub.includes('pocket square') ||
-    sub.includes('scarf')
+    subOnly.includes('watch') ||
+    subOnly.includes('bracelet') ||
+    (item.category === 'Accessories' &&
+      (sub.includes('watch') || sub.includes('bracelet') || sub.includes('cuff')))
+  ) {
+    return 'watch';
+  }
+  if (
+    subOnly.includes('belt') ||
+    subOnly.includes('suspender') ||
+    (item.category === 'Accessories' && (sub.includes('belt') || sub.includes('suspender')))
+  ) {
+    return 'belt';
+  }
+  if (
+    subOnly.includes('tie') ||
+    subOnly.includes('scarf') ||
+    subOnly.includes('pocket square') ||
+    (item.category === 'Accessories' &&
+      (/\btie\b/.test(sub) ||
+        sub.includes('bow tie') ||
+        sub.includes('necktie') ||
+        sub.includes('pocket square') ||
+        sub.includes('scarf')))
   ) {
     return 'neckwear';
   }
-  if (item.category === 'Bottoms' || sub.includes('short') || sub.includes('swim') || sub.includes('trunk')) {
+  if (item.category === 'Accessories') return null;
+  if (
+    subOnly.includes('shorts') ||
+    subOnly.includes('swim') ||
+    subOnly.includes('trunk') ||
+    subOnly.includes('chino') ||
+    subOnly.includes('jean') ||
+    subOnly.includes('trouser') ||
+    subOnly.includes('pant')
+  ) {
     return 'bottom';
   }
-  if (item.category === 'Accessories') return null;
+  if (
+    (subOnly.includes('polo') ||
+      subOnly.includes('t-shirt') ||
+      subOnly.includes('oxford') ||
+      subOnly.includes('dress shirt') ||
+      subOnly.includes('short-sleeve shirt') ||
+      subOnly.includes('long-sleeve shirt') ||
+      subOnly.includes('casual shirt')) &&
+    !sub.includes('hoodie') &&
+    !sub.includes('hooded') &&
+    !sub.includes('quarter-zip') &&
+    !sub.includes('sweater') &&
+    !sub.includes('blazer') &&
+    !sub.includes('jacket')
+  ) {
+    return 'top';
+  }
   if (
     item.category === 'Sweaters & Knits' ||
     item.category === 'Outerwear' ||
@@ -370,9 +418,74 @@ export function classifyTryOnSlot(item: ClosetItem): TryOnSlotKey | null {
     sub.includes('vest') ||
     sub.includes('cardigan') ||
     sub.includes('hoodie') ||
+    sub.includes('hooded') ||
     sub.includes('quarter-zip')
   ) {
     return 'outer';
   }
   return 'top';
+}
+
+export function getOutfitSubcategoryLabel(item: ClosetItem, slot: TryOnSlotKey): string {
+  const sub = `${item.subcategory} ${item.name}`.toLowerCase();
+  const subOnly = item.subcategory.toLowerCase();
+
+  if (slot === 'top') {
+    if (subOnly.includes('polo') || /\bpolo\b/.test(sub)) return 'Polos';
+    if (subOnly.includes('t-shirt') || subOnly.includes('tee')) return 'T-Shirts';
+    if (subOnly.includes('oxford')) return 'Oxfords';
+    if (subOnly.includes('dress shirt')) return 'Dress Shirts';
+    if (subOnly.includes('short-sleeve')) return 'Short-Sleeve Shirts';
+    if (subOnly.includes('long-sleeve') || subOnly.includes('casual shirt')) return 'Casual Shirts';
+    return item.subcategory || 'Shirts';
+  }
+  if (slot === 'outer') {
+    if (subOnly.includes('blazer') || sub.includes('sport coat')) return 'Blazers';
+    if (subOnly.includes('suit')) return 'Suits';
+    if (sub.includes('quarter-zip') || sub.includes('half-zip') || sub.includes('half zip')) {
+      return 'Quarter-Zips';
+    }
+    if (sub.includes('hoodie') || sub.includes('hooded')) return 'Hoodies';
+    if (sub.includes('sweater') || sub.includes('cardigan')) return 'Sweaters';
+    if (sub.includes('jacket') || sub.includes('vest')) return 'Jackets';
+    if (sub.includes('coat') || sub.includes('parka')) return 'Coats';
+    return item.subcategory || 'Outerwear';
+  }
+  if (slot === 'bottom') {
+    if (subOnly.includes('chino')) return 'Chinos';
+    if (subOnly.includes('jean') || sub.includes('denim')) return 'Jeans';
+    if (subOnly.includes('trouser')) return 'Trousers';
+    if (sub.includes('swim') || sub.includes('trunk')) return 'Swim Trunks';
+    if (subOnly.includes('short')) return 'Shorts';
+    return item.subcategory || 'Bottoms';
+  }
+  if (slot === 'shoes') {
+    if (subOnly.includes('sneaker')) return 'Sneakers';
+    if (subOnly.includes('sandal') || subOnly.includes('slide')) return 'Sandals & Slides';
+    if (subOnly.includes('loafer')) return 'Loafers';
+    if (subOnly.includes('boot')) return 'Boots';
+    if (subOnly.includes('dress') || subOnly.includes('oxford') || subOnly.includes('derby')) {
+      return 'Dress Shoes';
+    }
+    return item.subcategory || 'Shoes';
+  }
+  if (slot === 'eyewear') {
+    return sub.includes('sunglass') || sub.includes('wayfarer') ? 'Sunglasses' : 'Eyeglasses';
+  }
+  if (slot === 'belt') {
+    return sub.includes('suspender') ? 'Suspenders' : 'Belts';
+  }
+  if (slot === 'watch') {
+    return sub.includes('bracelet') || sub.includes('cuff') ? 'Bracelets' : 'Watches';
+  }
+  if (slot === 'neckwear') {
+    if (sub.includes('bow tie') || sub.includes('bowtie')) return 'Bow Ties';
+    if (sub.includes('pocket square')) return 'Pocket Squares';
+    if (sub.includes('scarf')) return 'Scarves';
+    return 'Neckties';
+  }
+  if (slot === 'hat') {
+    return sub.includes('beanie') ? 'Beanies' : 'Caps';
+  }
+  return item.subcategory || 'Other';
 }

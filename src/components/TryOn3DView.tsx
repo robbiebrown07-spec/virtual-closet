@@ -13,6 +13,7 @@ import {
 import type { ClosetItem, OwnerId } from '../types';
 import {
   classifyTryOnSlot,
+  getOutfitSubcategoryLabel,
   matchItemToPalette,
   type OwnerColorPalette,
   type TryOnSlotKey,
@@ -61,16 +62,28 @@ type StudioFormality = 'Casual' | 'Smart Casual' | 'Formal';
 const OCCASIONS: OutfitOccasion[] = ['Work', 'Weekend', 'Golf', 'Date Night', 'Bellport'];
 
 const SLOT_TABS: Array<{ key: TryOnSlotKey; label: string }> = [
-  { key: 'top', label: 'Shirts, Polos & Tees' },
-  { key: 'outer', label: 'Jackets, Sweaters & Blazers' },
+  { key: 'top', label: 'Shirts' },
+  { key: 'outer', label: 'Sweaters & Jackets' },
   { key: 'bottom', label: 'Pants & Shorts' },
   { key: 'shoes', label: 'Shoes' },
-  { key: 'eyewear', label: 'Glasses & Sunglasses' },
+  { key: 'eyewear', label: 'Eyewear' },
   { key: 'belt', label: 'Belts' },
   { key: 'watch', label: 'Watches & Wrist' },
   { key: 'neckwear', label: 'Ties & Scarves' },
   { key: 'hat', label: 'Hats & Caps' },
 ];
+
+const PREFERRED_SUBCATEGORY_ORDER: Record<TryOnSlotKey, string[]> = {
+  top: ['Polos', 'T-Shirts', 'Oxfords', 'Dress Shirts', 'Short-Sleeve Shirts', 'Casual Shirts'],
+  outer: ['Sweaters', 'Quarter-Zips', 'Blazers', 'Jackets', 'Hoodies', 'Coats', 'Suits'],
+  bottom: ['Chinos', 'Jeans', 'Shorts', 'Swim Trunks', 'Trousers'],
+  shoes: ['Sneakers', 'Loafers', 'Dress Shoes', 'Boots', 'Sandals & Slides'],
+  eyewear: ['Sunglasses', 'Eyeglasses'],
+  belt: ['Belts', 'Suspenders'],
+  watch: ['Watches', 'Bracelets'],
+  neckwear: ['Neckties', 'Bow Ties', 'Pocket Squares', 'Scarves'],
+  hat: ['Caps', 'Beanies'],
+};
 
 function tryonUrl(file: string): string {
   const base = import.meta.env.BASE_URL || '/';
@@ -508,6 +521,7 @@ export const TryOn3DView: React.FC<TryOn3DViewProps> = ({
 }) => {
   const [mode, setMode] = useState<TryOnMode>('mixer');
   const [activeSlot, setActiveSlot] = useState<TryOnSlotKey>('top');
+  const [activeSubcategory, setActiveSubcategory] = useState<string>('All');
   const [slotSearch, setSlotSearch] = useState<string>('');
   const [bestColorsOnly, setBestColorsOnly] = useState<boolean>(false);
   const [mixerStyleFilter, setMixerStyleFilter] = useState<string>('All');
@@ -2504,7 +2518,7 @@ export const TryOn3DView: React.FC<TryOn3DViewProps> = ({
     return list;
   }, [selectedSlots, itemsById]);
 
-  const compatibleGroups = useMemo(() => {
+  const baseCompatibleGroups = useMemo(() => {
     const rawGroups = getCompatibleRecommendationsBySlot(items, selectedSlots, SLOT_TABS, palette, {
       styleId: mixerStyleFilter,
       microCategoryId: mixerMicroFilter,
@@ -2538,12 +2552,28 @@ export const TryOn3DView: React.FC<TryOn3DViewProps> = ({
     mixerComboFilter,
   ]);
 
+  const compatibleGroups = useMemo(() => {
+    if (compatSlotView === 'all' || activeSubcategory === 'All') return baseCompatibleGroups;
+    return baseCompatibleGroups
+      .map((g) =>
+        g.slot !== compatSlotView
+          ? g
+          : {
+              ...g,
+              matches: g.matches.filter(
+                (m) => getOutfitSubcategoryLabel(m.item, g.slot) === activeSubcategory,
+              ),
+            },
+      )
+      .filter((g) => g.matches.length > 0);
+  }, [baseCompatibleGroups, compatSlotView, activeSubcategory]);
+
   const totalCompatibleCount = useMemo(
-    () => compatibleGroups.reduce((acc, g) => acc + g.matches.length, 0),
-    [compatibleGroups],
+    () => baseCompatibleGroups.reduce((acc, g) => acc + g.matches.length, 0),
+    [baseCompatibleGroups],
   );
 
-  const slotCandidates = useMemo(() => {
+  const baseSlotCandidates = useMemo(() => {
     const q = slotSearch.trim().toLowerCase();
     return items.filter((it) => {
       if (it.archived) return false;
@@ -2576,6 +2606,62 @@ export const TryOn3DView: React.FC<TryOn3DViewProps> = ({
     mixerMicroFilter,
     mixerComboFilter,
   ]);
+
+  const effectiveSubcategorySlot: TryOnSlotKey | null =
+    compatibleOnly && activeWornEntries.length > 0
+      ? compatSlotView === 'all'
+        ? null
+        : compatSlotView
+      : activeSlot;
+
+  const slotSubcategoryPills = useMemo(() => {
+    if (!effectiveSubcategorySlot) return [];
+    const pool =
+      compatibleOnly && activeWornEntries.length > 0
+        ? (baseCompatibleGroups
+            .find((g) => g.slot === effectiveSubcategorySlot)
+            ?.matches.map((m) => m.item) ?? [])
+        : baseSlotCandidates;
+
+    const counts = new Map<string, number>();
+    for (const it of pool) {
+      const lbl = getOutfitSubcategoryLabel(it, effectiveSubcategorySlot);
+      counts.set(lbl, (counts.get(lbl) ?? 0) + 1);
+    }
+
+    const pref = PREFERRED_SUBCATEGORY_ORDER[effectiveSubcategorySlot] ?? [];
+    const orderedLabels = Array.from(counts.keys()).sort((a, b) => {
+      const ia = pref.indexOf(a);
+      const ib = pref.indexOf(b);
+      if (ia !== -1 && ib !== -1) return ia - ib;
+      if (ia !== -1) return -1;
+      if (ib !== -1) return 1;
+      return (counts.get(b) ?? 0) - (counts.get(a) ?? 0) || a.localeCompare(b);
+    });
+
+    return orderedLabels.map((label) => ({
+      label,
+      count: counts.get(label) ?? 0,
+    }));
+  }, [
+    effectiveSubcategorySlot,
+    compatibleOnly,
+    activeWornEntries.length,
+    baseCompatibleGroups,
+    baseSlotCandidates,
+  ]);
+
+  const totalSubcategoryPoolCount = useMemo(
+    () => slotSubcategoryPills.reduce((acc, p) => acc + p.count, 0),
+    [slotSubcategoryPills],
+  );
+
+  const slotCandidates = useMemo(() => {
+    if (activeSubcategory === 'All') return baseSlotCandidates;
+    return baseSlotCandidates.filter(
+      (it) => getOutfitSubcategoryLabel(it, activeSlot) === activeSubcategory,
+    );
+  }, [baseSlotCandidates, activeSubcategory, activeSlot]);
 
   const filteredStudioLooks = useMemo(
     () =>
@@ -2676,7 +2762,7 @@ export const TryOn3DView: React.FC<TryOn3DViewProps> = ({
             margin: 0,
           }}
         >
-          {owner === 'briar' ? 'Briar’s Outfits' : 'Outfits'}
+          {owner === 'briar' ? 'Briar’s Outfit Builder' : 'Outfit Builder'}
         </h1>
 
         <div
@@ -3459,6 +3545,7 @@ export const TryOn3DView: React.FC<TryOn3DViewProps> = ({
                     onClick={() => {
                       setCompatibleOnly((v) => !v);
                       setCompatSlotView('all');
+                      setActiveSubcategory('All');
                     }}
                   >
                     <Sparkles size={13} />
@@ -3475,8 +3562,8 @@ export const TryOn3DView: React.FC<TryOn3DViewProps> = ({
                   display: 'flex',
                   gap: 6,
                   overflowX: 'auto',
-                  paddingBottom: 8,
-                  marginBottom: 10,
+                  paddingBottom: 6,
+                  marginBottom: slotSubcategoryPills.length > 0 ? 6 : 10,
                   maxWidth: '100%',
                 }}
               >
@@ -3484,17 +3571,23 @@ export const TryOn3DView: React.FC<TryOn3DViewProps> = ({
                   <>
                     <button
                       type="button"
-                      onClick={() => setCompatSlotView('all')}
+                      onClick={() => {
+                        setCompatSlotView('all');
+                        setActiveSubcategory('All');
+                      }}
                       className={`btn btn--sm ${compatSlotView === 'all' ? 'btn--primary' : ''}`}
                       style={{ flexShrink: 0, whiteSpace: 'nowrap' }}
                     >
-                      <span>All Clothing Types ({compatibleGroups.length})</span>
+                      <span>All Clothing Types ({baseCompatibleGroups.length})</span>
                     </button>
-                    {compatibleGroups.map((g) => (
+                    {baseCompatibleGroups.map((g) => (
                       <button
                         key={g.slot}
                         type="button"
-                        onClick={() => setCompatSlotView(g.slot)}
+                        onClick={() => {
+                          setCompatSlotView(g.slot);
+                          setActiveSubcategory('All');
+                        }}
                         className={`btn btn--sm ${compatSlotView === g.slot ? 'btn--primary' : ''}`}
                         style={{ flexShrink: 0, whiteSpace: 'nowrap' }}
                       >
@@ -3512,7 +3605,10 @@ export const TryOn3DView: React.FC<TryOn3DViewProps> = ({
                       <button
                         key={s.key}
                         type="button"
-                        onClick={() => setActiveSlot(s.key)}
+                        onClick={() => {
+                          setActiveSlot(s.key);
+                          setActiveSubcategory('All');
+                        }}
                         className={`btn btn--sm ${active ? 'btn--primary' : ''}`}
                         style={{ flexShrink: 0, whiteSpace: 'nowrap' }}
                       >
@@ -3532,6 +3628,80 @@ export const TryOn3DView: React.FC<TryOn3DViewProps> = ({
                   })
                 )}
               </div>
+
+              {/* Clickable Sub-Category Filter Pills for Selected Category (e.g., Shirts -> Polos, T-Shirts, Oxfords…) */}
+              {slotSubcategoryPills.length > 0 && (
+                <div
+                  role="group"
+                  aria-label="Sub-category filters"
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 6,
+                    overflowX: 'auto',
+                    paddingBottom: 8,
+                    marginBottom: 10,
+                    maxWidth: '100%',
+                  }}
+                >
+                  <button
+                    type="button"
+                    onClick={() => setActiveSubcategory('All')}
+                    aria-pressed={activeSubcategory === 'All'}
+                    style={{
+                      flexShrink: 0,
+                      whiteSpace: 'nowrap',
+                      height: 30,
+                      padding: '0 11px',
+                      borderRadius: 999,
+                      fontSize: 12,
+                      fontWeight: activeSubcategory === 'All' ? 600 : 500,
+                      border:
+                        activeSubcategory === 'All'
+                          ? '1px solid var(--accent)'
+                          : '1px solid var(--line)',
+                      background:
+                        activeSubcategory === 'All' ? 'var(--accent-soft)' : 'var(--bg)',
+                      color: activeSubcategory === 'All' ? 'var(--accent)' : 'var(--ink-2)',
+                      cursor: 'pointer',
+                    }}
+                  >
+                    All <span style={{ opacity: 0.72 }}>{totalSubcategoryPoolCount}</span>
+                  </button>
+
+                  {slotSubcategoryPills.map((sub) => {
+                    const isSubActive = activeSubcategory === sub.label;
+                    return (
+                      <button
+                        key={sub.label}
+                        type="button"
+                        onClick={() =>
+                          setActiveSubcategory((prev) => (prev === sub.label ? 'All' : sub.label))
+                        }
+                        aria-pressed={isSubActive}
+                        style={{
+                          flexShrink: 0,
+                          whiteSpace: 'nowrap',
+                          height: 30,
+                          padding: '0 11px',
+                          borderRadius: 999,
+                          fontSize: 12,
+                          fontWeight: isSubActive ? 600 : 500,
+                          border: isSubActive
+                            ? '1px solid var(--accent)'
+                            : '1px solid var(--line)',
+                          background: isSubActive ? 'var(--accent-soft)' : 'var(--bg)',
+                          color: isSubActive ? 'var(--accent)' : 'var(--ink)',
+                          cursor: 'pointer',
+                        }}
+                      >
+                        {sub.label}{' '}
+                        <span style={{ opacity: 0.68 }}>{sub.count}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
 
               {/* Compact Mobile-Friendly Filter & Add Bar + Style, Category/Motif & Combination Style Selectors */}
               <div style={{ display: 'grid', gap: 8, marginBottom: 12, minWidth: 0 }}>

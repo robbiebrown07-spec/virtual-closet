@@ -261,7 +261,7 @@ export const App: React.FC = () => {
   useEffect(() => {
     const params = new URLSearchParams();
     if (activeOwner !== 'robbie') params.set('owner', activeOwner);
-    if (activeView !== 'closet') params.set('view', activeView);
+    if (activeView !== 'tryon') params.set('view', activeView);
     if (activeCategory !== 'All') params.set('cat', activeCategory);
     if (searchQuery.trim()) params.set('q', searchQuery.trim());
     if (selectedItemId) params.set('item', selectedItemId);

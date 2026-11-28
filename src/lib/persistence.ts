@@ -59,6 +59,7 @@ export interface PersistentAppOverlay {
   schemaVersion: 1;
   headOnMigratedV8?: boolean;
   tripsCleanedV9?: boolean;
+  outfitBuilderFirstV10?: boolean;
   activeOwner: OwnerId;
   activeView: PrimaryView;
   privacyBlur: boolean;
@@ -139,8 +140,9 @@ export function loadSyncOverlay(): PersistentAppOverlay {
     schemaVersion: 1,
     headOnMigratedV8: true,
     tripsCleanedV9: true,
+    outfitBuilderFirstV10: true,
     activeOwner: 'robbie',
-    activeView: 'closet',
+    activeView: 'tryon',
     privacyBlur: localStorage.getItem('vc_privacy_blur') === '1',
     darkMode: localStorage.getItem('vc_dark_mode') === '1',
     updatedAt: new Date().toISOString(),
@@ -202,7 +204,7 @@ export function loadSyncOverlay(): PersistentAppOverlay {
     const raw = localStorage.getItem(LS_KEY);
     if (!raw) return fallback;
     const parsed = JSON.parse(raw) as Partial<PersistentAppOverlay>;
-    const validView =
+    const rawValidView =
       parsed.activeView === 'closet' ||
       parsed.activeView === 'tryon' ||
       parsed.activeView === 'colors' ||
@@ -210,7 +212,8 @@ export function loadSyncOverlay(): PersistentAppOverlay {
       parsed.activeView === 'upload' ||
       parsed.activeView === 'inbox'
         ? parsed.activeView
-        : 'closet';
+        : 'tryon';
+    const validView = !parsed.outfitBuilderFirstV10 ? 'tryon' : rawValidView;
     const shouldMigrateSlots = !parsed.headOnMigratedV8;
     const shouldStripSuggested = !parsed.tripsCleanedV9;
     return {
@@ -218,6 +221,7 @@ export function loadSyncOverlay(): PersistentAppOverlay {
       ...parsed,
       headOnMigratedV8: true,
       tripsCleanedV9: true,
+      outfitBuilderFirstV10: true,
       activeView: validView,
       owners: {
         robbie: normalizeOwnerState(

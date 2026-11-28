@@ -42,12 +42,12 @@ export const TopBar: React.FC<TopBarProps> = ({
   }, []);
 
   const navItems: Array<{ id: PrimaryView; label: string; badge?: number }> = [
+    { id: 'tryon', label: 'Outfit Builder' },
     {
       id: 'closet',
-      label: 'Closet',
+      label: 'Full Closet',
       badge: activeOwner === 'robbie' && pendingEmailsCount > 0 ? pendingEmailsCount : undefined,
     },
-    { id: 'tryon', label: 'Outfits' },
     { id: 'colors', label: 'Best Colors' },
     { id: 'trips', label: 'Trips' },
   ];
@@ -63,7 +63,7 @@ export const TopBar: React.FC<TopBarProps> = ({
                 id="btn-brand-home"
                 type="button"
                 className="topbar__brand"
-                onClick={() => onSelectView('closet')}
+                onClick={() => onSelectView('tryon')}
               >
                 <AppMark size={30} />
                 <div className="topbar__title">Virtual Closet</div>
