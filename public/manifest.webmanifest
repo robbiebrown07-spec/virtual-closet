@@ -1,16 +1,23 @@
 {
   "name": "Virtual Closet",
   "short_name": "Closet",
-  "description": "Robbie’s complete wardrobe catalog & wrinkle-free white-studio flat-lay organizer.",
+  "description": "Personal wardrobe catalog, straight-on virtual try-on, color palette, and suitcase planner.",
   "start_url": "/",
   "display": "standalone",
+  "orientation": "portrait",
   "background_color": "#ffffff",
-  "theme_color": "#0f2537",
+  "theme_color": "#ffffff",
   "icons": [
     {
-      "src": "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 38 38' fill='none'%3E%3Crect width='38' height='38' rx='9' fill='%230f2537'/%3E%3Cpath d='M19 10.5C19 9.1 20.1 8 21.4 8C22.7 8 23.7 9 23.7 10.3C23.7 11.4 22.9 12.2 21.8 12.6L19 13.7V15.4' stroke='%23ffffff' stroke-width='1.85' stroke-linecap='round' stroke-linejoin='round'/%3E%3Cpath d='M8.5 23.6L19 15.4L29.5 23.6C30.4 24.3 29.9 25.8 28.7 25.8H9.3C8.1 25.8 7.6 24.3 8.5 23.6Z' stroke='%23ffffff' stroke-width='1.85' stroke-linecap='round' stroke-linejoin='round'/%3E%3Ccircle cx='13.2' cy='29.8' r='2.1' fill='%234285f4'/%3E%3Crect x='17.2' y='27.7' width='4.2' height='4.2' rx='1' fill='%23fbbc04'/%3E%3Cpath d='M23.6 31.9A2.2 2.2 0 0 1 28 31.9Z' fill='%2334a853'/%3E%3C/svg%3E",
-      "sizes": "any",
-      "type": "image/svg+xml",
+      "src": "/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
       "purpose": "any maskable"
     }
   ]

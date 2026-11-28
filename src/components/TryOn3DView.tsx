@@ -1409,7 +1409,7 @@ export const TryOn3DView: React.FC<TryOn3DViewProps> = ({
             onClick={() => setMode('mixer')}
           >
             <Layers size={14} style={{ marginRight: 5 }} />
-            <span>Mix Items</span>
+            <span>Build an Outfit</span>
           </button>
           {owner === 'robbie' && (
             <button
@@ -1420,7 +1420,7 @@ export const TryOn3DView: React.FC<TryOn3DViewProps> = ({
               onClick={() => setMode('studio')}
             >
               <Sparkles size={14} style={{ marginRight: 5 }} />
-              <span>Studio Looks</span>
+              <span>Pre-Made Outfits</span>
             </button>
           )}
           <button
@@ -1479,7 +1479,7 @@ export const TryOn3DView: React.FC<TryOn3DViewProps> = ({
                 color: '#202124',
               }}
             >
-              {mode === 'studio' ? 'Studio Look' : `${activeWornEntries.length} Worn`}
+              {mode === 'studio' ? 'Pre-Made Outfit' : `${activeWornEntries.length} Worn`}
             </span>
 
             <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
@@ -1649,7 +1649,7 @@ export const TryOn3DView: React.FC<TryOn3DViewProps> = ({
 
               {filteredSavedOutfits.length === 0 ? (
                 <div style={{ padding: '28px 16px', textAlign: 'center', color: 'var(--ink-2)', fontSize: 13.5 }}>
-                  No saved outfits yet. Select clothing &amp; accessories in <strong>Mix Items</strong> and tap{' '}
+                  No saved outfits yet. Pick clothing &amp; accessories in <strong>Build an Outfit</strong> and tap{' '}
                   <strong>Save Look</strong>.
                 </div>
               ) : (
@@ -1741,6 +1741,10 @@ export const TryOn3DView: React.FC<TryOn3DViewProps> = ({
             </div>
           ) : mode === 'studio' && owner === 'robbie' ? (
             <div style={{ display: 'grid', gap: 10 }}>
+              <div style={{ fontSize: 12.5, color: 'var(--ink-2)', marginBottom: 2 }}>
+                Complete ready-made outfits on you — tap <strong>Swap Pieces</strong> on any look to customize it in{' '}
+                <strong>Build an Outfit</strong>.
+              </div>
               {STUDIO_LOOKS.map((look) => {
                 const active = activeLookId === look.id;
                 return (
@@ -1775,7 +1779,7 @@ export const TryOn3DView: React.FC<TryOn3DViewProps> = ({
                         cursor: 'zoom-in',
                         flexShrink: 0,
                       }}
-                      title="Expand & zoom studio look"
+                      title="Expand & zoom pre-made outfit"
                     >
                       <img
                         src={look.url}
@@ -1810,7 +1814,7 @@ export const TryOn3DView: React.FC<TryOn3DViewProps> = ({
                         setMode('mixer');
                       }}
                     >
-                      Customize
+                      Swap Pieces
                     </button>
                   </div>
                 );

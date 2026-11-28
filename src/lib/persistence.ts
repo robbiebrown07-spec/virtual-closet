@@ -12,10 +12,31 @@ export interface SavedOutfit {
   createdAt: string;
 }
 
+export interface TripDailyForecast {
+  date: string;
+  highC: number;
+  lowC: number;
+  condition: 'sunny' | 'partly-cloudy' | 'cloudy' | 'rain' | 'snow';
+  label: string;
+}
+
+export interface TripPlannedOutfit {
+  id: string;
+  label: string;
+  itemIds: string[];
+}
+
 export interface PackingTrip {
   id: string;
   name: string;
   nights: number;
+  outfitsNeeded?: number;
+  location?: string;
+  startDate?: string;
+  endDate?: string;
+  forecast?: TripDailyForecast[];
+  forecastSource?: 'live' | 'seasonal';
+  outfits?: TripPlannedOutfit[];
   itemIds: string[];
   packedIds: string[];
   createdAt: string;
@@ -74,7 +95,16 @@ function normalizeOwnerState(
 ): OwnerOverlayState {
   const merged = { ...base, ...(incoming ?? {}) };
   merged.archivedIds = Array.isArray(merged.archivedIds) ? merged.archivedIds : [];
-  merged.trips = Array.isArray(merged.trips) && merged.trips.length > 0 ? merged.trips : base.trips;
+  merged.trips =
+    Array.isArray(merged.trips) && merged.trips.length > 0
+      ? merged.trips.map((t) => ({
+          ...t,
+          outfitsNeeded: Math.max(1, t.outfitsNeeded ?? (t.nights ?? 3) + 1),
+          outfits: Array.isArray(t.outfits) ? t.outfits : [],
+          itemIds: Array.from(new Set(Array.isArray(t.itemIds) ? t.itemIds : [])),
+          packedIds: Array.isArray(t.packedIds) ? t.packedIds : [],
+        }))
+      : base.trips;
   merged.savedOutfits = Array.isArray(merged.savedOutfits)
     ? merged.savedOutfits.map((o) => ({
         ...o,
@@ -119,7 +149,21 @@ export function loadSyncOverlay(): PersistentAppOverlay {
             id: 'trip-bellport',
             name: 'Bellport Weekend',
             nights: 3,
-            itemIds: ['drive-9109', 'drive-8763', 'drive-9112', 'drive-9113'],
+            outfitsNeeded: 4,
+            location: 'Bellport, NY',
+            outfits: [
+              {
+                id: 'to-1',
+                label: 'Outfit 1 · Friday Arrival',
+                itemIds: ['drive-8763', 'drive-8840', 'drive-9040'],
+              },
+              {
+                id: 'to-2',
+                label: 'Outfit 2 · Saturday Dinner',
+                itemIds: ['drive-9109', 'drive-8840', 'drive-8778'],
+              },
+            ],
+            itemIds: ['drive-9109', 'drive-8763', 'drive-9112', 'drive-8840', 'drive-9040', 'drive-8778'],
             packedIds: ['drive-9109'],
             createdAt: '2026-11-28T00:00:00.000Z',
           },
@@ -127,7 +171,8 @@ export function loadSyncOverlay(): PersistentAppOverlay {
             id: 'trip-golf',
             name: 'Golf Weekend',
             nights: 2,
-            itemIds: ['drive-8763', 'drive-9110'],
+            outfitsNeeded: 3,
+            itemIds: ['drive-8763', 'drive-8770', 'drive-9040', 'drive-9110'],
             packedIds: [],
             createdAt: '2026-11-28T00:00:00.000Z',
           },
@@ -135,7 +180,8 @@ export function loadSyncOverlay(): PersistentAppOverlay {
             id: 'trip-work',
             name: 'Business Trip',
             nights: 3,
-            itemIds: ['drive-8877', 'drive-9107', 'drive-9104'],
+            outfitsNeeded: 3,
+            itemIds: ['drive-8877', 'drive-8898', 'drive-8769', 'drive-9107', 'drive-8942'],
             packedIds: [],
             createdAt: '2026-11-28T00:00:00.000Z',
           },

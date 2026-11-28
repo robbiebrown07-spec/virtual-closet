@@ -629,6 +629,7 @@ export const App: React.FC = () => {
             />
           ) : activeView === 'trips' ? (
             <PackingTripsView
+              owner={activeOwner}
               items={displayedItems}
               trips={ownerState.trips}
               onChangeTrips={(nextTrips) =>
@@ -641,6 +642,33 @@ export const App: React.FC = () => {
                 }))
               }
               onOpenItem={(it) => setSelectedItemId(it.id)}
+              onZoomImage={setZoomTarget}
+              onTryOnOutfit={(outfitItemIds) => {
+                const nextSlots: Record<string, string | null> = {
+                  top: null,
+                  outer: null,
+                  bottom: null,
+                  shoes: null,
+                  eyewear: null,
+                  belt: null,
+                  watch: null,
+                  neckwear: null,
+                  hat: null,
+                };
+                for (const id of outfitItemIds) {
+                  const found = displayedItems.find((x) => x.id === id);
+                  const sl = found ? classifyTryOnSlot(found) : null;
+                  if (found && sl) nextSlots[sl] = found.id;
+                }
+                updateOverlay((prev) => ({
+                  ...prev,
+                  activeView: 'tryon',
+                  owners: {
+                    ...prev.owners,
+                    [activeOwner]: { ...prev.owners[activeOwner], activeSlots: nextSlots },
+                  },
+                }));
+              }}
             />
           ) : activeView === 'upload' ? (
             <div>
