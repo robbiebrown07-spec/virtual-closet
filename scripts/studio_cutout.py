@@ -13,6 +13,12 @@ import cv2
 from PIL import Image, ImageOps
 from rembg import new_session, remove
 
+try:
+    from pillow_heif import register_heif_opener
+    register_heif_opener()
+except ImportError:
+    pass
+
 _SESSION = None
 
 
