@@ -763,7 +763,7 @@ export const PackingTripsView: React.FC<PackingTripsViewProps> = ({
               margin: 0,
             }}
           >
-            {owner === 'briar' ? 'Briar’s Trips' : 'Trips'}
+            {owner === 'briar' ? 'Briar’s Trip Planner' : 'Trip Planner'}
           </h1>
           <p style={{ margin: '2px 0 0', fontSize: 13, color: 'var(--ink-2)' }}>
             Auto-recommend outfits, pack around favorite pieces, or mix and match combinations.

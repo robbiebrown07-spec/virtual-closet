@@ -523,17 +523,39 @@ export const App: React.FC = () => {
     (item: ClosetItem) => {
       const slot = classifyTryOnSlot(item);
       if (!slot) return;
+      updateOverlay((prev) => {
+        const curId = prev.owners[activeOwner].activeSlots[slot];
+        return {
+          ...prev,
+          activeView: 'tryon',
+          owners: {
+            ...prev.owners,
+            [activeOwner]: {
+              ...prev.owners[activeOwner],
+              activeSlots: {
+                ...prev.owners[activeOwner].activeSlots,
+                [slot]: curId === item.id ? null : item.id,
+              },
+            },
+          },
+        };
+      });
+    },
+    [activeOwner, updateOverlay],
+  );
+
+  const handleRejectOutfitSignature = useCallback(
+    (signature: string) => {
+      if (!signature) return;
       updateOverlay((prev) => ({
         ...prev,
-        activeView: 'tryon',
         owners: {
           ...prev.owners,
           [activeOwner]: {
             ...prev.owners[activeOwner],
-            activeSlots: {
-              ...prev.owners[activeOwner].activeSlots,
-              [slot]: item.id,
-            },
+            rejectedOutfitSignatures: Array.from(
+              new Set([...prev.owners[activeOwner].rejectedOutfitSignatures, signature]),
+            ),
           },
         },
       }));
@@ -568,6 +590,7 @@ export const App: React.FC = () => {
               palette={activePalette}
               activeSlots={ownerState.activeSlots}
               savedOutfits={ownerState.savedOutfits}
+              rejectedSignatures={ownerState.rejectedOutfitSignatures}
               trips={ownerState.trips}
               searchQuery={searchQuery}
               onChangeSearchQuery={setSearchQuery}
@@ -606,6 +629,7 @@ export const App: React.FC = () => {
                   },
                 }))
               }
+              onRejectOutfitSignature={handleRejectOutfitSignature}
               onAddOutfitToSuitcase={(title, itemIds) =>
                 updateOverlay((prev) => {
                   const curTrips = prev.owners[activeOwner].trips;
@@ -703,6 +727,7 @@ export const App: React.FC = () => {
               selectedSlots={ownerState.activeSlots}
               fit={ownerState.fit}
               savedOutfits={ownerState.savedOutfits}
+              rejectedSignatures={ownerState.rejectedOutfitSignatures}
               onChangeSlots={(nextSlots) =>
                 updateOverlay((prev) => ({
                   ...prev,
@@ -749,6 +774,7 @@ export const App: React.FC = () => {
                   },
                 }))
               }
+              onRejectOutfitSignature={handleRejectOutfitSignature}
               onDeleteOutfit={(id: string) =>
                 updateOverlay((prev) => ({
                   ...prev,

@@ -128,7 +128,7 @@ export const ALL_SPECTRUM_SQUARES: SpectrumSquare[] = [
 ];
 
 export const ROBBIE_DEFAULT_PALETTE: OwnerColorPalette = {
-  headline: 'Best Colors',
+  headline: 'Your Colors',
   lede: 'Muted earth, forest, and coastal tones that flatter your natural coloring.',
   groups: [
     {

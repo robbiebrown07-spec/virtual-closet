@@ -63,6 +63,7 @@ export interface OwnerOverlayState {
   archivedIds: string[];
   emailStatuses: Record<string, EmailApprovalStatus>;
   savedOutfits: SavedOutfit[];
+  rejectedOutfitSignatures: string[];
   trips: PackingTrip[];
   paletteOverride: OwnerColorPalette | null;
   activeSlots: Record<string, string | null>;
@@ -75,6 +76,7 @@ export interface PersistentAppOverlay {
   headOnMigratedV8?: boolean;
   tripsCleanedV9?: boolean;
   outfitBuilderFirstV10?: boolean;
+  emptyAvatarDefaultV11?: boolean;
   activeOwner: OwnerId;
   activeView: PrimaryView;
   privacyBlur: boolean;
@@ -93,6 +95,18 @@ const SUGGESTED_TRIP_IDS = new Set([
   'briar-trip-bellport',
 ]);
 
+export const EMPTY_ACTIVE_SLOTS: Record<string, string | null> = {
+  top: null,
+  outer: null,
+  bottom: null,
+  shoes: null,
+  eyewear: null,
+  belt: null,
+  watch: null,
+  neckwear: null,
+  hat: null,
+};
+
 function emptyOwnerOverlay(
   defaultSlots: Record<string, string | null>,
   defaultTrips: PackingTrip[],
@@ -103,6 +117,7 @@ function emptyOwnerOverlay(
     archivedIds: [],
     emailStatuses: {},
     savedOutfits: [],
+    rejectedOutfitSignatures: [],
     trips: defaultTrips,
     paletteOverride: null,
     activeSlots: defaultSlots,
@@ -114,11 +129,14 @@ function emptyOwnerOverlay(
 function normalizeOwnerState(
   base: OwnerOverlayState,
   incoming?: Partial<OwnerOverlayState>,
-  migrateOldDefaultSlots?: boolean,
+  resetToEmptyAvatar?: boolean,
   stripSuggestedTrips?: boolean,
 ): OwnerOverlayState {
   const merged = { ...base, ...(incoming ?? {}) };
   merged.archivedIds = Array.isArray(merged.archivedIds) ? merged.archivedIds : [];
+  merged.rejectedOutfitSignatures = Array.isArray(merged.rejectedOutfitSignatures)
+    ? Array.from(new Set(merged.rejectedOutfitSignatures))
+    : [];
   let rawTrips = Array.isArray(merged.trips) ? merged.trips : [];
   if (stripSuggestedTrips) {
     rawTrips = rawTrips.filter((t) => !SUGGESTED_TRIP_IDS.has(t.id));
@@ -139,13 +157,10 @@ function normalizeOwnerState(
         occasion: o.occasion ?? 'Weekend',
       }))
     : [];
-  if (migrateOldDefaultSlots) {
-    const s = merged.activeSlots ?? {};
-    const wasOldV4Default = s.top === 'drive-8763' && s.outer === 'drive-9109' && !s.bottom;
-    const wasOldV6Default = s.top === 'drive-8898' && s.bottom === 'drive-8771';
-    if (wasOldV4Default || wasOldV6Default) {
-      merged.activeSlots = { ...base.activeSlots };
-    }
+  if (resetToEmptyAvatar) {
+    merged.activeSlots = { ...EMPTY_ACTIVE_SLOTS };
+  } else {
+    merged.activeSlots = { ...EMPTY_ACTIVE_SLOTS, ...(merged.activeSlots ?? {}) };
   }
   return merged;
 }
@@ -156,6 +171,7 @@ export function loadSyncOverlay(): PersistentAppOverlay {
     headOnMigratedV8: true,
     tripsCleanedV9: true,
     outfitBuilderFirstV10: true,
+    emptyAvatarDefaultV11: true,
     activeOwner: 'robbie',
     activeView: 'tryon',
     privacyBlur: localStorage.getItem('vc_privacy_blur') === '1',
@@ -163,17 +179,7 @@ export function loadSyncOverlay(): PersistentAppOverlay {
     updatedAt: new Date().toISOString(),
     owners: {
       robbie: emptyOwnerOverlay(
-        {
-          top: 'drive-8763',
-          outer: null,
-          bottom: 'drive-8840',
-          shoes: 'drive-9040',
-          eyewear: null,
-          belt: null,
-          watch: 'drive-8772',
-          neckwear: null,
-          hat: null,
-        },
+        { ...EMPTY_ACTIVE_SLOTS },
         [
           {
             id: 'suitcase-default',
@@ -188,17 +194,7 @@ export function loadSyncOverlay(): PersistentAppOverlay {
         ],
       ),
       briar: emptyOwnerOverlay(
-        {
-          top: null,
-          outer: null,
-          bottom: null,
-          shoes: null,
-          eyewear: null,
-          belt: null,
-          watch: null,
-          neckwear: null,
-          hat: null,
-        },
+        { ...EMPTY_ACTIVE_SLOTS },
         [
           {
             id: 'briar-suitcase-default',
@@ -229,7 +225,7 @@ export function loadSyncOverlay(): PersistentAppOverlay {
         ? parsed.activeView
         : 'tryon';
     const validView = !parsed.outfitBuilderFirstV10 ? 'tryon' : rawValidView;
-    const shouldMigrateSlots = !parsed.headOnMigratedV8;
+    const shouldResetAvatar = !parsed.emptyAvatarDefaultV11;
     const shouldStripSuggested = !parsed.tripsCleanedV9;
     return {
       ...fallback,
@@ -237,18 +233,19 @@ export function loadSyncOverlay(): PersistentAppOverlay {
       headOnMigratedV8: true,
       tripsCleanedV9: true,
       outfitBuilderFirstV10: true,
+      emptyAvatarDefaultV11: true,
       activeView: validView,
       owners: {
         robbie: normalizeOwnerState(
           fallback.owners.robbie,
           parsed.owners?.robbie,
-          shouldMigrateSlots,
+          shouldResetAvatar,
           shouldStripSuggested,
         ),
         briar: normalizeOwnerState(
           fallback.owners.briar,
           parsed.owners?.briar,
-          false,
+          shouldResetAvatar,
           shouldStripSuggested,
         ),
       },

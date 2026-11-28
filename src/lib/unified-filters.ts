@@ -915,7 +915,7 @@ export function getActiveFilterChips(
     chips.push({
       key: 'color:best',
       category: 'Color',
-      label: '★ Best Colors',
+      label: '★ Your Colors',
       remove: (prev) => ({ ...prev, bestColorsOnly: false }),
     });
   }
@@ -1043,3 +1043,149 @@ export function getActiveFilterChips(
 
   return chips;
 }
+
+// ============================================================================
+// DEFAULT HIERARCHICAL ORDERING: CATEGORY -> SUBCATEGORY -> COLOR
+// ============================================================================
+
+const COLOR_SHADE_SORT_RANK: Record<string, number> = {
+  white: 1,
+  cream: 2,
+  'light-grey': 3,
+  charcoal: 4,
+  black: 5,
+  navy: 6,
+  'sky-blue': 7,
+  'royal-blue': 8,
+  'olive-sage': 9,
+  'forest-green': 10,
+  'tan-camel': 11,
+  'brown-cognac': 12,
+  burgundy: 13,
+  'rust-gold': 14,
+  'red-pink': 15,
+  'purple-mauve': 16,
+};
+
+function hexLuma(hex: string): number {
+  const clean = /^#[0-9a-fA-F]{6}$/.test(hex) ? hex : '#606875';
+  const r = parseInt(clean.slice(1, 3), 16);
+  const g = parseInt(clean.slice(3, 5), 16);
+  const b = parseInt(clean.slice(5, 7), 16);
+  return 0.299 * r + 0.587 * g + 0.114 * b;
+}
+
+export function getPrimaryColorRank(item: ClosetItem): number {
+  const shades = inferItemColorShades(item);
+  let best = 99;
+  for (const sh of shades) {
+    const r = COLOR_SHADE_SORT_RANK[sh] ?? 99;
+    if (r < best) best = r;
+  }
+  return best;
+}
+
+export function compareItemsByColor(a: ClosetItem, b: ClosetItem): number {
+  const ra = getPrimaryColorRank(a);
+  const rb = getPrimaryColorRank(b);
+  if (ra !== rb) return ra - rb;
+  const colCmp = (a.color || '').localeCompare(b.color || '');
+  if (colCmp !== 0) return colCmp;
+  const lumDiff = hexLuma(b.colorHex) - hexLuma(a.colorHex);
+  if (Math.abs(lumDiff) > 4) return lumDiff;
+  return a.name.localeCompare(b.name);
+}
+
+export interface SubcategoryColorGroup {
+  subcategory: string;
+  slot: TryOnSlotKey | null;
+  items: ClosetItem[];
+}
+
+export interface CategoryHierarchyGroup {
+  familyId: string;
+  categoryLabel: string;
+  totalCount: number;
+  subcategories: SubcategoryColorGroup[];
+}
+
+export function groupItemsByCategorySubcategoryColor(
+  items: ClosetItem[],
+): CategoryHierarchyGroup[] {
+  const byFam = new Map<string, Map<string, { slot: TryOnSlotKey | null; list: ClosetItem[] }>>();
+
+  for (const it of items) {
+    const { familyId, subcategoryLabel, slot } = classifyItemFamilyAndSub(it);
+    let subMap = byFam.get(familyId);
+    if (!subMap) {
+      subMap = new Map();
+      byFam.set(familyId, subMap);
+    }
+    let entry = subMap.get(subcategoryLabel);
+    if (!entry) {
+      entry = { slot, list: [] };
+      subMap.set(subcategoryLabel, entry);
+    }
+    entry.list.push(it);
+  }
+
+  const groups: CategoryHierarchyGroup[] = [];
+
+  for (const fam of ITEM_FAMILY_DEFS) {
+    const subMap = byFam.get(fam.id);
+    if (!subMap || subMap.size === 0) continue;
+
+    const orderedSubNames = Array.from(subMap.keys()).sort((a, b) => {
+      const ia = fam.subcategories.indexOf(a);
+      const ib = fam.subcategories.indexOf(b);
+      if (ia !== -1 && ib !== -1) return ia - ib;
+      if (ia !== -1) return -1;
+      if (ib !== -1) return 1;
+      return a.localeCompare(b);
+    });
+
+    const subcategories: SubcategoryColorGroup[] = [];
+    let totalCount = 0;
+
+    for (const subName of orderedSubNames) {
+      const entry = subMap.get(subName)!;
+      const sorted = [...entry.list].sort(compareItemsByColor);
+      if (sorted.length > 0) {
+        subcategories.push({
+          subcategory: subName,
+          slot: entry.slot ?? subLabelToTryOnSlot(subName) ?? fam.defaultSlot,
+          items: sorted,
+        });
+        totalCount += sorted.length;
+      }
+    }
+
+    if (subcategories.length > 0) {
+      groups.push({
+        familyId: fam.id,
+        categoryLabel: fam.label,
+        totalCount,
+        subcategories,
+      });
+    }
+  }
+
+  return groups;
+}
+
+const CANONICAL_SIGNATURE_SLOTS: TryOnSlotKey[] = [
+  'top',
+  'outer',
+  'bottom',
+  'shoes',
+  'belt',
+  'watch',
+  'eyewear',
+  'neckwear',
+  'hat',
+];
+
+export function computeOutfitSignature(slots: Partial<Record<string, string | null>>): string {
+  return CANONICAL_SIGNATURE_SLOTS.map((k) => `${k}:${slots[k] ?? '-'}`).join('|');
+}
+

@@ -1,32 +1,46 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ArrowLeft,
+  ArrowRight,
   Bookmark,
   Check,
   Layers,
   Maximize2,
   Plus,
+  RefreshCw,
   RotateCcw,
   Sparkles,
+  ThumbsDown,
   Trash2,
   X,
 } from 'lucide-react';
 import type { ClosetItem, OwnerId } from '../types';
 import {
   classifyTryOnSlot,
-  getOutfitSubcategoryLabel,
   type OwnerColorPalette,
   type TryOnSlotKey,
 } from '../lib/best-colors';
-import { getCompatibleRecommendationsBySlot } from '../lib/compatibility';
-import type { OutfitOccasion, SavedOutfit } from '../lib/persistence';
-import { COMBINATION_STYLE_DEFINITIONS, detectGarmentColorBucket } from '../lib/style-taxonomy';
 import {
+  generateBuilderSuggestions,
+  type BuilderFormalityChoice,
+  type BuilderGarmentCue,
+  type BuilderWarmthChoice,
+} from '../lib/builder-ai';
+import { scoreItemCompatibility } from '../lib/compatibility';
+import type { OutfitOccasion, SavedOutfit } from '../lib/persistence';
+import { detectGarmentColorBucket } from '../lib/style-taxonomy';
+import {
+  classifyItemFamilyAndSub,
+  computeOutfitSignature,
   EMPTY_UNIFIED_FILTERS,
+  groupItemsByCategorySubcategoryColor,
   isUnifiedFilterEmpty,
+  ITEM_FAMILY_DEFS,
   itemMatchesUnifiedFilters,
   outfitMatchesUnifiedFilters,
   type UnifiedFilterState,
 } from '../lib/unified-filters';
+import { GarmentFlatLaySvg } from './GarmentFlatLaySvg';
 import type { LightboxImageTarget } from './ImageLightboxModal';
 import { UnifiedFilterBar } from './UnifiedFilterBar';
 
@@ -37,6 +51,7 @@ interface TryOn3DViewProps {
   selectedSlots: Record<string, string | null>;
   fit: 'slim' | 'tailored' | 'relaxed';
   savedOutfits: SavedOutfit[];
+  rejectedSignatures: string[];
   onChangeSlots: (next: Record<string, string | null>) => void;
   onChangeFit: (next: 'slim' | 'tailored' | 'relaxed') => void;
   onSaveOutfit: (
@@ -44,351 +59,53 @@ interface TryOn3DViewProps {
     occasion: OutfitOccasion,
     slotsOverride?: Record<string, string | null>,
   ) => void;
+  onRejectOutfitSignature: (signature: string) => void;
   onDeleteOutfit: (id: string) => void;
   onOpenItem: (item: ClosetItem) => void;
   onZoomImage: (target: LightboxImageTarget) => void;
   onAddClothing?: () => void;
 }
 
-type TryOnMode = 'mixer' | 'studio' | 'outfits';
-type StudioWeather = 'Warm' | 'Mild' | 'Cold';
-type StudioFormality = 'Casual' | 'Smart Casual' | 'Formal';
+type TryOnMode = 'mixer' | 'outfits';
+type BuilderStep = 'input' | 'suggestions';
 
 const OCCASIONS: OutfitOccasion[] = ['Work', 'Weekend', 'Golf', 'Date Night', 'Bellport'];
 
-const SLOT_TABS: Array<{ key: TryOnSlotKey; label: string }> = [
-  { key: 'top', label: 'Shirts' },
-  { key: 'outer', label: 'Sweaters & Jackets' },
-  { key: 'bottom', label: 'Pants & Shorts' },
-  { key: 'shoes', label: 'Shoes' },
-  { key: 'eyewear', label: 'Eyewear' },
-  { key: 'belt', label: 'Belts' },
-  { key: 'watch', label: 'Watches & Wrist' },
-  { key: 'neckwear', label: 'Ties & Scarves' },
-  { key: 'hat', label: 'Hats & Caps' },
+const ORDERED_SLOTS: TryOnSlotKey[] = [
+  'top',
+  'outer',
+  'bottom',
+  'shoes',
+  'eyewear',
+  'belt',
+  'watch',
+  'neckwear',
+  'hat',
 ];
 
-const PREFERRED_SUBCATEGORY_ORDER: Record<TryOnSlotKey, string[]> = {
-  top: ['Polos', 'T-Shirts', 'Oxfords', 'Dress Shirts', 'Short-Sleeve Shirts', 'Casual Shirts'],
-  outer: ['Sweaters', 'Quarter-Zips', 'Blazers', 'Jackets', 'Hoodies', 'Coats', 'Suits'],
-  bottom: ['Chinos', 'Jeans', 'Shorts', 'Swim Trunks', 'Trousers'],
-  shoes: ['Sneakers', 'Loafers', 'Dress Shoes', 'Boots', 'Sandals & Slides'],
-  eyewear: ['Sunglasses', 'Eyeglasses'],
-  belt: ['Belts', 'Suspenders'],
-  watch: ['Watches', 'Bracelets'],
-  neckwear: ['Neckties', 'Bow Ties', 'Pocket Squares', 'Scarves'],
-  hat: ['Caps', 'Beanies'],
-};
+const FORMALITY_OPTIONS: BuilderFormalityChoice[] = [
+  'Any',
+  'Casual',
+  'Smart Casual',
+  'Business / Formal',
+  'Active / Golf',
+];
+
+const WARMTH_OPTIONS: BuilderWarmthChoice[] = ['Any', 'Warm', 'Mild', 'Cold'];
+
+const GARMENT_CUE_OPTIONS: Array<{ id: BuilderGarmentCue; label: string }> = [
+  { id: 'short-sleeve', label: 'Short-Sleeve Shirt' },
+  { id: 'long-sleeve', label: 'Long-Sleeve Shirt' },
+  { id: 'sweater', label: 'Sweater / Knit' },
+  { id: 'jacket', label: 'Jacket / Blazer' },
+  { id: 'long-pants', label: 'Long Pants' },
+  { id: 'shorts', label: 'Shorts' },
+];
 
 function tryonUrl(file: string): string {
   const base = import.meta.env.BASE_URL || '/';
   return `${base.endsWith('/') ? base : `${base}/`}tryon/${file}`;
 }
-
-interface StudioLook {
-  id: string;
-  title: string;
-  subtitle: string;
-  weather: StudioWeather;
-  formality: StudioFormality;
-  occasion: OutfitOccasion;
-  slots: Record<string, string | null>;
-  url?: string;
-}
-
-const STUDIO_LOOKS: StudioLook[] = [
-  {
-    id: 'polo',
-    title: 'Textured Oatmeal Knit Polo & Shorts',
-    subtitle: 'Oatmeal + Navy · Relaxed sunny weekend',
-    weather: 'Warm',
-    formality: 'Casual',
-    occasion: 'Weekend',
-    slots: {
-      top: 'drive-8763',
-      outer: null,
-      bottom: 'drive-8771',
-      shoes: 'drive-9040',
-      eyewear: null,
-      belt: null,
-      watch: null,
-      neckwear: null,
-      hat: null,
-    },
-    url: tryonUrl('pol_000_nat.jpg'),
-  },
-  {
-    id: 'summer-wayfarer',
-    title: 'White Tee, Navy Shorts & Wayfarers',
-    subtitle: 'Crisp summer casual with rope shackle bracelet',
-    weather: 'Warm',
-    formality: 'Casual',
-    occasion: 'Weekend',
-    slots: {
-      top: 'drive-8817',
-      outer: null,
-      bottom: 'drive-8771',
-      shoes: 'drive-9040',
-      eyewear: 'drive-9032',
-      belt: null,
-      watch: 'drive-9077',
-      neckwear: null,
-      hat: null,
-    },
-  },
-  {
-    id: 'warm-smart',
-    title: 'Sky Shirt, Tan Chinos & Woven Belt',
-    subtitle: 'Tucked warm-weather dinner look + tortoise sunglasses',
-    weather: 'Warm',
-    formality: 'Smart Casual',
-    occasion: 'Date Night',
-    slots: {
-      top: 'drive-8898',
-      outer: null,
-      bottom: 'drive-8768',
-      shoes: 'drive-9040',
-      eyewear: 'drive-9036',
-      belt: 'drive-8776',
-      watch: 'drive-8772',
-      neckwear: null,
-      hat: null,
-    },
-  },
-  {
-    id: 'quince',
-    title: 'Sage Cashmere Crewneck & Camel Chinos',
-    subtitle: 'Sage + Camel · Effortless smart casual',
-    weather: 'Mild',
-    formality: 'Smart Casual',
-    occasion: 'Date Night',
-    slots: {
-      top: null,
-      outer: 'drive-9113',
-      bottom: 'drive-8768',
-      shoes: 'drive-9040',
-      eyewear: null,
-      belt: null,
-      watch: null,
-      neckwear: null,
-      hat: null,
-    },
-    url: tryonUrl('qnc_000_nat.jpg'),
-  },
-  {
-    id: 'brooks',
-    title: 'Camel Mallard Jacquard & Dark Denim',
-    subtitle: 'Camel + Forest Green · Autumn smart casual',
-    weather: 'Mild',
-    formality: 'Smart Casual',
-    occasion: 'Weekend',
-    slots: {
-      top: null,
-      outer: 'drive-9110',
-      bottom: 'drive-8840',
-      shoes: 'drive-9039',
-      eyewear: null,
-      belt: null,
-      watch: null,
-      neckwear: null,
-      hat: null,
-    },
-    url: tryonUrl('brk_000_nat.jpg'),
-  },
-  {
-    id: 'layered-jacket',
-    title: 'Open Navy Jacket, Check Shirt & Jeans',
-    subtitle: 'Multi-layered mild weather with leather belt & green-dial watch',
-    weather: 'Mild',
-    formality: 'Casual',
-    occasion: 'Weekend',
-    slots: {
-      top: 'drive-8933',
-      outer: 'drive-9061',
-      bottom: 'drive-8840',
-      shoes: 'drive-9040',
-      eyewear: null,
-      belt: 'drive-8942',
-      watch: 'drive-9070',
-      neckwear: null,
-      hat: null,
-    },
-  },
-  {
-    id: 'navy-blazer',
-    title: 'Navy Blazer, Sky Shirt & Tan Chinos',
-    subtitle: 'Tailored smart-formal with optical glasses & leather watch',
-    weather: 'Mild',
-    formality: 'Formal',
-    occasion: 'Work',
-    slots: {
-      top: 'drive-8898',
-      outer: 'drive-8861',
-      bottom: 'drive-8768',
-      shoes: 'drive-9039',
-      eyewear: 'eyewear-optical-tortoise',
-      belt: 'drive-8942',
-      watch: 'drive-8772',
-      neckwear: null,
-      hat: null,
-    },
-  },
-  {
-    id: 'fairisle',
-    title: 'Dog & Pine Fair Isle + Dark Denim',
-    subtitle: 'Oatmeal, Navy & Rust · Cold-weather weekend',
-    weather: 'Cold',
-    formality: 'Casual',
-    occasion: 'Weekend',
-    slots: {
-      top: null,
-      outer: 'drive-9109',
-      bottom: 'drive-8840',
-      shoes: 'drive-9040',
-      eyewear: null,
-      belt: null,
-      watch: null,
-      neckwear: null,
-      hat: null,
-    },
-    url: tryonUrl('fair_000_nat.jpg'),
-  },
-  {
-    id: 'octobre',
-    title: 'Forest Donegal Crewneck & Dark Denim',
-    subtitle: 'Forest Green + Indigo · Crisp cold-weather knit',
-    weather: 'Cold',
-    formality: 'Smart Casual',
-    occasion: 'Date Night',
-    slots: {
-      top: null,
-      outer: 'drive-9112',
-      bottom: 'drive-8840',
-      shoes: 'drive-9040',
-      eyewear: null,
-      belt: null,
-      watch: null,
-      neckwear: null,
-      hat: null,
-    },
-    url: tryonUrl('oct_000_nat.jpg'),
-  },
-  {
-    id: 'blazer',
-    title: 'Charcoal Herringbone Suit & Striped Tie',
-    subtitle: 'Charcoal + Slate Blue · Tailored formal suiting',
-    weather: 'Cold',
-    formality: 'Formal',
-    occasion: 'Work',
-    slots: {
-      top: 'drive-8898',
-      outer: 'drive-8877',
-      bottom: 'drive-8769',
-      shoes: 'drive-9039',
-      eyewear: null,
-      belt: 'drive-8942',
-      watch: null,
-      neckwear: 'drive-9107',
-      hat: null,
-    },
-    url: tryonUrl('blz_000_nat.jpg'),
-  },
-  {
-    id: 'preppy-tartan-layered',
-    title: 'Preppy Tartan Mallard Knit over Sky Oxford',
-    subtitle: 'Preppy / Ivy · Tartan & Critter jacquard + tan chinos',
-    weather: 'Mild',
-    formality: 'Smart Casual',
-    occasion: 'Weekend',
-    slots: {
-      top: 'drive-8898',
-      outer: 'drive-9110',
-      bottom: 'drive-8768',
-      shoes: 'drive-9039',
-      eyewear: null,
-      belt: 'drive-8776',
-      watch: 'drive-8772',
-      neckwear: null,
-      hat: null,
-    },
-  },
-  {
-    id: 'monochromatic-navy',
-    title: 'Monochromatic Navy Blazer, Linen Shirt & Indigo',
-    subtitle: 'Monochromatic · Layered navy, slate & indigo tones',
-    weather: 'Mild',
-    formality: 'Smart Casual',
-    occasion: 'Date Night',
-    slots: {
-      top: 'drive-8900',
-      outer: 'drive-8861',
-      bottom: 'drive-8840',
-      shoes: 'drive-9040',
-      eyewear: null,
-      belt: 'drive-8942',
-      watch: 'drive-9070',
-      neckwear: null,
-      hat: null,
-    },
-  },
-  {
-    id: 'eclectic-corduroy-gingham',
-    title: 'Eclectic Corduroy Sport Coat & Gingham Check',
-    subtitle: 'Eclectic / Academic · Ribbed corduroy + gingham + repp tie',
-    weather: 'Cold',
-    formality: 'Smart Casual',
-    occasion: 'Work',
-    slots: {
-      top: 'drive-8911',
-      outer: 'drive-8876',
-      bottom: 'drive-8840',
-      shoes: 'drive-9039',
-      eyewear: 'drive-9036',
-      belt: 'drive-8942',
-      watch: 'drive-8772',
-      neckwear: 'drive-9104',
-      hat: null,
-    },
-  },
-  {
-    id: 'high-low-tweed-tee',
-    title: 'High-Low Grey Tweed Blazer, White Tee & Denim',
-    subtitle: 'High-Low Mix · Tailored wool tweed relaxed with tee & sneakers',
-    weather: 'Mild',
-    formality: 'Casual',
-    occasion: 'Date Night',
-    slots: {
-      top: 'drive-8817',
-      outer: 'drive-8867',
-      bottom: 'drive-8840',
-      shoes: 'drive-9040',
-      eyewear: null,
-      belt: null,
-      watch: 'drive-9070',
-      neckwear: null,
-      hat: null,
-    },
-  },
-  {
-    id: 'tonal-seawool-camel',
-    title: 'Tonal Oatmeal Seawool Knit & Tan Chinos',
-    subtitle: 'Tonal Neutrals · Quiet-luxury oatmeal, camel & woven leather',
-    weather: 'Mild',
-    formality: 'Smart Casual',
-    occasion: 'Weekend',
-    slots: {
-      top: null,
-      outer: 'drive-9108',
-      bottom: 'drive-8768',
-      shoes: 'drive-9040',
-      eyewear: null,
-      belt: 'drive-8776',
-      watch: 'drive-8772',
-      neckwear: null,
-      hat: null,
-    },
-  },
-];
 
 const HERO_UPPER_URLS: Record<string, string> = {
   'drive-9109': tryonUrl('fair_000_nat.jpg'),
@@ -506,25 +223,34 @@ export const TryOn3DView: React.FC<TryOn3DViewProps> = ({
   selectedSlots,
   fit,
   savedOutfits,
+  rejectedSignatures,
   onChangeSlots,
   onChangeFit,
   onSaveOutfit,
+  onRejectOutfitSignature,
   onDeleteOutfit,
   onOpenItem,
   onZoomImage,
   onAddClothing,
 }) => {
   const [mode, setMode] = useState<TryOnMode>('mixer');
-  const [activeSlot, setActiveSlot] = useState<TryOnSlotKey>('top');
+  const [builderStep, setBuilderStep] = useState<BuilderStep>('input');
+
+  // Step A: Your Input (Outfit Goal + Wardrobe Browser)
+  const [goalFormality, setGoalFormality] = useState<BuilderFormalityChoice>('Any');
+  const [goalWarmth, setGoalWarmth] = useState<BuilderWarmthChoice>('Any');
+  const [goalCues, setGoalCues] = useState<BuilderGarmentCue[]>([]);
+  const [goalDescription, setGoalDescription] = useState<string>('');
+
+  const [activeCategoryFamily, setActiveCategoryFamily] = useState<string>('all');
   const [activeSubcategory, setActiveSubcategory] = useState<string>('All');
   const [slotSearch, setSlotSearch] = useState<string>('');
   const [mixerFilters, setMixerFilters] = useState<UnifiedFilterState>(EMPTY_UNIFIED_FILTERS);
   const [compatibleOnly, setCompatibleOnly] = useState<boolean>(false);
-  const [compatSlotView, setCompatSlotView] = useState<'all' | TryOnSlotKey>('all');
-  const [expandedCompatSlots, setExpandedCompatSlots] = useState<Record<string, boolean>>({});
 
-  const [activeLookId, setActiveLookId] = useState<string>('quince');
-  const [studioFilters, setStudioFilters] = useState<UnifiedFilterState>(EMPTY_UNIFIED_FILTERS);
+  // Step B: AI Suggestions
+  const [suggestionSeed, setSuggestionSeed] = useState<number>(0);
+  const [previewSuggestionSig, setPreviewSuggestionSig] = useState<string | null>(null);
 
   const [saveComposerOpen, setSaveComposerOpen] = useState<boolean>(false);
   const [newOutfitName, setNewOutfitName] = useState<string>('');
@@ -892,6 +618,53 @@ export const TryOn3DView: React.FC<TryOn3DViewProps> = ({
     [items],
   );
 
+  const rejectedSet = useMemo(() => new Set(rejectedSignatures), [rejectedSignatures]);
+
+  const aiSuggestions = useMemo(
+    () =>
+      generateBuilderSuggestions({
+        goal: {
+          lockedSlots: selectedSlots,
+          formality: goalFormality,
+          warmth: goalWarmth,
+          cues: goalCues,
+          description: goalDescription,
+        },
+        items: activeNonArchivedItems,
+        palette,
+        rejectedSignatures: rejectedSet,
+        desiredCount: 4,
+        seed: suggestionSeed,
+      }),
+    [
+      selectedSlots,
+      goalFormality,
+      goalWarmth,
+      goalCues,
+      goalDescription,
+      activeNonArchivedItems,
+      palette,
+      rejectedSet,
+      suggestionSeed,
+    ],
+  );
+
+  const activePreviewSuggestion = useMemo(() => {
+    if (aiSuggestions.length === 0) return null;
+    if (previewSuggestionSig) {
+      const match = aiSuggestions.find((s) => s.signature === previewSuggestionSig);
+      if (match) return match;
+    }
+    return aiSuggestions[0];
+  }, [aiSuggestions, previewSuggestionSig]);
+
+  const effectiveAvatarSlots: Record<string, string | null> = useMemo(() => {
+    if (mode === 'mixer' && builderStep === 'suggestions' && activePreviewSuggestion) {
+      return activePreviewSuggestion.slots;
+    }
+    return selectedSlots;
+  }, [mode, builderStep, activePreviewSuggestion, selectedSlots]);
+
   // Calibrated Straight-On Photorealistic Studio Compositor (v9 — True Multi-Layer + Studio Accessories)
   useEffect(() => {
     let cancelled = false;
@@ -929,9 +702,15 @@ export const TryOn3DView: React.FC<TryOn3DViewProps> = ({
           if (cancelled) return;
           const work = new ImageData(new Uint8ClampedArray(bData.data), W, H);
           const px = work.data;
-          const topIt = selectedSlots.top ? itemsById.get(selectedSlots.top) : undefined;
-          const outIt = selectedSlots.outer ? itemsById.get(selectedSlots.outer) : undefined;
-          const botItem = selectedSlots.bottom ? itemsById.get(selectedSlots.bottom) : undefined;
+          const topIt = effectiveAvatarSlots.top
+            ? itemsById.get(effectiveAvatarSlots.top)
+            : undefined;
+          const outIt = effectiveAvatarSlots.outer
+            ? itemsById.get(effectiveAvatarSlots.outer)
+            : undefined;
+          const botItem = effectiveAvatarSlots.bottom
+            ? itemsById.get(effectiveAvatarSlots.bottom)
+            : undefined;
           if (topIt) {
             const sw = await getGarmentSwatch(topIt);
             for (let y = 145; y < 425; y++) {
@@ -988,29 +767,7 @@ export const TryOn3DView: React.FC<TryOn3DViewProps> = ({
         return;
       }
 
-      const activeStudioLook =
-        STUDIO_LOOKS.find((l) => l.id === activeLookId) ?? STUDIO_LOOKS[0];
-
-      if (mode === 'studio' && activeStudioLook.url) {
-        try {
-          const img = await loadImage(activeStudioLook.url);
-          if (!cancelled) {
-            ctx.save();
-            ctx.setTransform(1, 0, 0, 1, 0, 0);
-            ctx.fillStyle = '#ffffff';
-            ctx.fillRect(0, 0, W * SCALE, H * SCALE);
-            ctx.imageSmoothingEnabled = true;
-            ctx.imageSmoothingQuality = 'high';
-            ctx.drawImage(img, 0, 0, W * SCALE, H * SCALE);
-            ctx.restore();
-          }
-        } catch {
-          // ignore
-        }
-        return;
-      }
-
-      const effectiveSlots = mode === 'studio' ? activeStudioLook.slots : selectedSlots;
+      const effectiveSlots = effectiveAvatarSlots;
 
       const topItem = effectiveSlots.top ? itemsById.get(effectiveSlots.top) : undefined;
       const outerItem = effectiveSlots.outer ? itemsById.get(effectiveSlots.outer) : undefined;
@@ -2453,10 +2210,8 @@ export const TryOn3DView: React.FC<TryOn3DViewProps> = ({
   }, [
     owner,
     fit,
-    mode,
-    activeLookId,
     layerStyleOverride,
-    selectedSlots,
+    effectiveAvatarSlots,
     itemsById,
     loadImage,
     getTemplateImageData,
@@ -2465,17 +2220,6 @@ export const TryOn3DView: React.FC<TryOn3DViewProps> = ({
   ]);
 
   const handleZoomCurrentTryOn = useCallback(() => {
-    if (owner === 'robbie' && mode === 'studio') {
-      const look = STUDIO_LOOKS.find((l) => l.id === activeLookId) ?? STUDIO_LOOKS[0];
-      if (look.url) {
-        onZoomImage({
-          src: look.url,
-          title: look.title,
-          subtitle: look.subtitle,
-        });
-        return;
-      }
-    }
     const canvas = canvasRef.current;
     if (!canvas) return;
     try {
@@ -2488,180 +2232,122 @@ export const TryOn3DView: React.FC<TryOn3DViewProps> = ({
     } catch {
       // ignore
     }
-  }, [owner, mode, activeLookId, onZoomImage]);
+  }, [owner, onZoomImage]);
 
-  const activeWornEntries = useMemo(() => {
+  const activeSelectedEntries = useMemo(() => {
     const list: Array<{ slot: TryOnSlotKey; item: ClosetItem }> = [];
-    for (const s of SLOT_TABS) {
-      const id = selectedSlots[s.key];
+    for (const s of ORDERED_SLOTS) {
+      const id = selectedSlots[s];
       const it = id ? itemsById.get(id) : undefined;
-      if (it) list.push({ slot: s.key, item: it });
+      if (it) list.push({ slot: s, item: it });
     }
     return list;
   }, [selectedSlots, itemsById]);
 
+  const avatarDisplayedCount = useMemo(() => {
+    let n = 0;
+    for (const s of ORDERED_SLOTS) {
+      const id = effectiveAvatarSlots[s];
+      if (id && itemsById.has(id)) n++;
+    }
+    return n;
+  }, [effectiveAvatarSlots, itemsById]);
+
   const wornAnchorBuckets = useMemo(
     () =>
       Array.from(
-        new Set(activeWornEntries.map(({ item }) => detectGarmentColorBucket(item))),
+        new Set(activeSelectedEntries.map(({ item }) => detectGarmentColorBucket(item))),
       ),
-    [activeWornEntries],
+    [activeSelectedEntries],
   );
 
-  const baseCompatibleGroups = useMemo(() => {
-    const rawGroups = getCompatibleRecommendationsBySlot(items, selectedSlots, SLOT_TABS, palette, {
-      styleId: mixerFilters.styles[0] ?? 'All',
-      combinationStyleId: mixerFilters.combos[0] ?? 'All',
-    });
+  // Category & Subcategory counts across filtered pool (ignoring Category/Subcategory pill itself so counts stay live)
+  const baseFilteredPool = useMemo(() => {
     const q = slotSearch.trim().toLowerCase();
-    return rawGroups
-      .map((g) => ({
-        ...g,
-        matches: g.matches.filter((m) => {
-          if (
-            !itemMatchesUnifiedFilters(m.item, mixerFilters, palette, wornAnchorBuckets, {
-              ignoreItemCategory: true,
-            })
-          ) {
-            return false;
-          }
-          if (!q) return true;
-          return `${m.item.name} ${m.item.designer} ${m.item.color} ${m.item.subcategory} ${m.item.material} ${m.item.pattern} ${m.item.notes ?? ''}`
-            .toLowerCase()
-            .includes(q);
-        }),
-      }))
-      .filter((g) => g.matches.length > 0);
-  }, [items, selectedSlots, palette, slotSearch, mixerFilters, wornAnchorBuckets]);
-
-  const compatibleGroups = useMemo(() => {
-    if (compatSlotView === 'all' || activeSubcategory === 'All') return baseCompatibleGroups;
-    return baseCompatibleGroups
-      .map((g) =>
-        g.slot !== compatSlotView
-          ? g
-          : {
-              ...g,
-              matches: g.matches.filter(
-                (m) => getOutfitSubcategoryLabel(m.item, g.slot) === activeSubcategory,
-              ),
-            },
-      )
-      .filter((g) => g.matches.length > 0);
-  }, [baseCompatibleGroups, compatSlotView, activeSubcategory]);
-
-  const totalCompatibleCount = useMemo(
-    () => baseCompatibleGroups.reduce((acc, g) => acc + g.matches.length, 0),
-    [baseCompatibleGroups],
-  );
-
-  const baseSlotCandidates = useMemo(() => {
-    const q = slotSearch.trim().toLowerCase();
-    return items.filter((it) => {
-      if (it.archived) return false;
-      if (classifyTryOnSlot(it) !== activeSlot) return false;
-      if (
-        !itemMatchesUnifiedFilters(it, mixerFilters, palette, wornAnchorBuckets, {
-          ignoreItemCategory: true,
-        })
-      ) {
+    return activeNonArchivedItems.filter((it) => {
+      if (!itemMatchesUnifiedFilters(it, mixerFilters, palette, wornAnchorBuckets)) {
         return false;
       }
+      if (compatibleOnly && activeSelectedEntries.length > 0) {
+        const sl = classifyTryOnSlot(it);
+        if (!sl) return false;
+        const anchors = activeSelectedEntries.filter((e) => e.slot !== sl);
+        if (anchors.length > 0 && !scoreItemCompatibility(it, sl, anchors, palette)) {
+          return false;
+        }
+      }
       if (!q) return true;
-      return `${it.name} ${it.designer} ${it.color} ${it.subcategory} ${it.material} ${it.pattern} ${it.notes ?? ''}`
+      return `${it.name} ${it.designer} ${it.color} ${it.subcategory} ${it.category} ${it.material} ${it.pattern} ${it.notes ?? ''}`
         .toLowerCase()
         .includes(q);
     });
-  }, [items, activeSlot, slotSearch, mixerFilters, palette, wornAnchorBuckets]);
+  }, [
+    activeNonArchivedItems,
+    mixerFilters,
+    palette,
+    wornAnchorBuckets,
+    compatibleOnly,
+    activeSelectedEntries,
+    slotSearch,
+  ]);
 
-  const effectiveSubcategorySlot: TryOnSlotKey | null =
-    compatibleOnly && activeWornEntries.length > 0
-      ? compatSlotView === 'all'
-        ? null
-        : compatSlotView
-      : activeSlot;
-
-  const slotSubcategoryPills = useMemo(() => {
-    if (!effectiveSubcategorySlot) return [];
-    const pool =
-      compatibleOnly && activeWornEntries.length > 0
-        ? (baseCompatibleGroups
-            .find((g) => g.slot === effectiveSubcategorySlot)
-            ?.matches.map((m) => m.item) ?? [])
-        : baseSlotCandidates;
-
+  const categoryFamilyCounts = useMemo(() => {
     const counts = new Map<string, number>();
-    for (const it of pool) {
-      const lbl = getOutfitSubcategoryLabel(it, effectiveSubcategorySlot);
-      counts.set(lbl, (counts.get(lbl) ?? 0) + 1);
+    for (const it of baseFilteredPool) {
+      const { familyId } = classifyItemFamilyAndSub(it);
+      counts.set(familyId, (counts.get(familyId) ?? 0) + 1);
     }
+    return counts;
+  }, [baseFilteredPool]);
 
-    const pref = PREFERRED_SUBCATEGORY_ORDER[effectiveSubcategorySlot] ?? [];
-    const orderedLabels = Array.from(counts.keys()).sort((a, b) => {
-      const ia = pref.indexOf(a);
-      const ib = pref.indexOf(b);
+  const activeFamilyDef = useMemo(
+    () =>
+      activeCategoryFamily === 'all'
+        ? null
+        : (ITEM_FAMILY_DEFS.find((f) => f.id === activeCategoryFamily) ?? null),
+    [activeCategoryFamily],
+  );
+
+  const subcategoryPillsForFamily = useMemo(() => {
+    if (!activeFamilyDef) return [];
+    const counts = new Map<string, number>();
+    for (const it of baseFilteredPool) {
+      const { familyId, subcategoryLabel } = classifyItemFamilyAndSub(it);
+      if (familyId === activeFamilyDef.id) {
+        counts.set(subcategoryLabel, (counts.get(subcategoryLabel) ?? 0) + 1);
+      }
+    }
+    const ordered = Array.from(counts.keys()).sort((a, b) => {
+      const ia = activeFamilyDef.subcategories.indexOf(a);
+      const ib = activeFamilyDef.subcategories.indexOf(b);
       if (ia !== -1 && ib !== -1) return ia - ib;
       if (ia !== -1) return -1;
       if (ib !== -1) return 1;
-      return (counts.get(b) ?? 0) - (counts.get(a) ?? 0) || a.localeCompare(b);
+      return a.localeCompare(b);
     });
+    return ordered.map((label) => ({ label, count: counts.get(label) ?? 0 }));
+  }, [activeFamilyDef, baseFilteredPool]);
 
-    return orderedLabels.map((label) => ({
-      label,
-      count: counts.get(label) ?? 0,
-    }));
-  }, [
-    effectiveSubcategorySlot,
-    compatibleOnly,
-    activeWornEntries.length,
-    baseCompatibleGroups,
-    baseSlotCandidates,
-  ]);
+  const displayedStepAItems = useMemo(() => {
+    return baseFilteredPool.filter((it) => {
+      if (activeCategoryFamily === 'all') return true;
+      const { familyId, subcategoryLabel } = classifyItemFamilyAndSub(it);
+      if (familyId !== activeCategoryFamily) return false;
+      if (activeSubcategory !== 'All' && subcategoryLabel !== activeSubcategory) return false;
+      return true;
+    });
+  }, [baseFilteredPool, activeCategoryFamily, activeSubcategory]);
 
-  const totalSubcategoryPoolCount = useMemo(
-    () => slotSubcategoryPills.reduce((acc, p) => acc + p.count, 0),
-    [slotSubcategoryPills],
+  // Default hierarchical grouping: Category -> Subcategory -> Color
+  const groupedStepAHierarchy = useMemo(
+    () => groupItemsByCategorySubcategoryColor(displayedStepAItems),
+    [displayedStepAItems],
   );
 
-  const slotCandidates = useMemo(() => {
-    if (activeSubcategory === 'All') return baseSlotCandidates;
-    return baseSlotCandidates.filter(
-      (it) => getOutfitSubcategoryLabel(it, activeSlot) === activeSubcategory,
-    );
-  }, [baseSlotCandidates, activeSubcategory, activeSlot]);
-
-  const studioItemsPool = useMemo(() => {
-    const seen = new Set<string>();
-    const list: ClosetItem[] = [];
-    for (const look of STUDIO_LOOKS) {
-      for (const id of Object.values(look.slots)) {
-        if (!id || seen.has(id)) continue;
-        const it = itemsById.get(id);
-        if (it) {
-          seen.add(id);
-          list.push(it);
-        }
-      }
-    }
-    return list.length > 0 ? list : activeNonArchivedItems;
-  }, [itemsById, activeNonArchivedItems]);
-
-  const filteredStudioLooks = useMemo(
-    () =>
-      STUDIO_LOOKS.filter((look) => {
-        const lookItems = Object.values(look.slots)
-          .filter((id): id is string => Boolean(id))
-          .map((id) => itemsById.get(id))
-          .filter((x): x is ClosetItem => Boolean(x));
-        return outfitMatchesUnifiedFilters(lookItems, studioFilters, palette, {
-          weather: look.weather,
-          formality: look.formality,
-          occasion: look.occasion,
-        });
-      }),
-    [studioFilters, palette, itemsById],
+  const savedOutfitSignatures = useMemo(
+    () => new Set(savedOutfits.map((o) => computeOutfitSignature(o.slots))),
+    [savedOutfits],
   );
-
   const savedOutfitNames = useMemo(
     () => new Set(savedOutfits.map((o) => o.name.trim().toLowerCase())),
     [savedOutfits],
@@ -2697,23 +2383,77 @@ export const TryOn3DView: React.FC<TryOn3DViewProps> = ({
     [savedOutfits, savedFilters, palette, itemsById],
   );
 
+  const handleToggleItemSelection = (it: ClosetItem) => {
+    const slot = classifyTryOnSlot(it);
+    if (!slot) return;
+    onChangeSlots({
+      ...selectedSlots,
+      [slot]: selectedSlots[slot] === it.id ? null : it.id,
+    });
+  };
+
+  const handleClearAllSelected = () => {
+    setCompatibleOnly(false);
+    onChangeSlots({
+      top: null,
+      outer: null,
+      bottom: null,
+      shoes: null,
+      eyewear: null,
+      belt: null,
+      watch: null,
+      neckwear: null,
+      hat: null,
+    });
+  };
+
   const handleCommitSaveOutfit = (e: React.FormEvent) => {
     e.preventDefault();
     const trimmed = newOutfitName.trim();
     if (!trimmed) return;
-    if (mode === 'studio') {
-      const look = STUDIO_LOOKS.find((l) => l.id === activeLookId) ?? STUDIO_LOOKS[0];
-      onSaveOutfit(trimmed, newOutfitOccasion, look.slots);
-    } else {
-      onSaveOutfit(trimmed, newOutfitOccasion);
-    }
+    onSaveOutfit(trimmed, newOutfitOccasion, effectiveAvatarSlots);
     setNewOutfitName('');
     setSaveComposerOpen(false);
     setMode('outfits');
   };
 
+  const chipToggleStyle = (active: boolean): React.CSSProperties => ({
+    display: 'inline-flex',
+    alignItems: 'center',
+    gap: 5,
+    height: 30,
+    padding: '0 11px',
+    borderRadius: 999,
+    fontSize: 12,
+    fontWeight: active ? 600 : 500,
+    border: active ? '1px solid var(--accent)' : '1px solid var(--line)',
+    background: active ? 'var(--accent-soft)' : 'var(--surface)',
+    color: active ? 'var(--accent)' : 'var(--ink)',
+    cursor: 'pointer',
+    whiteSpace: 'nowrap',
+    flexShrink: 0,
+  });
+
+  const stepGoalSummaryParts = useMemo(() => {
+    const parts: string[] = [];
+    if (activeSelectedEntries.length > 0) {
+      parts.push(
+        `${activeSelectedEntries.length} ${activeSelectedEntries.length === 1 ? 'piece' : 'pieces'} picked`,
+      );
+    }
+    if (goalFormality !== 'Any') parts.push(goalFormality);
+    if (goalWarmth !== 'Any') parts.push(`${goalWarmth} weather`);
+    for (const c of goalCues) {
+      const def = GARMENT_CUE_OPTIONS.find((o) => o.id === c);
+      if (def) parts.push(def.label);
+    }
+    if (goalDescription.trim()) parts.push(`“${goalDescription.trim()}”`);
+    return parts;
+  }, [activeSelectedEntries.length, goalFormality, goalWarmth, goalCues, goalDescription]);
+
   return (
-    <section aria-labelledby="tryon-heading" style={{ paddingBottom: 48, minWidth: 0 }}>
+    <section aria-label="Outfit Builder" style={{ paddingBottom: 48, minWidth: 0 }}>
+      {/* Clean Mode Tabs (Redundant H1 & Pre-Made Outfits eliminated) */}
       <div
         style={{
           display: 'flex',
@@ -2724,23 +2464,10 @@ export const TryOn3DView: React.FC<TryOn3DViewProps> = ({
           marginBottom: 12,
         }}
       >
-        <h1
-          id="tryon-heading"
-          style={{
-            fontFamily: 'var(--font-display)',
-            fontSize: 'clamp(19px, 2.4vw, 26px)',
-            fontWeight: 500,
-            letterSpacing: '-0.02em',
-            margin: 0,
-          }}
-        >
-          {owner === 'briar' ? 'Briar’s Outfit Builder' : 'Outfit Builder'}
-        </h1>
-
         <div
           className="segmented-tabs"
           role="tablist"
-          aria-label="Outfits mode"
+          aria-label="Outfit Builder views"
           style={{ maxWidth: '100%', overflowX: 'auto' }}
         >
           <button
@@ -2753,18 +2480,6 @@ export const TryOn3DView: React.FC<TryOn3DViewProps> = ({
             <Layers size={14} style={{ marginRight: 5 }} />
             <span>Build an Outfit</span>
           </button>
-          {owner === 'robbie' && (
-            <button
-              type="button"
-              role="tab"
-              aria-selected={mode === 'studio'}
-              className={`segmented-tabs__tab ${mode === 'studio' ? 'is-active' : ''}`}
-              onClick={() => setMode('studio')}
-            >
-              <Sparkles size={14} style={{ marginRight: 5 }} />
-              <span>Pre-Made Outfits</span>
-            </button>
-          )}
           <button
             type="button"
             role="tab"
@@ -2790,7 +2505,7 @@ export const TryOn3DView: React.FC<TryOn3DViewProps> = ({
           minWidth: 0,
         }}
       >
-        {/* Pure #FFFFFF Head-On Studio Stage (minWidth: 0 prevents mobile grid blowout) */}
+        {/* Pure #FFFFFF Head-On Studio Avatar Stage */}
         <div
           style={{
             minWidth: 0,
@@ -2817,15 +2532,20 @@ export const TryOn3DView: React.FC<TryOn3DViewProps> = ({
                 fontWeight: 600,
                 padding: '4px 10px',
                 borderRadius: 999,
-                background: '#f1f3f4',
-                color: '#202124',
+                background:
+                  mode === 'mixer' && builderStep === 'suggestions' ? '#e8f0fe' : '#f1f3f4',
+                color: mode === 'mixer' && builderStep === 'suggestions' ? '#1a73e8' : '#202124',
               }}
             >
-              {mode === 'studio' ? 'Pre-Made Outfit' : `${activeWornEntries.length} Worn`}
+              {mode === 'mixer' && builderStep === 'suggestions'
+                ? 'AI Suggestion Preview'
+                : avatarDisplayedCount === 0
+                  ? 'No Clothes Selected'
+                  : `${avatarDisplayedCount} Selected`}
             </span>
 
             <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-              {mode === 'mixer' && selectedSlots.top && selectedSlots.outer && (
+              {effectiveAvatarSlots.top && effectiveAvatarSlots.outer && (
                 <button
                   type="button"
                   className="btn btn--sm"
@@ -2863,15 +2583,17 @@ export const TryOn3DView: React.FC<TryOn3DViewProps> = ({
                 <span>Zoom</span>
               </button>
 
-              <button
-                type="button"
-                className="btn btn--sm"
-                style={{ background: '#f8f9fa', color: '#202124', borderColor: '#dadce0' }}
-                onClick={() => setSaveComposerOpen((v) => !v)}
-              >
-                <Bookmark size={13} />
-                <span>Save Look</span>
-              </button>
+              {avatarDisplayedCount > 0 && (
+                <button
+                  type="button"
+                  className="btn btn--sm"
+                  style={{ background: '#f8f9fa', color: '#202124', borderColor: '#dadce0' }}
+                  onClick={() => setSaveComposerOpen((v) => !v)}
+                >
+                  <Bookmark size={13} />
+                  <span>Save Look</span>
+                </button>
+              )}
             </div>
           </div>
 
@@ -2965,7 +2687,7 @@ export const TryOn3DView: React.FC<TryOn3DViewProps> = ({
           </div>
         </div>
 
-        {/* Right Panel: Mix Items / Studio Looks / Saved Outfits */}
+        {/* Right Panel: 2-Step Build an Outfit (A. Your Input -> B. AI Suggestions) OR Saved Outfits */}
         <div
           style={{
             minWidth: 0,
@@ -2992,14 +2714,16 @@ export const TryOn3DView: React.FC<TryOn3DViewProps> = ({
                 <h2 style={{ fontFamily: 'var(--font-display)', fontSize: 18, fontWeight: 600, margin: 0 }}>
                   Saved Outfits
                 </h2>
-                <button
-                  type="button"
-                  className="btn btn--sm btn--primary"
-                  onClick={() => setSaveComposerOpen(true)}
-                >
-                  <Bookmark size={13} />
-                  <span>Save Current</span>
-                </button>
+                {avatarDisplayedCount > 0 && (
+                  <button
+                    type="button"
+                    className="btn btn--sm btn--primary"
+                    onClick={() => setSaveComposerOpen(true)}
+                  >
+                    <Bookmark size={13} />
+                    <span>Save Current</span>
+                  </button>
+                )}
               </div>
 
               <div style={{ marginBottom: 12 }}>
@@ -3027,8 +2751,8 @@ export const TryOn3DView: React.FC<TryOn3DViewProps> = ({
                     </>
                   ) : (
                     <>
-                      No saved outfits yet. Pick clothing &amp; accessories in{' '}
-                      <strong>Build an Outfit</strong> and tap <strong>Save Look</strong>.
+                      No saved outfits yet. Use <strong>Build an Outfit</strong> to pick pieces or generate{' '}
+                      <strong>AI Suggestions</strong>, then tap <strong>Save</strong>.
                     </>
                   )}
                 </div>
@@ -3069,10 +2793,11 @@ export const TryOn3DView: React.FC<TryOn3DViewProps> = ({
                               onClick={() => {
                                 onChangeSlots(so.slots);
                                 onChangeFit(so.fit);
+                                setBuilderStep('input');
                                 setMode('mixer');
                               }}
                             >
-                              Wear
+                              Try On
                             </button>
                             <button
                               type="button"
@@ -3104,11 +2829,20 @@ export const TryOn3DView: React.FC<TryOn3DViewProps> = ({
                                 }}
                                 title={p.name}
                               >
-                                <img
-                                  src={p.flatLayUrl}
-                                  alt={p.name}
-                                  style={{ width: '100%', height: '100%', objectFit: 'contain' }}
-                                />
+                                {p.flatLayUrl ? (
+                                  <img
+                                    src={p.flatLayUrl}
+                                    alt={p.name}
+                                    style={{ width: '100%', height: '100%', objectFit: 'contain' }}
+                                  />
+                                ) : (
+                                  <GarmentFlatLaySvg
+                                    category={p.category}
+                                    subcategory={p.subcategory}
+                                    colorHex={p.colorHex}
+                                    pattern={p.pattern}
+                                  />
+                                )}
                               </button>
                             ))}
                           </div>
@@ -3119,828 +2853,1041 @@ export const TryOn3DView: React.FC<TryOn3DViewProps> = ({
                 </div>
               )}
             </div>
-          ) : mode === 'studio' && owner === 'robbie' ? (
-            <div style={{ display: 'grid', gap: 10, minWidth: 0 }}>
-              {/* Standardized MECE Filter Bar for Pre-Made Outfits */}
-              <div style={{ paddingBottom: 8, borderBottom: '1px solid var(--line)' }}>
-                <UnifiedFilterBar
-                  items={studioItemsPool}
-                  palette={palette}
-                  filters={studioFilters}
-                  onChange={(next) => {
-                    setStudioFilters(next);
-                    const nextLooks = STUDIO_LOOKS.filter((look) => {
-                      const lookItems = Object.values(look.slots)
-                        .filter((id): id is string => Boolean(id))
-                        .map((id) => itemsById.get(id))
-                        .filter((x): x is ClosetItem => Boolean(x));
-                      return outfitMatchesUnifiedFilters(lookItems, next, palette, {
-                        weather: look.weather,
-                        formality: look.formality,
-                        occasion: look.occasion,
-                      });
-                    });
-                    if (nextLooks.length > 0 && !nextLooks.some((l) => l.id === activeLookId)) {
-                      setActiveLookId(nextLooks[0].id);
-                    }
+          ) : (
+            <div style={{ minWidth: 0, display: 'grid', gap: 14 }}>
+              {/* 2-Step Progress Switcher: A. YOUR INPUT | B. AI SUGGESTIONS */}
+              <div
+                role="tablist"
+                aria-label="Outfit Builder steps"
+                style={{
+                  display: 'grid',
+                  gridTemplateColumns: '1fr 1fr',
+                  gap: 8,
+                  padding: 4,
+                  borderRadius: 14,
+                  background: 'var(--bg-band)',
+                  border: '1px solid var(--line)',
+                }}
+              >
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={builderStep === 'input'}
+                  onClick={() => setBuilderStep('input')}
+                  style={{
+                    padding: '9px 10px',
+                    borderRadius: 10,
+                    border: builderStep === 'input' ? '1px solid var(--accent)' : '1px solid transparent',
+                    background: builderStep === 'input' ? 'var(--surface)' : 'transparent',
+                    color: builderStep === 'input' ? 'var(--accent)' : 'var(--ink-2)',
+                    fontWeight: 700,
+                    fontSize: 12.5,
+                    cursor: 'pointer',
+                    boxShadow: builderStep === 'input' ? 'var(--shadow-1)' : 'none',
+                    textAlign: 'left',
                   }}
-                />
+                >
+                  <div>A. Your Input</div>
+                  <div style={{ fontSize: 11, fontWeight: 500, color: 'var(--ink-2)', marginTop: 1 }}>
+                    {activeSelectedEntries.length > 0
+                      ? `${activeSelectedEntries.length} selected`
+                      : 'Pick clothes & goal'}
+                  </div>
+                </button>
+
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={builderStep === 'suggestions'}
+                  onClick={() => {
+                    setBuilderStep('suggestions');
+                    if (aiSuggestions[0]) setPreviewSuggestionSig(aiSuggestions[0].signature);
+                  }}
+                  style={{
+                    padding: '9px 10px',
+                    borderRadius: 10,
+                    border:
+                      builderStep === 'suggestions'
+                        ? '1px solid var(--accent)'
+                        : '1px solid transparent',
+                    background: builderStep === 'suggestions' ? 'var(--surface)' : 'transparent',
+                    color: builderStep === 'suggestions' ? 'var(--accent)' : 'var(--ink-2)',
+                    fontWeight: 700,
+                    fontSize: 12.5,
+                    cursor: 'pointer',
+                    boxShadow: builderStep === 'suggestions' ? 'var(--shadow-1)' : 'none',
+                    textAlign: 'left',
+                  }}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
+                    <Sparkles size={13} />
+                    <span>B. AI Suggestions</span>
+                  </div>
+                  <div style={{ fontSize: 11, fontWeight: 500, color: 'var(--ink-2)', marginTop: 1 }}>
+                    {aiSuggestions.length} {aiSuggestions.length === 1 ? 'option' : 'options'} ready
+                  </div>
+                </button>
               </div>
 
-              {filteredStudioLooks.length === 0 ? (
-                <div style={{ padding: 24, textAlign: 'center', fontSize: 13, color: 'var(--ink-2)' }}>
-                  No pre-made outfits match these filters.{' '}
-                  <button
-                    type="button"
-                    className="btn btn--sm"
-                    style={{ marginLeft: 8 }}
-                    onClick={() => setStudioFilters(EMPTY_UNIFIED_FILTERS)}
+              {builderStep === 'input' ? (
+                /* =============================================================
+                   STEP A: YOUR INPUT (Outfit Goal + Hierarchical Closet Picker)
+                   ============================================================= */
+                <div style={{ display: 'grid', gap: 14, minWidth: 0 }}>
+                  <div
+                    style={{
+                      padding: 14,
+                      borderRadius: 16,
+                      background: 'var(--bg-band)',
+                      border: '1px solid var(--line)',
+                      display: 'grid',
+                      gap: 11,
+                    }}
                   >
-                    Reset
-                  </button>
-                </div>
-              ) : (
-                <div style={{ display: 'grid', gap: 10, maxHeight: 490, overflowY: 'auto', paddingRight: 2 }}>
-                  {filteredStudioLooks.map((look) => {
-                    const active = activeLookId === look.id;
-                    const alreadySaved = savedOutfitNames.has(look.title.trim().toLowerCase());
-                    const thumbItem =
-                      (look.slots.outer ? itemsById.get(look.slots.outer) : undefined) ??
-                      (look.slots.top ? itemsById.get(look.slots.top) : undefined);
-                    const thumbSrc = look.url || thumbItem?.flatLayUrl || '';
+                    <div
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: 8,
+                        flexWrap: 'wrap',
+                      }}
+                    >
+                      <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--ink)' }}>
+                        Pick any clothes below and/or describe the outfit
+                      </div>
+                      {(goalFormality !== 'Any' ||
+                        goalWarmth !== 'Any' ||
+                        goalCues.length > 0 ||
+                        Boolean(goalDescription.trim())) && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setGoalFormality('Any');
+                            setGoalWarmth('Any');
+                            setGoalCues([]);
+                            setGoalDescription('');
+                          }}
+                          style={{
+                            border: 'none',
+                            background: 'none',
+                            color: 'var(--accent)',
+                            fontSize: 12,
+                            fontWeight: 600,
+                            cursor: 'pointer',
+                            padding: 0,
+                          }}
+                        >
+                          Reset goal
+                        </button>
+                      )}
+                    </div>
 
-                    return (
+                    {/* Selected Clothes Chips */}
+                    {activeSelectedEntries.length > 0 && (
                       <div
-                        key={look.id}
                         style={{
                           display: 'flex',
                           alignItems: 'center',
-                          gap: 10,
-                          padding: 10,
-                          borderRadius: 16,
-                          border: active ? '2px solid var(--accent)' : '1px solid var(--line)',
-                          background: active ? 'var(--accent-soft)' : 'var(--bg)',
-                          minWidth: 0,
-                          flexWrap: 'wrap',
+                          gap: 6,
+                          overflowX: 'auto',
+                          paddingBottom: 2,
+                          maxWidth: '100%',
                         }}
                       >
-                        <button
-                          type="button"
-                          onClick={() => setActiveLookId(look.id)}
-                          style={{
-                            padding: 0,
-                            border: '1px solid var(--line)',
-                            borderRadius: 10,
-                            background: '#ffffff',
-                            overflow: 'hidden',
-                            cursor: 'pointer',
-                            flexShrink: 0,
-                            width: 50,
-                            height: 64,
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                          }}
-                        >
-                          {thumbSrc && (
-                            <img
-                              src={thumbSrc}
-                              alt={look.title}
-                              style={{
-                                width: '100%',
-                                height: '100%',
-                                objectFit: look.url ? 'cover' : 'contain',
-                                display: 'block',
-                              }}
-                            />
-                          )}
-                        </button>
-
-                        <button
-                          type="button"
-                          onClick={() => setActiveLookId(look.id)}
-                          style={{
-                            flex: '1 1 150px',
-                            minWidth: 0,
-                            background: 'none',
-                            border: 'none',
-                            padding: 0,
-                            textAlign: 'left',
-                            cursor: 'pointer',
-                          }}
-                        >
-                          <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 2 }}>
+                        {activeSelectedEntries.map(({ slot, item }) => (
+                          <span
+                            key={slot}
+                            style={{
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: 6,
+                              padding: '4px 8px 4px 10px',
+                              borderRadius: 999,
+                              fontSize: 12,
+                              background: 'var(--accent-soft)',
+                              border: '1px solid var(--accent)',
+                              color: 'var(--accent)',
+                              fontWeight: 600,
+                              whiteSpace: 'nowrap',
+                              flexShrink: 0,
+                            }}
+                          >
                             <span
                               style={{
-                                fontSize: 12,
-                                fontWeight: 600,
-                                color: 'var(--accent)',
+                                maxWidth: 135,
+                                overflow: 'hidden',
+                                textOverflow: 'ellipsis',
+                                whiteSpace: 'nowrap',
                               }}
                             >
-                              {look.weather} · {look.formality}
+                              {item.name}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => onChangeSlots({ ...selectedSlots, [slot]: null })}
+                              aria-label={`Unselect ${item.name}`}
+                              style={{
+                                border: 'none',
+                                background: 'transparent',
+                                color: 'inherit',
+                                padding: 0,
+                                display: 'inline-flex',
+                                cursor: 'pointer',
+                              }}
+                            >
+                              <X size={13} />
+                            </button>
+                          </span>
+                        ))}
+                        <button
+                          type="button"
+                          className="btn btn--sm"
+                          style={{ flexShrink: 0 }}
+                          onClick={handleClearAllSelected}
+                        >
+                          <RotateCcw size={12} />
+                          <span>Clear</span>
+                        </button>
+                      </div>
+                    )}
+
+                    {/* Formality Row */}
+                    <div style={{ display: 'grid', gap: 5 }}>
+                      <div
+                        style={{
+                          fontSize: 11,
+                          fontWeight: 700,
+                          textTransform: 'uppercase',
+                          letterSpacing: '0.05em',
+                          color: 'var(--ink-2)',
+                        }}
+                      >
+                        Formality
+                      </div>
+                      <div style={{ display: 'flex', gap: 6, overflowX: 'auto', paddingBottom: 2 }}>
+                        {FORMALITY_OPTIONS.map((opt) => (
+                          <button
+                            key={opt}
+                            type="button"
+                            onClick={() => setGoalFormality(opt)}
+                            style={chipToggleStyle(goalFormality === opt)}
+                          >
+                            {opt}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    {/* Warmth Row */}
+                    <div style={{ display: 'grid', gap: 5 }}>
+                      <div
+                        style={{
+                          fontSize: 11,
+                          fontWeight: 700,
+                          textTransform: 'uppercase',
+                          letterSpacing: '0.05em',
+                          color: 'var(--ink-2)',
+                        }}
+                      >
+                        Warmth
+                      </div>
+                      <div style={{ display: 'flex', gap: 6, overflowX: 'auto', paddingBottom: 2 }}>
+                        {WARMTH_OPTIONS.map((opt) => (
+                          <button
+                            key={opt}
+                            type="button"
+                            onClick={() => setGoalWarmth(opt)}
+                            style={chipToggleStyle(goalWarmth === opt)}
+                          >
+                            {opt}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    {/* Clothing Silhouette / Layer Cues */}
+                    <div style={{ display: 'grid', gap: 5 }}>
+                      <div
+                        style={{
+                          fontSize: 11,
+                          fontWeight: 700,
+                          textTransform: 'uppercase',
+                          letterSpacing: '0.05em',
+                          color: 'var(--ink-2)',
+                        }}
+                      >
+                        Clothing Preferences (Optional)
+                      </div>
+                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                        {GARMENT_CUE_OPTIONS.map((cue) => {
+                          const act = goalCues.includes(cue.id);
+                          return (
+                            <button
+                              key={cue.id}
+                              type="button"
+                              onClick={() =>
+                                setGoalCues((prev) =>
+                                  prev.includes(cue.id)
+                                    ? prev.filter((c) => c !== cue.id)
+                                    : [...prev, cue.id],
+                                )
+                              }
+                              style={chipToggleStyle(act)}
+                            >
+                              {act && <Check size={12} />}
+                              <span>{cue.label}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    {/* Free-Text Outfit Description + Step B CTA */}
+                    <form
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        setBuilderStep('suggestions');
+                        if (aiSuggestions[0]) setPreviewSuggestionSig(aiSuggestions[0].signature);
+                      }}
+                      style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}
+                    >
+                      <input
+                        type="text"
+                        value={goalDescription}
+                        onChange={(e) => setGoalDescription(e.target.value)}
+                        placeholder="Describe your outfit (e.g., relaxed dinner, sweater + chinos, something blue)..."
+                        style={{
+                          flex: '1 1 200px',
+                          minWidth: 0,
+                          height: 38,
+                          padding: '0 13px',
+                          borderRadius: 999,
+                          border: '1px solid var(--line-strong)',
+                          background: 'var(--surface)',
+                          color: 'var(--ink)',
+                          fontSize: 13,
+                        }}
+                      />
+                      <button
+                        type="submit"
+                        className="btn btn--primary"
+                        style={{ height: 38, padding: '0 16px', flexShrink: 0 }}
+                      >
+                        <Sparkles size={14} />
+                        <span>
+                          {activeSelectedEntries.length > 0
+                            ? 'Fill In the Rest'
+                            : 'See AI Suggestions'}
+                        </span>
+                        <ArrowRight size={14} />
+                      </button>
+                    </form>
+                  </div>
+
+                  {/* Step A Closet Browser Controls */}
+                  <div style={{ display: 'grid', gap: 8, minWidth: 0 }}>
+                    {/* Quick Category Filter Pills */}
+                    <div
+                      style={{
+                        display: 'flex',
+                        gap: 6,
+                        overflowX: 'auto',
+                        paddingBottom: 4,
+                        maxWidth: '100%',
+                      }}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setActiveCategoryFamily('all');
+                          setActiveSubcategory('All');
+                        }}
+                        style={chipToggleStyle(activeCategoryFamily === 'all')}
+                      >
+                        <span>All Categories</span>
+                        <span style={{ opacity: 0.7 }}>{baseFilteredPool.length}</span>
+                      </button>
+                      {ITEM_FAMILY_DEFS.map((fam) => {
+                        const cnt = categoryFamilyCounts.get(fam.id) ?? 0;
+                        if (cnt === 0 && activeCategoryFamily !== fam.id) return null;
+                        const isAct = activeCategoryFamily === fam.id;
+                        return (
+                          <button
+                            key={fam.id}
+                            type="button"
+                            onClick={() => {
+                              setActiveCategoryFamily(isAct ? 'all' : fam.id);
+                              setActiveSubcategory('All');
+                            }}
+                            style={chipToggleStyle(isAct)}
+                          >
+                            <span>{fam.label}</span>
+                            <span style={{ opacity: 0.7 }}>{cnt}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    {/* Clickable Subcategory Pills when a Category is selected */}
+                    {subcategoryPillsForFamily.length > 0 && (
+                      <div
+                        role="group"
+                        aria-label="Subcategory filters"
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: 6,
+                          overflowX: 'auto',
+                          paddingBottom: 4,
+                          maxWidth: '100%',
+                        }}
+                      >
+                        <button
+                          type="button"
+                          onClick={() => setActiveSubcategory('All')}
+                          style={chipToggleStyle(activeSubcategory === 'All')}
+                        >
+                          All {activeFamilyDef?.label}
+                        </button>
+                        {subcategoryPillsForFamily.map((sub) => (
+                          <button
+                            key={sub.label}
+                            type="button"
+                            onClick={() =>
+                              setActiveSubcategory((prev) =>
+                                prev === sub.label ? 'All' : sub.label,
+                              )
+                            }
+                            style={chipToggleStyle(activeSubcategory === sub.label)}
+                          >
+                            <span>{sub.label}</span>
+                            <span style={{ opacity: 0.7 }}>{sub.count}</span>
+                          </button>
+                        ))}
+                      </div>
+                    )}
+
+                    {/* Search + Add Item + Optional Compatible Toggle */}
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, minWidth: 0 }}>
+                      <input
+                        type="search"
+                        value={slotSearch}
+                        onChange={(e) => setSlotSearch(e.target.value)}
+                        placeholder="Filter closet by color, brand, fabric..."
+                        style={{
+                          flex: '1 1 160px',
+                          minWidth: 0,
+                          height: 34,
+                          padding: '0 12px',
+                          borderRadius: 999,
+                          border: '1px solid var(--line-strong)',
+                          background: 'var(--bg)',
+                          color: 'var(--ink)',
+                          fontSize: 12.5,
+                        }}
+                      />
+                      {activeSelectedEntries.length > 0 && (
+                        <button
+                          type="button"
+                          className={`btn btn--sm ${compatibleOnly ? 'btn--primary' : ''}`}
+                          onClick={() => setCompatibleOnly((v) => !v)}
+                        >
+                          <Sparkles size={13} />
+                          <span>{compatibleOnly ? 'Compatible Only' : 'Filter Compatible'}</span>
+                        </button>
+                      )}
+                      {onAddClothing && (
+                        <button
+                          type="button"
+                          className="btn btn--sm"
+                          onClick={onAddClothing}
+                          title="Upload any clothing photo to try on"
+                        >
+                          <Plus size={13} />
+                          <span>Add Item</span>
+                        </button>
+                      )}
+                    </div>
+
+                    <UnifiedFilterBar
+                      items={activeNonArchivedItems}
+                      palette={palette}
+                      filters={mixerFilters}
+                      onChange={setMixerFilters}
+                      hasExtraActive={
+                        activeCategoryFamily !== 'all' ||
+                        activeSubcategory !== 'All' ||
+                        compatibleOnly ||
+                        Boolean(slotSearch.trim())
+                      }
+                      onResetExtra={() => {
+                        setActiveCategoryFamily('all');
+                        setActiveSubcategory('All');
+                        setCompatibleOnly(false);
+                        setSlotSearch('');
+                      }}
+                    />
+                  </div>
+
+                  {/* Hierarchical Closet Items: Category -> Subcategory -> Color */}
+                  {groupedStepAHierarchy.length === 0 ? (
+                    <div
+                      style={{
+                        padding: 24,
+                        textAlign: 'center',
+                        fontSize: 13,
+                        color: 'var(--ink-2)',
+                      }}
+                    >
+                      {owner === 'briar'
+                        ? 'Upload Briar’s clothing or accessory photos to select them here.'
+                        : 'No matching clothes for these filters.'}
+                    </div>
+                  ) : (
+                    <div
+                      style={{
+                        display: 'grid',
+                        gap: 22,
+                        maxHeight: 520,
+                        overflowY: 'auto',
+                        paddingRight: 4,
+                      }}
+                    >
+                      {groupedStepAHierarchy.map((grp) => (
+                        <div key={grp.familyId} style={{ display: 'grid', gap: 14 }}>
+                          <div
+                            style={{
+                              display: 'flex',
+                              alignItems: 'baseline',
+                              justifyContent: 'space-between',
+                              gap: 8,
+                              paddingBottom: 6,
+                              borderBottom: '1px solid var(--line)',
+                            }}
+                          >
+                            <h3
+                              style={{
+                                fontFamily: 'var(--font-display)',
+                                fontSize: 16,
+                                fontWeight: 600,
+                                margin: 0,
+                                color: 'var(--ink)',
+                              }}
+                            >
+                              {grp.categoryLabel}
+                            </h3>
+                            <span style={{ fontSize: 12, color: 'var(--ink-2)' }}>
+                              {grp.totalCount}
                             </span>
                           </div>
-                          <div style={{ fontSize: 13.5, fontWeight: 600, color: 'var(--ink)' }}>
-                            {look.title}
-                          </div>
-                          <div style={{ fontSize: 12, color: 'var(--ink-2)', marginTop: 1 }}>
-                            {look.subtitle}
-                          </div>
-                        </button>
 
-                        <div style={{ display: 'flex', gap: 6, flexShrink: 0 }}>
-                          <button
-                            type="button"
-                            className={`btn btn--sm ${alreadySaved ? '' : 'btn--primary'}`}
-                            disabled={alreadySaved}
-                            onClick={() => onSaveOutfit(look.title, look.occasion, look.slots)}
-                            title={alreadySaved ? 'Saved in Outfits' : 'Save this pre-made outfit'}
-                          >
-                            {alreadySaved ? <Check size={13} /> : <Bookmark size={13} />}
-                            <span>{alreadySaved ? 'Saved' : 'Save'}</span>
-                          </button>
-
-                          <button
-                            type="button"
-                            className="btn btn--sm"
-                            onClick={() => {
-                              onChangeSlots(look.slots);
-                              setMode('mixer');
-                            }}
-                          >
-                            Swap Pieces
-                          </button>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-          ) : (
-            <div style={{ minWidth: 0 }}>
-              {/* Active Worn Pieces Strip */}
-              {activeWornEntries.length > 0 && (
-                <div
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: 6,
-                    overflowX: 'auto',
-                    paddingBottom: 6,
-                    marginBottom: 10,
-                    maxWidth: '100%',
-                  }}
-                >
-                  {activeWornEntries.map(({ slot, item }) => (
-                    <span
-                      key={slot}
-                      style={{
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        gap: 6,
-                        padding: '4px 8px 4px 10px',
-                        borderRadius: 999,
-                        fontSize: 12,
-                        background: 'var(--accent-soft)',
-                        color: 'var(--accent)',
-                        fontWeight: 600,
-                        whiteSpace: 'nowrap',
-                        flexShrink: 0,
-                      }}
-                    >
-                      <span
-                        style={{
-                          maxWidth: 135,
-                          overflow: 'hidden',
-                          textOverflow: 'ellipsis',
-                          whiteSpace: 'nowrap',
-                        }}
-                      >
-                        {item.name}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => onChangeSlots({ ...selectedSlots, [slot]: null })}
-                        aria-label={`Remove ${item.name}`}
-                        style={{
-                          border: 'none',
-                          background: 'transparent',
-                          color: 'inherit',
-                          padding: 0,
-                          display: 'inline-flex',
-                          cursor: 'pointer',
-                        }}
-                      >
-                        <X size={13} />
-                      </button>
-                    </span>
-                  ))}
-                  <button
-                    type="button"
-                    className="btn btn--sm"
-                    style={{ flexShrink: 0 }}
-                    onClick={() => {
-                      setCompatibleOnly(false);
-                      onChangeSlots({
-                        top: null,
-                        outer: null,
-                        bottom: null,
-                        shoes: null,
-                        eyewear: null,
-                        belt: null,
-                        watch: null,
-                        neckwear: null,
-                        hat: null,
-                      });
-                    }}
-                  >
-                    <RotateCcw size={12} />
-                    <span>Clear</span>
-                  </button>
-                </div>
-              )}
-
-              {/* Recommended Compatible Items Toggle Bar (Active as soon as 1+ items are selected!) */}
-              {activeWornEntries.length > 0 && (
-                <div
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    gap: 8,
-                    padding: '8px 12px',
-                    marginBottom: 10,
-                    borderRadius: 14,
-                    background: compatibleOnly ? 'var(--accent-soft)' : 'var(--bg-band)',
-                    border: compatibleOnly ? '1px solid var(--accent)' : '1px solid var(--line)',
-                    flexWrap: 'wrap',
-                  }}
-                >
-                  <div style={{ fontSize: 12.5, color: 'var(--ink)', fontWeight: 500 }}>
-                    {compatibleOnly
-                      ? `Showing ${totalCompatibleCount} compatible pieces${
-                          mixerFilters.combos.length > 0
-                            ? ` (${COMBINATION_STYLE_DEFINITIONS.find((c) => c.id === mixerFilters.combos[0])?.shortLabel ?? mixerFilters.combos[0]})`
-                            : ''
-                        } by clothing type`
-                      : 'Filter remaining options to pieces that match what you selected'}
-                  </div>
-                  <button
-                    type="button"
-                    className={`btn btn--sm ${compatibleOnly ? 'btn--primary' : ''}`}
-                    onClick={() => {
-                      setCompatibleOnly((v) => !v);
-                      setCompatSlotView('all');
-                      setActiveSubcategory('All');
-                    }}
-                  >
-                    <Sparkles size={13} />
-                    <span>
-                      {compatibleOnly ? 'Showing Compatible' : 'Compatible Matches'}
-                    </span>
-                  </button>
-                </div>
-              )}
-
-              {/* Slot Category Pills */}
-              <div
-                style={{
-                  display: 'flex',
-                  gap: 6,
-                  overflowX: 'auto',
-                  paddingBottom: 6,
-                  marginBottom: slotSubcategoryPills.length > 0 ? 6 : 10,
-                  maxWidth: '100%',
-                }}
-              >
-                {compatibleOnly && activeWornEntries.length > 0 ? (
-                  <>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setCompatSlotView('all');
-                        setActiveSubcategory('All');
-                      }}
-                      className={`btn btn--sm ${compatSlotView === 'all' ? 'btn--primary' : ''}`}
-                      style={{ flexShrink: 0, whiteSpace: 'nowrap' }}
-                    >
-                      <span>All Clothing Types ({baseCompatibleGroups.length})</span>
-                    </button>
-                    {baseCompatibleGroups.map((g) => (
-                      <button
-                        key={g.slot}
-                        type="button"
-                        onClick={() => {
-                          setCompatSlotView(g.slot);
-                          setActiveSubcategory('All');
-                        }}
-                        className={`btn btn--sm ${compatSlotView === g.slot ? 'btn--primary' : ''}`}
-                        style={{ flexShrink: 0, whiteSpace: 'nowrap' }}
-                      >
-                        <span>
-                          {g.label} ({g.matches.length})
-                        </span>
-                      </button>
-                    ))}
-                  </>
-                ) : (
-                  SLOT_TABS.map((s) => {
-                    const hasSel = Boolean(selectedSlots[s.key]);
-                    const active = activeSlot === s.key;
-                    return (
-                      <button
-                        key={s.key}
-                        type="button"
-                        onClick={() => {
-                          setActiveSlot(s.key);
-                          setActiveSubcategory('All');
-                        }}
-                        className={`btn btn--sm ${active ? 'btn--primary' : ''}`}
-                        style={{ flexShrink: 0, whiteSpace: 'nowrap' }}
-                      >
-                        <span>{s.label}</span>
-                        {hasSel && (
-                          <span
-                            style={{
-                              width: 7,
-                              height: 7,
-                              borderRadius: '50%',
-                              background: active ? '#ffffff' : 'var(--g-green)',
-                            }}
-                          />
-                        )}
-                      </button>
-                    );
-                  })
-                )}
-              </div>
-
-              {/* Clickable Sub-Category Filter Pills for Selected Category (e.g., Shirts -> Polos, T-Shirts, Oxfords…) */}
-              {slotSubcategoryPills.length > 0 && (
-                <div
-                  role="group"
-                  aria-label="Sub-category filters"
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: 6,
-                    overflowX: 'auto',
-                    paddingBottom: 8,
-                    marginBottom: 10,
-                    maxWidth: '100%',
-                  }}
-                >
-                  <button
-                    type="button"
-                    onClick={() => setActiveSubcategory('All')}
-                    aria-pressed={activeSubcategory === 'All'}
-                    style={{
-                      flexShrink: 0,
-                      whiteSpace: 'nowrap',
-                      height: 30,
-                      padding: '0 11px',
-                      borderRadius: 999,
-                      fontSize: 12,
-                      fontWeight: activeSubcategory === 'All' ? 600 : 500,
-                      border:
-                        activeSubcategory === 'All'
-                          ? '1px solid var(--accent)'
-                          : '1px solid var(--line)',
-                      background:
-                        activeSubcategory === 'All' ? 'var(--accent-soft)' : 'var(--bg)',
-                      color: activeSubcategory === 'All' ? 'var(--accent)' : 'var(--ink-2)',
-                      cursor: 'pointer',
-                    }}
-                  >
-                    All <span style={{ opacity: 0.72 }}>{totalSubcategoryPoolCount}</span>
-                  </button>
-
-                  {slotSubcategoryPills.map((sub) => {
-                    const isSubActive = activeSubcategory === sub.label;
-                    return (
-                      <button
-                        key={sub.label}
-                        type="button"
-                        onClick={() =>
-                          setActiveSubcategory((prev) => (prev === sub.label ? 'All' : sub.label))
-                        }
-                        aria-pressed={isSubActive}
-                        style={{
-                          flexShrink: 0,
-                          whiteSpace: 'nowrap',
-                          height: 30,
-                          padding: '0 11px',
-                          borderRadius: 999,
-                          fontSize: 12,
-                          fontWeight: isSubActive ? 600 : 500,
-                          border: isSubActive
-                            ? '1px solid var(--accent)'
-                            : '1px solid var(--line)',
-                          background: isSubActive ? 'var(--accent-soft)' : 'var(--bg)',
-                          color: isSubActive ? 'var(--accent)' : 'var(--ink)',
-                          cursor: 'pointer',
-                        }}
-                      >
-                        {sub.label}{' '}
-                        <span style={{ opacity: 0.68 }}>{sub.count}</span>
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
-
-              {/* Standardized 7-Category MECE Filter Bar + Quick Search */}
-              <div style={{ display: 'grid', gap: 8, marginBottom: 12, minWidth: 0 }}>
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, minWidth: 0 }}>
-                  <input
-                    type="search"
-                    value={slotSearch}
-                    onChange={(e) => setSlotSearch(e.target.value)}
-                    placeholder="Search color, brand, linen, gingham..."
-                    style={{
-                      flex: '1 1 160px',
-                      minWidth: 0,
-                      height: 34,
-                      padding: '0 12px',
-                      borderRadius: 999,
-                      border: '1px solid var(--line-strong)',
-                      background: 'var(--bg)',
-                      color: 'var(--ink)',
-                      fontSize: 12.5,
-                    }}
-                  />
-                  {onAddClothing && (
-                    <button
-                      type="button"
-                      className="btn btn--sm"
-                      onClick={onAddClothing}
-                      title="Upload any clothing photo to try on"
-                    >
-                      <Plus size={13} />
-                      <span>Add Item</span>
-                    </button>
-                  )}
-                </div>
-
-                <UnifiedFilterBar
-                  items={activeNonArchivedItems}
-                  palette={palette}
-                  filters={mixerFilters}
-                  onChange={(next) => {
-                    const addedCombo =
-                      next.combos.length > mixerFilters.combos.length &&
-                      activeWornEntries.length > 0;
-                    setMixerFilters(next);
-                    if (addedCombo) {
-                      setCompatibleOnly(true);
-                      setCompatSlotView('all');
-                    }
-                  }}
-                  slotBoundMode={{
-                    activeSlot,
-                    activeSubcategory,
-                    onSelectSlotAndSub: (nextSlot, nextSub) => {
-                      if (compatibleOnly && activeWornEntries.length > 0) {
-                        setCompatSlotView(nextSlot);
-                      } else {
-                        setActiveSlot(nextSlot);
-                      }
-                      setActiveSubcategory(nextSub);
-                    },
-                  }}
-                  hasExtraActive={Boolean(slotSearch.trim())}
-                  onResetExtra={() => setSlotSearch('')}
-                />
-              </div>
-
-              {/* COMPATIBLE RECOMMENDATIONS ORGANIZED BY TYPE OF CLOTHES */}
-              {compatibleOnly && activeWornEntries.length > 0 ? (
-                compatibleGroups.length === 0 ? (
-                  <div style={{ padding: 24, textAlign: 'center', fontSize: 13, color: 'var(--ink-2)' }}>
-                    No compatible items match these style/motif filters.
-                  </div>
-                ) : (
-                  <div
-                    style={{
-                      display: 'grid',
-                      gap: 18,
-                      maxHeight: 490,
-                      overflowY: 'auto',
-                      paddingRight: 2,
-                    }}
-                  >
-                    {compatibleGroups
-                      .filter((g) => compatSlotView === 'all' || g.slot === compatSlotView)
-                      .map((group) => {
-                        const isExpanded =
-                          compatSlotView !== 'all' || Boolean(expandedCompatSlots[group.slot]);
-                        const visibleMatches = isExpanded
-                          ? group.matches
-                          : group.matches.slice(0, 6);
-
-                        return (
-                          <div key={group.slot}>
-                            <div
-                              style={{
-                                display: 'flex',
-                                alignItems: 'center',
-                                justifyContent: 'space-between',
-                                gap: 8,
-                                marginBottom: 8,
-                              }}
-                            >
-                              <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                                <span
-                                  style={{
-                                    fontSize: 12.5,
-                                    fontWeight: 700,
-                                    textTransform: 'uppercase',
-                                    letterSpacing: '0.05em',
-                                    color: 'var(--ink)',
-                                  }}
-                                >
-                                  {group.label}
-                                </span>
-                                <span style={{ fontSize: 12, color: 'var(--ink-2)' }}>
-                                  · {group.matches.length} compatible
-                                  {group.isFilled ? ' (swap)' : ''}
+                          {grp.subcategories.map((sub) => (
+                            <div key={sub.subcategory} style={{ display: 'grid', gap: 8 }}>
+                              <div
+                                style={{
+                                  fontSize: 11.5,
+                                  fontWeight: 700,
+                                  textTransform: 'uppercase',
+                                  letterSpacing: '0.06em',
+                                  color: 'var(--ink-2)',
+                                }}
+                              >
+                                {sub.subcategory}{' '}
+                                <span style={{ fontWeight: 500, opacity: 0.75 }}>
+                                  · {sub.items.length}
                                 </span>
                               </div>
 
-                              {compatSlotView === 'all' && group.matches.length > 6 && (
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    setExpandedCompatSlots((prev) => ({
-                                      ...prev,
-                                      [group.slot]: !prev[group.slot],
-                                    }))
-                                  }
-                                  style={{
-                                    background: 'none',
-                                    border: 'none',
-                                    color: 'var(--accent)',
-                                    fontSize: 12,
-                                    fontWeight: 600,
-                                    cursor: 'pointer',
-                                    padding: 0,
-                                  }}
-                                >
-                                  {isExpanded ? 'Show less' : `See all ${group.matches.length}`}
-                                </button>
-                              )}
-                            </div>
-
-                            <div
-                              style={{
-                                display: 'grid',
-                                gridTemplateColumns: 'repeat(auto-fill, minmax(108px, 1fr))',
-                                gap: 10,
-                              }}
-                            >
-                              {visibleMatches.map(({ item: it, reason }) => {
-                                const isWorn = selectedSlots[group.slot] === it.id;
-                                return (
-                                  <div
-                                    key={it.id}
-                                    style={{
-                                      padding: 8,
-                                      borderRadius: 14,
-                                      border: isWorn
-                                        ? '2px solid var(--accent)'
-                                        : '1px solid var(--line)',
-                                      background: isWorn ? 'var(--accent-soft)' : 'var(--bg)',
-                                      display: 'flex',
-                                      flexDirection: 'column',
-                                      minWidth: 0,
-                                    }}
-                                  >
-                                    <button
-                                      type="button"
-                                      onClick={() =>
-                                        onChangeSlots({
-                                          ...selectedSlots,
-                                          [group.slot]:
-                                            selectedSlots[group.slot] === it.id ? null : it.id,
-                                        })
-                                      }
+                              <div
+                                style={{
+                                  display: 'grid',
+                                  gridTemplateColumns: 'repeat(auto-fill, minmax(106px, 1fr))',
+                                  gap: 10,
+                                }}
+                              >
+                                {sub.items.map((it) => {
+                                  const itemSlot = classifyTryOnSlot(it);
+                                  const isSelected = Boolean(
+                                    itemSlot && selectedSlots[itemSlot] === it.id,
+                                  );
+                                  return (
+                                    <div
+                                      key={it.id}
                                       style={{
-                                        textAlign: 'left',
-                                        background: 'none',
-                                        border: 'none',
-                                        padding: 0,
-                                        cursor: 'pointer',
+                                        padding: 8,
+                                        borderRadius: 14,
+                                        border: isSelected
+                                          ? '2px solid var(--accent)'
+                                          : '1px solid var(--line)',
+                                        background: isSelected
+                                          ? 'var(--accent-soft)'
+                                          : 'var(--bg)',
+                                        display: 'flex',
+                                        flexDirection: 'column',
                                         minWidth: 0,
                                       }}
                                     >
+                                      <button
+                                        type="button"
+                                        onClick={() => handleToggleItemSelection(it)}
+                                        style={{
+                                          textAlign: 'left',
+                                          background: 'none',
+                                          border: 'none',
+                                          padding: 0,
+                                          cursor: 'pointer',
+                                          minWidth: 0,
+                                        }}
+                                      >
+                                        <div
+                                          style={{
+                                            aspectRatio: '1 / 1',
+                                            background: '#ffffff',
+                                            borderRadius: 10,
+                                            overflow: 'hidden',
+                                            marginBottom: 6,
+                                            position: 'relative',
+                                            display: 'flex',
+                                            alignItems: 'center',
+                                            justifyContent: 'center',
+                                          }}
+                                        >
+                                          {it.flatLayUrl ? (
+                                            <img
+                                              src={it.flatLayUrl}
+                                              alt={it.name}
+                                              loading="lazy"
+                                              style={{
+                                                width: '100%',
+                                                height: '100%',
+                                                objectFit: 'contain',
+                                              }}
+                                            />
+                                          ) : (
+                                            <GarmentFlatLaySvg
+                                              category={it.category}
+                                              subcategory={it.subcategory}
+                                              colorHex={it.colorHex}
+                                              pattern={it.pattern}
+                                            />
+                                          )}
+                                          {isSelected && (
+                                            <span
+                                              style={{
+                                                position: 'absolute',
+                                                top: 5,
+                                                left: 5,
+                                                padding: '2px 6px',
+                                                borderRadius: 999,
+                                                background: 'var(--accent)',
+                                                color: '#ffffff',
+                                                fontSize: 10,
+                                                fontWeight: 700,
+                                              }}
+                                            >
+                                              ✓ Selected
+                                            </span>
+                                          )}
+                                        </div>
+
+                                        <div
+                                          style={{
+                                            fontSize: 11.5,
+                                            fontWeight: 600,
+                                            color: 'var(--ink)',
+                                            lineHeight: 1.25,
+                                            display: '-webkit-box',
+                                            WebkitLineClamp: 2,
+                                            WebkitBoxOrient: 'vertical',
+                                            overflow: 'hidden',
+                                          }}
+                                        >
+                                          {it.name}
+                                        </div>
+                                        <div
+                                          style={{
+                                            display: 'flex',
+                                            alignItems: 'center',
+                                            gap: 5,
+                                            marginTop: 3,
+                                            fontSize: 11,
+                                            color: 'var(--ink-2)',
+                                          }}
+                                        >
+                                          <span
+                                            style={{
+                                              width: 9,
+                                              height: 9,
+                                              borderRadius: '50%',
+                                              background: it.colorHex,
+                                              border: '1px solid rgba(0,0,0,0.16)',
+                                              flexShrink: 0,
+                                            }}
+                                          />
+                                          <span
+                                            style={{
+                                              overflow: 'hidden',
+                                              textOverflow: 'ellipsis',
+                                              whiteSpace: 'nowrap',
+                                            }}
+                                          >
+                                            {it.color}
+                                          </span>
+                                        </div>
+                                      </button>
+
                                       <div
                                         style={{
-                                          aspectRatio: '1 / 1',
-                                          background: '#ffffff',
-                                          borderRadius: 10,
-                                          overflow: 'hidden',
-                                          marginBottom: 6,
                                           display: 'flex',
                                           alignItems: 'center',
-                                          justifyContent: 'center',
+                                          justifyContent: 'space-between',
+                                          marginTop: 6,
                                         }}
                                       >
-                                        <img
-                                          src={it.flatLayUrl}
-                                          alt={it.name}
-                                          loading="lazy"
+                                        <button
+                                          type="button"
+                                          onClick={() => onOpenItem(it)}
                                           style={{
-                                            width: '100%',
-                                            height: '100%',
-                                            objectFit: 'contain',
+                                            fontSize: 11.5,
+                                            color: 'var(--ink-2)',
+                                            background: 'none',
+                                            border: 'none',
+                                            textAlign: 'left',
+                                            padding: 0,
+                                            cursor: 'pointer',
                                           }}
-                                        />
+                                        >
+                                          Details
+                                        </button>
+                                        {it.flatLayUrl && (
+                                          <button
+                                            type="button"
+                                            onClick={() =>
+                                              onZoomImage({
+                                                src: it.flatLayUrl,
+                                                title: it.name,
+                                                subtitle: `${it.designer} · ${it.color}`,
+                                              })
+                                            }
+                                            aria-label={`Zoom ${it.name}`}
+                                            style={{
+                                              background: 'none',
+                                              border: 'none',
+                                              color: 'var(--ink-2)',
+                                              padding: 2,
+                                              cursor: 'pointer',
+                                              display: 'inline-flex',
+                                            }}
+                                          >
+                                            <Maximize2 size={12} />
+                                          </button>
+                                        )}
                                       </div>
-                                      <div
-                                        style={{
-                                          fontSize: 12,
-                                          fontWeight: 600,
-                                          color: 'var(--ink)',
-                                          lineHeight: 1.25,
-                                          display: '-webkit-box',
-                                          WebkitLineClamp: 2,
-                                          WebkitBoxOrient: 'vertical',
-                                          overflow: 'hidden',
-                                        }}
-                                      >
-                                        {it.name}
-                                      </div>
-                                      <div
-                                        style={{
-                                          fontSize: 12,
-                                          color: 'var(--accent)',
-                                          marginTop: 2,
-                                          overflow: 'hidden',
-                                          textOverflow: 'ellipsis',
-                                          whiteSpace: 'nowrap',
-                                        }}
-                                        title={reason}
-                                      >
-                                        {reason}
-                                      </div>
-                                    </button>
+                                    </div>
+                                  );
+                                })}
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              ) : (
+                /* =============================================================
+                   STEP B: AI SUGGESTIONS (Save to Saved Outfits or Downvote 👎)
+                   ============================================================= */
+                <div style={{ display: 'grid', gap: 12, minWidth: 0 }}>
+                  <div
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: 8,
+                      flexWrap: 'wrap',
+                      padding: '10px 12px',
+                      borderRadius: 14,
+                      background: 'var(--bg-band)',
+                      border: '1px solid var(--line)',
+                    }}
+                  >
+                    <div style={{ fontSize: 12.5, color: 'var(--ink-2)', minWidth: 0 }}>
+                      {stepGoalSummaryParts.length > 0 ? (
+                        <>
+                          <strong style={{ color: 'var(--ink)' }}>Goal:</strong>{' '}
+                          {stepGoalSummaryParts.join(' · ')}
+                        </>
+                      ) : (
+                        'Showing versatile outfit combinations from your closet'
+                      )}
+                    </div>
+
+                    <div style={{ display: 'flex', gap: 6, flexShrink: 0 }}>
+                      <button
+                        type="button"
+                        className="btn btn--sm"
+                        onClick={() => setBuilderStep('input')}
+                      >
+                        <ArrowLeft size={13} />
+                        <span>Edit Input</span>
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn--sm"
+                        onClick={() => setSuggestionSeed((s) => s + 1)}
+                      >
+                        <RefreshCw size={13} />
+                        <span>More Options</span>
+                      </button>
+                    </div>
+                  </div>
+
+                  {aiSuggestions.length === 0 ? (
+                    <div
+                      style={{
+                        padding: '28px 16px',
+                        textAlign: 'center',
+                        borderRadius: 16,
+                        border: '1px dashed var(--line-strong)',
+                        color: 'var(--ink-2)',
+                        fontSize: 13.5,
+                      }}
+                    >
+                      <p style={{ margin: '0 0 12px' }}>
+                        No remaining outfit combinations match those exact constraints without
+                        reusing rejected outfits.
+                      </p>
+                      <button
+                        type="button"
+                        className="btn btn--sm btn--primary"
+                        onClick={() => setBuilderStep('input')}
+                      >
+                        <ArrowLeft size={13} />
+                        <span>Adjust Your Input</span>
+                      </button>
+                    </div>
+                  ) : (
+                    <div
+                      style={{
+                        display: 'grid',
+                        gap: 12,
+                        maxHeight: 580,
+                        overflowY: 'auto',
+                        paddingRight: 2,
+                      }}
+                    >
+                      {aiSuggestions.map((sug) => {
+                        const isPreviewing = activePreviewSuggestion?.signature === sug.signature;
+                        const isSaved =
+                          savedOutfitSignatures.has(sug.signature) ||
+                          savedOutfitNames.has(sug.title.trim().toLowerCase());
+                        const lockedSet = new Set<TryOnSlotKey>(sug.lockedSlotKeys);
+                        const pieces = ORDERED_SLOTS.map((sl) => {
+                          const id = sug.slots[sl];
+                          const item = id ? itemsById.get(id) : undefined;
+                          return item ? { slot: sl, item, locked: lockedSet.has(sl) } : null;
+                        }).filter(
+                          (
+                            x,
+                          ): x is { slot: TryOnSlotKey; item: ClosetItem; locked: boolean } =>
+                            x !== null,
+                        );
+
+                        return (
+                          <div
+                            key={sug.id}
+                            style={{
+                              padding: 12,
+                              borderRadius: 16,
+                              border: isPreviewing
+                                ? '2px solid var(--accent)'
+                                : '1px solid var(--line)',
+                              background: isPreviewing ? 'var(--accent-soft)' : 'var(--bg)',
+                              display: 'flex',
+                              flexDirection: 'column',
+                              gap: 9,
+                              minWidth: 0,
+                            }}
+                          >
+                            <div
+                              style={{
+                                display: 'flex',
+                                alignItems: 'flex-start',
+                                justifyContent: 'space-between',
+                                gap: 8,
+                              }}
+                            >
+                              <button
+                                type="button"
+                                onClick={() => setPreviewSuggestionSig(sug.signature)}
+                                style={{
+                                  background: 'none',
+                                  border: 'none',
+                                  padding: 0,
+                                  textAlign: 'left',
+                                  cursor: 'pointer',
+                                  minWidth: 0,
+                                }}
+                              >
+                                <div
+                                  style={{
+                                    fontSize: 11.5,
+                                    fontWeight: 700,
+                                    color: 'var(--accent)',
+                                    marginBottom: 2,
+                                  }}
+                                >
+                                  {sug.weather} · {sug.formality} · {sug.occasion}
+                                </div>
+                                <div
+                                  style={{
+                                    fontSize: 14,
+                                    fontWeight: 600,
+                                    color: 'var(--ink)',
+                                    lineHeight: 1.3,
+                                  }}
+                                >
+                                  {sug.title}
+                                </div>
+                                {sug.rationale && (
+                                  <div
+                                    style={{
+                                      fontSize: 12,
+                                      color: 'var(--ink-2)',
+                                      marginTop: 2,
+                                    }}
+                                  >
+                                    {sug.rationale}
                                   </div>
-                                );
-                              })}
+                                )}
+                              </button>
+                            </div>
+
+                            {/* Piece Thumbnails */}
+                            <div style={{ display: 'flex', gap: 8, overflowX: 'auto', paddingBottom: 2 }}>
+                              {pieces.map(({ slot, item, locked }) => (
+                                <button
+                                  key={`${sug.id}-${slot}`}
+                                  type="button"
+                                  onClick={() => onOpenItem(item)}
+                                  title={`${item.name}${locked ? ' (Selected in Step A)' : ''}`}
+                                  style={{
+                                    width: 58,
+                                    flexShrink: 0,
+                                    padding: 5,
+                                    borderRadius: 10,
+                                    background: '#ffffff',
+                                    border: locked
+                                      ? '1.5px solid var(--accent)'
+                                      : '1px solid var(--line)',
+                                    cursor: 'pointer',
+                                    display: 'flex',
+                                    flexDirection: 'column',
+                                    alignItems: 'center',
+                                    gap: 3,
+                                  }}
+                                >
+                                  <div
+                                    style={{
+                                      width: 44,
+                                      height: 44,
+                                      display: 'flex',
+                                      alignItems: 'center',
+                                      justifyContent: 'center',
+                                    }}
+                                  >
+                                    {item.flatLayUrl ? (
+                                      <img
+                                        src={item.flatLayUrl}
+                                        alt={item.name}
+                                        style={{
+                                          width: '100%',
+                                          height: '100%',
+                                          objectFit: 'contain',
+                                        }}
+                                      />
+                                    ) : (
+                                      <GarmentFlatLaySvg
+                                        category={item.category}
+                                        subcategory={item.subcategory}
+                                        colorHex={item.colorHex}
+                                        pattern={item.pattern}
+                                      />
+                                    )}
+                                  </div>
+                                  <span
+                                    style={{
+                                      fontSize: 10,
+                                      fontWeight: locked ? 700 : 500,
+                                      color: locked ? 'var(--accent)' : '#5f6368',
+                                      maxWidth: '100%',
+                                      overflow: 'hidden',
+                                      textOverflow: 'ellipsis',
+                                      whiteSpace: 'nowrap',
+                                    }}
+                                  >
+                                    {locked ? 'Your Pick' : item.subcategory || item.category}
+                                  </span>
+                                </button>
+                              ))}
+                            </div>
+
+                            {/* Actions: Preview on Avatar | Save to Saved Outfits | Customize | Downvote (Never show again) */}
+                            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                              <button
+                                type="button"
+                                className={`btn btn--sm ${isPreviewing ? 'btn--primary' : ''}`}
+                                onClick={() => setPreviewSuggestionSig(sug.signature)}
+                              >
+                                {isPreviewing ? <Check size={12} /> : null}
+                                <span>{isPreviewing ? 'On Avatar' : 'Preview'}</span>
+                              </button>
+
+                              <button
+                                type="button"
+                                className={`btn btn--sm ${isSaved ? 'btn--tonal' : 'btn--primary'}`}
+                                disabled={isSaved}
+                                onClick={() => {
+                                  if (!isSaved) {
+                                    onSaveOutfit(sug.title, sug.occasion, sug.slots);
+                                  }
+                                }}
+                              >
+                                {isSaved ? <Check size={12} /> : <Bookmark size={12} />}
+                                <span>{isSaved ? 'Saved' : 'Save'}</span>
+                              </button>
+
+                              <button
+                                type="button"
+                                className="btn btn--sm"
+                                onClick={() => {
+                                  onChangeSlots(sug.slots);
+                                  setBuilderStep('input');
+                                }}
+                                title="Load these pieces into Step A to swap individual items"
+                              >
+                                <span>Edit Pieces</span>
+                              </button>
+
+                              <button
+                                type="button"
+                                className="btn btn--sm"
+                                onClick={() => onRejectOutfitSignature(sug.signature)}
+                                title="Downvote — won't show this outfit again"
+                                aria-label={`Downvote ${sug.title}`}
+                                style={{ marginLeft: 'auto' }}
+                              >
+                                <ThumbsDown size={13} />
+                                <span>Reject</span>
+                              </button>
                             </div>
                           </div>
                         );
                       })}
-                  </div>
-                )
-              ) : slotCandidates.length === 0 ? (
-                <div style={{ padding: 24, textAlign: 'center', fontSize: 13, color: 'var(--ink-2)' }}>
-                  {owner === 'briar'
-                    ? 'Upload Briar’s clothing or accessory photos to try them on here.'
-                    : 'No matching items in this category.'}
-                </div>
-              ) : (
-                <div
-                  style={{
-                    display: 'grid',
-                    gridTemplateColumns: 'repeat(auto-fill, minmax(104px, 1fr))',
-                    gap: 10,
-                    maxHeight: 460,
-                    overflowY: 'auto',
-                    paddingRight: 2,
-                  }}
-                >
-                  {slotCandidates.map((it) => {
-                    const isWorn = selectedSlots[activeSlot] === it.id;
-                    return (
-                      <div
-                        key={it.id}
-                        style={{
-                          padding: 8,
-                          borderRadius: 14,
-                          border: isWorn ? '2px solid var(--accent)' : '1px solid var(--line)',
-                          background: isWorn ? 'var(--accent-soft)' : 'var(--bg)',
-                          display: 'flex',
-                          flexDirection: 'column',
-                          minWidth: 0,
-                        }}
-                      >
-                        <button
-                          type="button"
-                          onClick={() =>
-                            onChangeSlots({
-                              ...selectedSlots,
-                              [activeSlot]: selectedSlots[activeSlot] === it.id ? null : it.id,
-                            })
-                          }
-                          style={{
-                            textAlign: 'left',
-                            background: 'none',
-                            border: 'none',
-                            padding: 0,
-                            cursor: 'pointer',
-                            minWidth: 0,
-                          }}
-                        >
-                          <div
-                            style={{
-                              aspectRatio: '1 / 1',
-                              background: '#ffffff',
-                              borderRadius: 10,
-                              overflow: 'hidden',
-                              marginBottom: 6,
-                              position: 'relative',
-                              display: 'flex',
-                              alignItems: 'center',
-                              justifyContent: 'center',
-                            }}
-                          >
-                            <img
-                              src={it.flatLayUrl}
-                              alt={it.name}
-                              loading="lazy"
-                              style={{ width: '100%', height: '100%', objectFit: 'contain' }}
-                            />
-                          </div>
-                          <div
-                            style={{
-                              fontSize: 12,
-                              fontWeight: 700,
-                              color: 'var(--accent)',
-                              textTransform: 'uppercase',
-                              overflow: 'hidden',
-                              textOverflow: 'ellipsis',
-                              whiteSpace: 'nowrap',
-                            }}
-                          >
-                            {it.designer !== 'Unknown' ? it.designer : it.subcategory}
-                          </div>
-                          <div
-                            style={{
-                              fontSize: 12,
-                              fontWeight: 500,
-                              color: 'var(--ink)',
-                              lineHeight: 1.25,
-                              display: '-webkit-box',
-                              WebkitLineClamp: 2,
-                              WebkitBoxOrient: 'vertical',
-                              overflow: 'hidden',
-                            }}
-                          >
-                            {it.name}
-                          </div>
-                        </button>
-                        <div
-                          style={{
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'space-between',
-                            marginTop: 6,
-                          }}
-                        >
-                          <button
-                            type="button"
-                            onClick={() => onOpenItem(it)}
-                            style={{
-                              fontSize: 12,
-                              color: 'var(--ink-2)',
-                              background: 'none',
-                              border: 'none',
-                              textAlign: 'left',
-                              padding: 0,
-                              cursor: 'pointer',
-                            }}
-                          >
-                            Details
-                          </button>
-                          {it.flatLayUrl && (
-                            <button
-                              type="button"
-                              onClick={() =>
-                                onZoomImage({
-                                  src: it.flatLayUrl,
-                                  title: it.name,
-                                  subtitle: `${it.designer} · ${it.color}`,
-                                })
-                              }
-                              aria-label={`Zoom ${it.name}`}
-                              style={{
-                                background: 'none',
-                                border: 'none',
-                                color: 'var(--ink-2)',
-                                padding: 2,
-                                cursor: 'pointer',
-                                display: 'inline-flex',
-                              }}
-                            >
-                              <Maximize2 size={12} />
-                            </button>
-                          )}
-                        </div>
-                      </div>
-                    );
-                  })}
+                    </div>
+                  )}
                 </div>
               )}
             </div>

@@ -805,7 +805,7 @@ export function runLocalStylistSearch(
       wantedColors.map((c) => c.label).join(', ') ||
       'matching pieces';
     answer = `You have ${scoredMatches.length} ${desc} in ${payload.owner === 'briar' ? "Briar's" : 'your'} closet${
-      wantsBestColors ? ' within your Best Colors palette' : ''
+      wantsBestColors ? ' within Your Colors' : ''
     }${scoredMatches.length > 0 ? `, led by ${scoredMatches.slice(0, 3).map((m) => m.item.name).join(', ')}.` : '.'}`;
   } else if (repairedOutfits.length > 0 && anchorItems.length > 0) {
     answer = `Packaged ${repairedOutfits.length} ${repairedOutfits.length === 1 ? 'outfit' : 'outfits'} anchored around ${anchorItems
@@ -826,24 +826,11 @@ export function runLocalStylistSearch(
     answer = `No exact single-item matches found for "${rawQ}" — try broadening a color or fabric filter, or ask me to build complete outfits for any weather or occasion.`;
   }
 
-  const followUpSuggestions =
-    anchorItems.length > 0
-      ? [
-          'Build 2 warmer layered versions keeping these selected items',
-          'Swap into a dressier smart-casual dinner version',
-          'Start fresh without pre-selected items for a weekend trip',
-        ]
-      : [
-          'Give me 3 smart-casual outfits in my Best Colors without black',
-          'Layer an open jacket over a patterned shirt with jeans and a belt',
-          'Pack 4 outfits for a mild weekend reusing 2 pairs of pants',
-        ];
-
   return {
     answer,
     mode: 'local',
     outfits: repairedOutfits,
     matchedItemIds,
-    followUpSuggestions,
+    followUpSuggestions: [],
   };
 }

@@ -48,8 +48,8 @@ export const TopBar: React.FC<TopBarProps> = ({
       label: 'Full Closet',
       badge: activeOwner === 'robbie' && pendingEmailsCount > 0 ? pendingEmailsCount : undefined,
     },
-    { id: 'colors', label: 'Best Colors' },
-    { id: 'trips', label: 'Trips' },
+    { id: 'colors', label: 'Your Colors' },
+    { id: 'trips', label: 'Trip Planner' },
   ];
 
   return (

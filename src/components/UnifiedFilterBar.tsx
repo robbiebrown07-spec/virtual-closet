@@ -538,7 +538,7 @@ export const UnifiedFilterBar: React.FC<UnifiedFilterBarProps> = ({
                   style={pillBtnStyle(filters.bestColorsOnly)}
                 >
                   <Sparkles size={13} />
-                  <span>Best Colors ({facetCounts.bestColorCount})</span>
+                  <span>Your Colors ({facetCounts.bestColorCount})</span>
                 </button>
                 <button
                   type="button"

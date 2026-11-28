@@ -9,6 +9,7 @@ import {
   type OwnerColorPalette,
   type SpectrumSquare,
 } from '../lib/best-colors';
+import { compareItemsByColor } from '../lib/unified-filters';
 import type { LightboxImageTarget } from './ImageLightboxModal';
 
 interface BestColorsViewProps {
@@ -80,7 +81,7 @@ export const BestColorsView: React.FC<BestColorsViewProps> = ({
 
   const activeItems = useMemo(() => items.filter((i) => !i.archived), [items]);
 
-  // Assign each closet item to its single closest shade in the 72-color spectrum
+  // Assign each closet item to its single closest shade in the spectrum (MECE — 100% consistent count & click view!)
   const itemsBySquare = useMemo(() => {
     const map = new Map<string, ClosetItem[]>();
     for (const sq of ALL_SPECTRUM_SQUARES) map.set(sq.id, []);
@@ -94,9 +95,12 @@ export const BestColorsView: React.FC<BestColorsViewProps> = ({
           bestId = sq.id;
         }
       }
-      if (bestDist <= 22) {
+      if (bestDist <= 28) {
         map.get(bestId)?.push(it);
       }
+    }
+    for (const list of map.values()) {
+      list.sort(compareItemsByColor);
     }
     return map;
   }, [activeItems]);
@@ -145,12 +149,11 @@ export const BestColorsView: React.FC<BestColorsViewProps> = ({
     [selectedSquareId],
   );
 
+  // Uses the exact same `itemsBySquare` bucket displayed under each swatch so numbers match 100%
   const matchingSelectedItems = useMemo(() => {
     if (!selectedSquare) return [];
-    return activeItems.filter(
-      (it) => matchItemToHex(it, selectedSquare.hex, selectedSquare.name) <= 18.5,
-    );
-  }, [activeItems, selectedSquare]);
+    return itemsBySquare.get(selectedSquare.id) ?? [];
+  }, [itemsBySquare, selectedSquare]);
 
   const handleCycleRating = (sq: SpectrumSquare) => {
     const curr = ratingsMap.get(sq.id) ?? 'neutral';
@@ -173,7 +176,7 @@ export const BestColorsView: React.FC<BestColorsViewProps> = ({
     const rating = ratingsMap.get(selectedSquare.id) ?? 'neutral';
     const sectionLabel =
       rating === 'best'
-        ? 'Best Color'
+        ? 'Your Color'
         : rating === 'avoid'
           ? 'Color to Skip'
           : 'Everyday Neutral';
@@ -374,7 +377,7 @@ export const BestColorsView: React.FC<BestColorsViewProps> = ({
               color: 'var(--ink)',
             }}
           >
-            {owner === 'briar' ? 'Briar’s Colors' : 'Best Colors'}
+            {owner === 'briar' ? 'Briar’s Colors' : 'Your Colors'}
           </h1>
           <p
             style={{
@@ -427,7 +430,7 @@ export const BestColorsView: React.FC<BestColorsViewProps> = ({
             marginBottom: 20,
           }}
         >
-          Tap any shade to move it between <strong>Best Colors</strong> → <strong>Everyday Neutrals</strong> →{' '}
+          Tap any shade to move it between <strong>Your Colors</strong> → <strong>Everyday Neutrals</strong> →{' '}
           <strong>Colors to Skip</strong>.
         </div>
       )}
