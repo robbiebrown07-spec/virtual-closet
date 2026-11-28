@@ -1204,3 +1204,72 @@ mark.kw-hit {
   flex-direction: column;
   gap: 10px;
 }
+
+.owner-switch {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px;
+  border-radius: var(--radius-pill);
+  background: var(--surface-subtle);
+  border: 1px solid var(--line);
+  margin-left: 10px;
+
+  &__btn {
+    height: 28px;
+    padding: 0 11px;
+    border-radius: var(--radius-pill);
+    border: none;
+    background: transparent;
+    color: var(--ink-2);
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all var(--dur-fast) var(--ease-emphasized);
+
+    &.is-active {
+      background: var(--surface);
+      color: var(--ink);
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
+    }
+  }
+}
+
+.reveal-module {
+  opacity: 0;
+  transform: translateY(14px);
+  transition:
+    opacity var(--dur-base) var(--ease-emphasized),
+    transform var(--dur-base) var(--ease-emphasized);
+
+  &.is-visible {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.nyt-highlight {
+  background: linear-gradient(120deg, var(--g-yellow-50) 0%, #fde68a 100%);
+  background-repeat: no-repeat;
+  background-size: 0% 88%;
+  background-position: 0 92%;
+  padding: 0 3px;
+  border-radius: 3px;
+  color: #202124;
+  transition: background-size 560ms var(--ease-emphasized);
+
+  &.is-visible {
+    background-size: 100% 88%;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .reveal-module {
+    opacity: 1;
+    transform: none;
+    transition: none;
+  }
+  .nyt-highlight {
+    background-size: 100% 88%;
+    transition: none;
+  }
+}

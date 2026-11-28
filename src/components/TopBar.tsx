@@ -1,24 +1,30 @@
 import React, { useEffect, useState } from 'react';
 import { Pencil, Settings } from 'lucide-react';
-import type { PrimaryView } from '../types';
+import type { OwnerId, PrimaryView } from '../types';
 import { AppMark } from './AppMark';
 
 interface TopBarProps {
+  activeOwner: OwnerId;
+  onSelectOwner: (owner: OwnerId) => void;
   activeView: PrimaryView;
   onSelectView: (view: PrimaryView) => void;
   pendingEmailsCount: number;
   editMode: boolean;
   onToggleEditMode: () => void;
   onOpenSettings: () => void;
+  savedPulse?: boolean;
 }
 
 export const TopBar: React.FC<TopBarProps> = ({
+  activeOwner,
+  onSelectOwner,
   activeView,
   onSelectView,
   pendingEmailsCount,
   editMode,
   onToggleEditMode,
   onOpenSettings,
+  savedPulse = false,
 }) => {
   const [scrolled, setScrolled] = useState(false);
 
@@ -31,9 +37,13 @@ export const TopBar: React.FC<TopBarProps> = ({
 
   const navItems: Array<{ id: PrimaryView; label: string; badge?: number }> = [
     { id: 'closet', label: 'Closet' },
-    { id: 'tryon', label: '3D Try-On' },
-    { id: 'upload', label: 'Upload' },
-    { id: 'inbox', label: 'Emails', badge: pendingEmailsCount > 0 ? pendingEmailsCount : undefined },
+    { id: 'tryon', label: 'Try-On' },
+    { id: 'colors', label: 'Best Colors' },
+    {
+      id: 'inbox',
+      label: 'Inbox',
+      badge: activeOwner === 'robbie' && pendingEmailsCount > 0 ? pendingEmailsCount : undefined,
+    },
     { id: 'insights', label: 'Breakdown' },
   ];
 
@@ -43,18 +53,50 @@ export const TopBar: React.FC<TopBarProps> = ({
       <header className={`topbar ${scrolled ? 'is-scrolled' : ''}`}>
         <div className="container topbar__inner">
           <div className="topbar__brand-row">
-            <button
-              id="btn-brand-home"
-              type="button"
-              className="topbar__brand"
-              onClick={() => onSelectView('closet')}
-            >
-              <AppMark size={42} />
-              <div>
+            <div style={{ display: 'flex', alignItems: 'center', minWidth: 0 }}>
+              <button
+                id="btn-brand-home"
+                type="button"
+                className="topbar__brand"
+                onClick={() => onSelectView('closet')}
+              >
+                <AppMark size={30} />
                 <div className="topbar__title">Virtual Closet</div>
-                <div className="topbar__subtitle">Robbie’s wardrobe &amp; studio flat-lay catalog</div>
+              </button>
+
+              <div className="owner-switch" role="group" aria-label="Switch closet owner">
+                <button
+                  type="button"
+                  className={`owner-switch__btn ${activeOwner === 'robbie' ? 'is-active' : ''}`}
+                  onClick={() => onSelectOwner('robbie')}
+                  aria-pressed={activeOwner === 'robbie'}
+                >
+                  Robbie
+                </button>
+                <button
+                  type="button"
+                  className={`owner-switch__btn ${activeOwner === 'briar' ? 'is-active' : ''}`}
+                  onClick={() => onSelectOwner('briar')}
+                  aria-pressed={activeOwner === 'briar'}
+                >
+                  Briar
+                </button>
               </div>
-            </button>
+
+              {savedPulse && (
+                <span
+                  style={{
+                    marginLeft: 8,
+                    fontSize: 12,
+                    fontWeight: 600,
+                    color: 'var(--g-green-600)',
+                  }}
+                  aria-live="polite"
+                >
+                  Saved
+                </span>
+              )}
+            </div>
 
             <div className="topbar__mobile-actions">
               <button
@@ -72,7 +114,7 @@ export const TopBar: React.FC<TopBarProps> = ({
                 type="button"
                 className="topbar-icon-btn"
                 onClick={onOpenSettings}
-                title="Settings, Sync & Export"
+                title="Settings & Backup"
                 aria-label="Settings"
               >
                 <Settings size={16} />
@@ -119,7 +161,7 @@ export const TopBar: React.FC<TopBarProps> = ({
                 type="button"
                 className="topbar-icon-btn"
                 onClick={onOpenSettings}
-                title="Settings, Sync & Export"
+                title="Settings & Backup"
                 aria-label="Settings"
               >
                 <Settings size={16} />

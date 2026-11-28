@@ -1,4 +1,6 @@
-export type PrimaryView = 'closet' | 'tryon' | 'upload' | 'inbox' | 'insights';
+export type OwnerId = 'robbie' | 'briar';
+
+export type PrimaryView = 'closet' | 'tryon' | 'colors' | 'upload' | 'inbox' | 'insights';
 
 export type ClothingCategory =
   | 'Tops'

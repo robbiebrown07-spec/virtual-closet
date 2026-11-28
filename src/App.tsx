@@ -4,6 +4,7 @@ import type {
   ClosetItem,
   ClosetStoreData,
   ClothingCategory,
+  OwnerId,
   PrimaryView,
 } from './types';
 import {
@@ -20,6 +21,15 @@ import {
   triggerGmailScan,
   updateClosetItem,
 } from './lib/api';
+import { classifyTryOnSlot, getDefaultPalette, type OwnerColorPalette } from './lib/best-colors';
+import {
+  loadOwnerAddedItems,
+  loadSyncOverlay,
+  mergeItemsWithOverlay,
+  saveOwnerAddedItems,
+  saveSyncOverlay,
+  type PersistentAppOverlay,
+} from './lib/persistence';
 import { LoadingMark } from './components/AppMark';
 import { TopBar } from './components/TopBar';
 import { ClosetCatalogView } from './components/ClosetCatalogView';
@@ -30,27 +40,86 @@ import { ItemDetailDrawer } from './components/ItemDetailDrawer';
 import { CornerDock } from './components/CornerDock';
 import { SettingsDrawer } from './components/SettingsDrawer';
 import { TryOn3DView } from './components/TryOn3DView';
+import { BestColorsView } from './components/BestColorsView';
 
-function readUrlState(): {
+const BRIAR_SAMPLE_ITEMS: ClosetItem[] = [
+  {
+    id: 'briar-sample-1',
+    name: 'Celadon Cashmere Crewneck',
+    category: 'Sweaters & Knits',
+    subcategory: 'Crewneck Sweater',
+    color: 'Celadon Sage',
+    colorFamily: 'Green / Olive',
+    colorHex: '#8fa696',
+    pattern: 'Solid',
+    designer: 'Jenni Kayne',
+    size: 'S',
+    material: '100% Cashmere',
+    flatLayUrl: '',
+    flatLayMode: 'vector-silhouette',
+    source: 'seed-sample',
+    isSample: true,
+    createdAt: '2026-11-28T00:00:00.000Z',
+    updatedAt: '2026-11-28T00:00:00.000Z',
+  },
+  {
+    id: 'briar-sample-2',
+    name: 'Tailored Wide-Leg Linen Trouser',
+    category: 'Bottoms',
+    subcategory: 'Trousers',
+    color: 'Warm Sand',
+    colorFamily: 'Brown / Tan',
+    colorHex: '#d8cbb8',
+    pattern: 'Solid',
+    designer: 'Sézane',
+    size: '4',
+    material: '100% European Flax Linen',
+    flatLayUrl: '',
+    flatLayMode: 'vector-silhouette',
+    source: 'seed-sample',
+    isSample: true,
+    createdAt: '2026-11-28T00:00:00.000Z',
+    updatedAt: '2026-11-28T00:00:00.000Z',
+  },
+];
+
+function readUrlState(fallbackOverlay: PersistentAppOverlay): {
+  owner: OwnerId;
   view: PrimaryView;
   category: 'All' | ClothingCategory;
   q: string;
   itemId: string | null;
 } {
   const params = new URLSearchParams(window.location.search);
+  const o = params.get('owner');
+  const owner: OwnerId = o === 'briar' || o === 'robbie' ? o : fallbackOverlay.activeOwner;
   const v = params.get('view');
   const view: PrimaryView =
-    v === 'tryon' || v === 'upload' || v === 'inbox' || v === 'insights' ? v : 'closet';
+    v === 'tryon' || v === 'colors' || v === 'upload' || v === 'inbox' || v === 'insights' || v === 'closet'
+      ? v
+      : fallbackOverlay.activeView;
   const category = (params.get('cat') as 'All' | ClothingCategory | null) ?? 'All';
   const q = params.get('q') ?? '';
   const itemId = params.get('item');
-  return { view, category, q, itemId };
+  return { owner, view, category, q, itemId };
 }
 
 export const App: React.FC = () => {
-  const initialUrl = useMemo(() => readUrlState(), []);
+  const initialOverlay = useMemo(() => loadSyncOverlay(), []);
+  const initialUrl = useMemo(() => readUrlState(initialOverlay), [initialOverlay]);
 
   const [loading, setLoading] = useState(true);
+  const [overlay, setOverlay] = useState<PersistentAppOverlay>({
+    ...initialOverlay,
+    activeOwner: initialUrl.owner,
+    activeView: initialUrl.view,
+  });
+  const [addedByOwner, setAddedByOwner] = useState<Record<OwnerId, ClosetItem[]>>({
+    robbie: [],
+    briar: [],
+  });
+  const [savedPulse, setSavedPulse] = useState(false);
+
   const [store, setStore] = useState<ClosetStoreData>({
     schemaVersion: 1,
     items: [],
@@ -61,7 +130,6 @@ export const App: React.FC = () => {
   const [seedItems, setSeedItems] = useState<ClosetItem[]>([]);
   const [health, setHealth] = useState<ApiHealthStatus | null>(null);
 
-  const [activeView, setActiveView] = useState<PrimaryView>(initialUrl.view);
   const [activeCategory, setActiveCategory] = useState<'All' | ClothingCategory>(
     initialUrl.category,
   );
@@ -71,28 +139,69 @@ export const App: React.FC = () => {
   const [editMode, setEditMode] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [peekOriginals, setPeekOriginals] = useState(false);
-  const [privacyBlur, setPrivacyBlur] = useState(
-    () => localStorage.getItem('vc_privacy_blur') === '1',
-  );
-  const [darkMode, setDarkMode] = useState(
-    () => localStorage.getItem('vc_dark_mode') === '1',
-  );
   const [showSamplesWhenNonEmpty, setShowSamplesWhenNonEmpty] = useState(false);
 
   const searchInputRef = useRef<HTMLInputElement | null>(null);
+  const pulseTimerRef = useRef<number | null>(null);
 
-  // Bootstrap in a single round-trip
+  const triggerSavedIndicator = useCallback(() => {
+    setSavedPulse(true);
+    if (pulseTimerRef.current) window.clearTimeout(pulseTimerRef.current);
+    pulseTimerRef.current = window.setTimeout(() => setSavedPulse(false), 1800);
+  }, []);
+
+  const updateOverlay = useCallback(
+    (updater: (prev: PersistentAppOverlay) => PersistentAppOverlay) => {
+      setOverlay((prev) => {
+        const next = updater(prev);
+        saveSyncOverlay(next);
+        return next;
+      });
+      triggerSavedIndicator();
+    },
+    [triggerSavedIndicator],
+  );
+
+  // Bootstrap server state + IndexedDB owner items in parallel
   useEffect(() => {
-    void fetchBootstrap()
-      .then((res) => {
-        setStore(res.store);
-        setSeedItems(res.seedItems);
-        setHealth(res.health);
+    void Promise.all([
+      fetchBootstrap().catch(() => null),
+      loadOwnerAddedItems('robbie'),
+      loadOwnerAddedItems('briar'),
+    ])
+      .then(([res, robbieAdded, briarAdded]) => {
+        if (res) {
+          setStore(res.store);
+          setSeedItems(res.seedItems);
+          setHealth(res.health);
+        }
+        setAddedByOwner({ robbie: robbieAdded, briar: briarAdded });
       })
       .finally(() => setLoading(false));
   }, []);
 
-  // Sync theme & privacy attributes to <html>
+  const activeOwner = overlay.activeOwner;
+  const activeView = overlay.activeView;
+  const privacyBlur = overlay.privacyBlur;
+  const darkMode = overlay.darkMode;
+  const ownerState = overlay.owners[activeOwner];
+
+  const setActiveView = useCallback(
+    (view: PrimaryView) => {
+      updateOverlay((prev) => ({ ...prev, activeView: view }));
+    },
+    [updateOverlay],
+  );
+
+  const setActiveOwner = useCallback(
+    (owner: OwnerId) => {
+      setSelectedItemId(null);
+      setActiveCategory('All');
+      updateOverlay((prev) => ({ ...prev, activeOwner: owner }));
+    },
+    [updateOverlay],
+  );
+
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', darkMode ? 'dark' : 'light');
     localStorage.setItem('vc_dark_mode', darkMode ? '1' : '0');
@@ -103,9 +212,9 @@ export const App: React.FC = () => {
     localStorage.setItem('vc_privacy_blur', privacyBlur ? '1' : '0');
   }, [privacyBlur]);
 
-  // Sync state to URL search params for bookmarking & Back/Forward
   useEffect(() => {
     const params = new URLSearchParams();
+    if (activeOwner !== 'robbie') params.set('owner', activeOwner);
     if (activeView !== 'closet') params.set('view', activeView);
     if (activeCategory !== 'All') params.set('cat', activeCategory);
     if (searchQuery.trim()) params.set('q', searchQuery.trim());
@@ -113,9 +222,8 @@ export const App: React.FC = () => {
     const qs = params.toString();
     const nextUrl = qs ? `${window.location.pathname}?${qs}` : window.location.pathname;
     window.history.replaceState(null, '', nextUrl);
-  }, [activeView, activeCategory, searchQuery, selectedItemId]);
+  }, [activeOwner, activeView, activeCategory, searchQuery, selectedItemId]);
 
-  // Global '/' or Cmd/Ctrl+K shortcut to focus search
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
@@ -139,20 +247,38 @@ export const App: React.FC = () => {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, []);
+  }, [setActiveView]);
 
-  // Determine whether synthetic sample data is active (Blueprint Rule #1)
-  const usingSampleData = store.items.length === 0 || showSamplesWhenNonEmpty;
+  const mergedOwnerItems = useMemo(() => {
+    const base = activeOwner === 'robbie' ? store.items : [];
+    return mergeItemsWithOverlay(base, addedByOwner[activeOwner], ownerState);
+  }, [activeOwner, store.items, addedByOwner, ownerState]);
+
+  const usingSampleData = mergedOwnerItems.length === 0 || showSamplesWhenNonEmpty;
 
   const displayedItems = useMemo(() => {
-    if (store.items.length === 0) return seedItems;
-    if (showSamplesWhenNonEmpty) return [...store.items, ...seedItems];
-    return store.items;
-  }, [store.items, seedItems, showSamplesWhenNonEmpty]);
+    const samples = activeOwner === 'briar' ? BRIAR_SAMPLE_ITEMS : seedItems;
+    if (mergedOwnerItems.length === 0) return samples;
+    if (showSamplesWhenNonEmpty) return [...mergedOwnerItems, ...samples];
+    return mergedOwnerItems;
+  }, [activeOwner, mergedOwnerItems, seedItems, showSamplesWhenNonEmpty]);
+
+  const activePalette: OwnerColorPalette = useMemo(
+    () => ownerState.paletteOverride ?? getDefaultPalette(activeOwner),
+    [ownerState.paletteOverride, activeOwner],
+  );
+
+  const effectiveEmails = useMemo(
+    () =>
+      store.emailCandidates.map((c) =>
+        ownerState.emailStatuses[c.id] ? { ...c, status: ownerState.emailStatuses[c.id] } : c,
+      ),
+    [store.emailCandidates, ownerState.emailStatuses],
+  );
 
   const pendingEmails = useMemo(
-    () => store.emailCandidates.filter((c) => c.status === 'pending'),
-    [store.emailCandidates],
+    () => effectiveEmails.filter((c) => c.status === 'pending'),
+    [effectiveEmails],
   );
   const flaggedReturnsCount = useMemo(
     () => pendingEmails.filter((c) => c.returnDetected).length,
@@ -171,40 +297,75 @@ export const App: React.FC = () => {
 
   const handleSaveCopyOverride = useCallback(
     (key: string, val: string | null) => {
+      const scopedKey = `${activeOwner}.${key}`;
       const nextOverrides = { ...store.copyOverrides };
-      if (val === null) delete nextOverrides[key];
-      else nextOverrides[key] = val;
+      if (val === null) delete nextOverrides[scopedKey];
+      else nextOverrides[scopedKey] = val;
       setStore((prev) => ({ ...prev, copyOverrides: nextOverrides }));
       void saveStoreMeta({ copyOverrides: nextOverrides });
+      triggerSavedIndicator();
     },
-    [store.copyOverrides],
+    [activeOwner, store.copyOverrides, triggerSavedIndicator],
   );
 
-  const handleItemCreated = useCallback((item: ClosetItem, nextHealth: ApiHealthStatus) => {
-    setStore((prev) => ({
-      ...prev,
-      items: [item, ...prev.items.filter((x) => x.id !== item.id)],
-    }));
-    setHealth(nextHealth);
-  }, []);
+  const handleItemCreated = useCallback(
+    (item: ClosetItem, nextHealth: ApiHealthStatus) => {
+      if (activeOwner === 'robbie') {
+        setStore((prev) => ({
+          ...prev,
+          items: [item, ...prev.items.filter((x) => x.id !== item.id)],
+        }));
+      }
+      setAddedByOwner((prev) => {
+        const nextList = [item, ...prev[activeOwner].filter((x) => x.id !== item.id)];
+        void saveOwnerAddedItems(activeOwner, nextList);
+        return { ...prev, [activeOwner]: nextList };
+      });
+      setHealth(nextHealth);
+      triggerSavedIndicator();
+    },
+    [activeOwner, triggerSavedIndicator],
+  );
 
   const handleUpdateItem = useCallback(
     async (
       id: string,
       patch: Partial<ClosetItem> & { newPhotoDataUrl?: string; newLabelPhotoDataUrl?: string },
     ) => {
-      const { item } = await updateClosetItem(id, patch);
-      setStore((prev) => {
-        const exists = prev.items.some((x) => x.id === item.id);
-        return {
-          ...prev,
-          items: exists
-            ? prev.items.map((x) => (x.id === item.id ? item : x))
-            : [item, ...prev.items],
-        };
-      });
+      // Persist durable patch in localStorage/IDB immediately so edits survive reloads & updates
+      updateOverlay((prev) => ({
+        ...prev,
+        owners: {
+          ...prev.owners,
+          [activeOwner]: {
+            ...prev.owners[activeOwner],
+            itemPatches: {
+              ...prev.owners[activeOwner].itemPatches,
+              [id]: {
+                ...(prev.owners[activeOwner].itemPatches[id] ?? {}),
+                ...patch,
+                updatedAt: new Date().toISOString(),
+              },
+            },
+          },
+        },
+      }));
+
+      if (activeOwner === 'robbie') {
+        try {
+          const { item } = await updateClosetItem(id, patch);
+          setStore((prev) => ({
+            ...prev,
+            items: prev.items.some((x) => x.id === item.id)
+              ? prev.items.map((x) => (x.id === item.id ? item : x))
+              : [item, ...prev.items],
+          }));
+        } catch {
+          // local overlay already persisted
+        }
+      }
     },
-    [],
+    [activeOwner, updateOverlay],
   );
 
   const handleRegenerateItem = useCallback(async (id: string) => {
@@ -216,38 +377,112 @@ export const App: React.FC = () => {
     setHealth(nextHealth);
   }, []);
 
-  const handleDeleteItem = useCallback(async (id: string) => {
-    await deleteClosetItem(id);
-    setStore((prev) => ({
-      ...prev,
-      items: prev.items.filter((x) => x.id !== id),
-    }));
-  }, []);
+  const handleDeleteItem = useCallback(
+    async (id: string) => {
+      updateOverlay((prev) => ({
+        ...prev,
+        owners: {
+          ...prev.owners,
+          [activeOwner]: {
+            ...prev.owners[activeOwner],
+            deletedIds: Array.from(new Set([...prev.owners[activeOwner].deletedIds, id])),
+          },
+        },
+      }));
+      if (activeOwner === 'robbie') {
+        await deleteClosetItem(id).catch(() => null);
+        setStore((prev) => ({
+          ...prev,
+          items: prev.items.filter((x) => x.id !== id),
+        }));
+      }
+    },
+    [activeOwner, updateOverlay],
+  );
 
   const handleQuickAddManual = useCallback(async () => {
-    const { item } = await createManualItem({
+    const fallbackItem: ClosetItem = {
+      id: `${activeOwner}-manual-${Date.now()}`,
       name: 'New Wardrobe Piece',
       category: activeCategory === 'All' ? 'Tops' : activeCategory,
       subcategory: 'Shirt',
       color: 'Navy',
+      colorFamily: 'Navy',
+      colorHex: '#1b2a40',
       pattern: 'Solid',
       designer: 'Unknown',
-      size: 'M',
+      size: activeOwner === 'briar' ? 'S' : 'M',
       material: '100% Cotton',
+      flatLayUrl: '',
+      flatLayMode: 'vector-silhouette',
+      source: 'manual',
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    };
+
+    if (activeOwner === 'robbie') {
+      try {
+        const { item } = await createManualItem({
+          name: fallbackItem.name,
+          category: fallbackItem.category,
+          subcategory: fallbackItem.subcategory,
+          color: fallbackItem.color,
+          pattern: fallbackItem.pattern,
+          designer: fallbackItem.designer,
+          size: fallbackItem.size,
+          material: fallbackItem.material,
+        });
+        setStore((prev) => ({ ...prev, items: [item, ...prev.items] }));
+        setSelectedItemId(item.id);
+        return;
+      } catch {
+        // fallback to local added item
+      }
+    }
+
+    setAddedByOwner((prev) => {
+      const next = [fallbackItem, ...prev[activeOwner]];
+      void saveOwnerAddedItems(activeOwner, next);
+      return { ...prev, [activeOwner]: next };
     });
-    setStore((prev) => ({ ...prev, items: [item, ...prev.items] }));
-    setSelectedItemId(item.id);
-  }, [activeCategory]);
+    setSelectedItemId(fallbackItem.id);
+    triggerSavedIndicator();
+  }, [activeOwner, activeCategory, triggerSavedIndicator]);
+
+  const handleTryOnItem = useCallback(
+    (item: ClosetItem) => {
+      const slot = classifyTryOnSlot(item);
+      if (!slot) return;
+      updateOverlay((prev) => ({
+        ...prev,
+        activeView: 'tryon',
+        owners: {
+          ...prev.owners,
+          [activeOwner]: {
+            ...prev.owners[activeOwner],
+            activeSlots: {
+              ...prev.owners[activeOwner].activeSlots,
+              [slot]: item.id,
+            },
+          },
+        },
+      }));
+    },
+    [activeOwner, updateOverlay],
+  );
 
   return (
     <>
       <TopBar
+        activeOwner={activeOwner}
+        onSelectOwner={setActiveOwner}
         activeView={activeView}
         onSelectView={setActiveView}
         pendingEmailsCount={pendingEmails.length}
         editMode={editMode}
         onToggleEditMode={() => setEditMode((v) => !v)}
         onOpenSettings={() => setSettingsOpen(true)}
+        savedPulse={savedPulse}
       />
 
       <main className="main-content">
@@ -259,8 +494,8 @@ export const App: React.FC = () => {
           ) : activeView === 'closet' ? (
             <ClosetCatalogView
               items={displayedItems}
-              pendingEmailsCount={pendingEmails.length}
-              flaggedReturnsCount={flaggedReturnsCount}
+              pendingEmailsCount={activeOwner === 'robbie' ? pendingEmails.length : 0}
+              flaggedReturnsCount={activeOwner === 'robbie' ? flaggedReturnsCount : 0}
               searchQuery={searchQuery}
               onChangeSearch={setSearchQuery}
               searchInputRef={searchInputRef}
@@ -277,19 +512,80 @@ export const App: React.FC = () => {
             />
           ) : activeView === 'tryon' ? (
             <TryOn3DView
+              owner={activeOwner}
               items={displayedItems}
+              palette={activePalette}
+              selectedSlots={ownerState.activeSlots}
+              fit={ownerState.fit}
+              savedOutfits={ownerState.savedOutfits}
+              onChangeSlots={(nextSlots) =>
+                updateOverlay((prev) => ({
+                  ...prev,
+                  owners: {
+                    ...prev.owners,
+                    [activeOwner]: { ...prev.owners[activeOwner], activeSlots: nextSlots },
+                  },
+                }))
+              }
+              onChangeFit={(nextFit) =>
+                updateOverlay((prev) => ({
+                  ...prev,
+                  owners: {
+                    ...prev.owners,
+                    [activeOwner]: { ...prev.owners[activeOwner], fit: nextFit },
+                  },
+                }))
+              }
+              onSaveOutfit={(name) =>
+                updateOverlay((prev) => ({
+                  ...prev,
+                  owners: {
+                    ...prev.owners,
+                    [activeOwner]: {
+                      ...prev.owners[activeOwner],
+                      savedOutfits: [
+                        {
+                          id: `outfit-${Date.now()}`,
+                          name,
+                          slots: prev.owners[activeOwner].activeSlots,
+                          fit: prev.owners[activeOwner].fit,
+                          createdAt: new Date().toISOString(),
+                        },
+                        ...prev.owners[activeOwner].savedOutfits,
+                      ],
+                    },
+                  },
+                }))
+              }
               onOpenItem={(it) => setSelectedItemId(it.id)}
+            />
+          ) : activeView === 'colors' ? (
+            <BestColorsView
+              owner={activeOwner}
+              items={displayedItems}
+              palette={activePalette}
+              onUpdatePalette={(nextPal) =>
+                updateOverlay((prev) => ({
+                  ...prev,
+                  owners: {
+                    ...prev.owners,
+                    [activeOwner]: { ...prev.owners[activeOwner], paletteOverride: nextPal },
+                  },
+                }))
+              }
+              onOpenItem={(it) => setSelectedItemId(it.id)}
+              onTryOnItem={handleTryOnItem}
             />
           ) : activeView === 'upload' ? (
             <UploadStudioView
-              pendingEmails={pendingEmails}
+              pendingEmails={activeOwner === 'robbie' ? pendingEmails : []}
               onItemCreated={handleItemCreated}
               onOpenItem={(it) => setSelectedItemId(it.id)}
             />
           ) : activeView === 'inbox' ? (
             <EmailApprovalsView
-              candidates={store.emailCandidates}
-              closetItems={store.items}
+              candidates={activeOwner === 'robbie' ? effectiveEmails : []}
+              closetItems={mergedOwnerItems}
               gmailConnected={Boolean(health?.gmailConnected)}
               lastScanSummary={store.gmailScanSummary}
               onScanGmail={async () => {
@@ -297,10 +593,32 @@ export const App: React.FC = () => {
                 setStore(res.store);
               }}
               onApprove={async (ids, mergeIntoItemId) => {
+                updateOverlay((prev) => {
+                  const nextMap = { ...prev.owners[activeOwner].emailStatuses };
+                  for (const id of ids) nextMap[id] = 'approved';
+                  return {
+                    ...prev,
+                    owners: {
+                      ...prev.owners,
+                      [activeOwner]: { ...prev.owners[activeOwner], emailStatuses: nextMap },
+                    },
+                  };
+                });
                 const res = await approveEmailCandidates(ids, mergeIntoItemId);
                 setStore(res.store);
               }}
               onSetStatus={async (ids, status) => {
+                updateOverlay((prev) => {
+                  const nextMap = { ...prev.owners[activeOwner].emailStatuses };
+                  for (const id of ids) nextMap[id] = status;
+                  return {
+                    ...prev,
+                    owners: {
+                      ...prev.owners,
+                      [activeOwner]: { ...prev.owners[activeOwner], emailStatuses: nextMap },
+                    },
+                  };
+                });
                 const res = await setEmailCandidatesStatus(ids, status);
                 setStore(res.store);
               }}
@@ -321,9 +639,11 @@ export const App: React.FC = () => {
         </div>
       </main>
 
-      {/* Subtle Bottom-Left Sample Data Pill (Auto-hides once real items are added!) */}
       {!loading && usingSampleData && (
-        <div className="sample-data-pill" title="Sample showcase items disappear automatically as soon as you approve an email purchase or upload a photo">
+        <div
+          className="sample-data-pill"
+          title="Sample items disappear automatically as soon as real clothing photos are added"
+        >
           <span className="sample-data-pill__dot" />
           <span>Sample data</span>
         </div>
@@ -337,12 +657,20 @@ export const App: React.FC = () => {
         peekOriginals={peekOriginals}
         onTogglePeekOriginals={() => setPeekOriginals((v) => !v)}
         privacyBlur={privacyBlur}
-        onTogglePrivacyBlur={() => setPrivacyBlur((v) => !v)}
+        onTogglePrivacyBlur={() =>
+          updateOverlay((prev) => ({ ...prev, privacyBlur: !prev.privacyBlur }))
+        }
         darkMode={darkMode}
-        onToggleDarkMode={() => setDarkMode((v) => !v)}
-        scratchpadNotes={store.scratchpadNotes}
+        onToggleDarkMode={() => updateOverlay((prev) => ({ ...prev, darkMode: !prev.darkMode }))}
+        scratchpadNotes={ownerState.notes || store.scratchpadNotes}
         onSaveScratchpad={(notes) => {
-          setStore((prev) => ({ ...prev, scratchpadNotes: notes }));
+          updateOverlay((prev) => ({
+            ...prev,
+            owners: {
+              ...prev.owners,
+              [activeOwner]: { ...prev.owners[activeOwner], notes },
+            },
+          }));
           void saveStoreMeta({ scratchpadNotes: notes });
         }}
       />

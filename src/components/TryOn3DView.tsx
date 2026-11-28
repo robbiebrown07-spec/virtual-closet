@@ -1,28 +1,37 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Play, Pause, RotateCcw, Sparkles, Layers, Smile } from 'lucide-react';
-import type { ClosetItem } from '../types';
+import { Play, Pause, RotateCcw, Sparkles, Layers, Bookmark } from 'lucide-react';
+import type { ClosetItem, OwnerId } from '../types';
+import { classifyTryOnSlot, matchItemToPalette, type OwnerColorPalette } from '../lib/best-colors';
+import type { SavedOutfit } from '../lib/persistence';
 
 interface TryOn3DViewProps {
+  owner: OwnerId;
   items: ClosetItem[];
+  palette: OwnerColorPalette;
+  selectedSlots: Record<string, string | null>;
+  fit: 'slim' | 'tailored' | 'relaxed';
+  savedOutfits: SavedOutfit[];
+  onChangeSlots: (next: Record<string, string | null>) => void;
+  onChangeFit: (next: 'slim' | 'tailored' | 'relaxed') => void;
+  onSaveOutfit: (name: string) => void;
   onOpenItem: (item: ClosetItem) => void;
 }
 
 type TryOnMode = 'mixer' | 'studio';
 type FitPreset = 'slim' | 'tailored' | 'relaxed';
-type FaceExpression = 'natural' | 'smiling';
 type SlotKey = 'top' | 'outer' | 'bottom' | 'neckwear' | 'shoes';
 
 const ANGLES = [0, 45, 90, 135, 180, 225, 270, 315] as const;
 
 const ANGLE_LABELS: Record<number, string> = {
-  0: '0° Front',
-  45: '45° Front-Left',
-  90: '90° Left Profile',
-  135: '135° Back-Left',
-  180: '180° Back',
-  225: '225° Back-Right',
-  270: '270° Right Profile',
-  315: '315° Front-Right',
+  0: 'Front',
+  45: '45° Left',
+  90: 'Left Side',
+  135: '135° Back',
+  180: 'Back',
+  225: '225° Back',
+  270: 'Right Side',
+  315: '315° Right',
 };
 
 interface StudioLook {
@@ -31,64 +40,57 @@ interface StudioLook {
   subtitle: string;
   itemIds: string[];
   has360: boolean;
-  natUrl: string;
-  smlUrl: string;
+  url: string;
 }
 
 const STUDIO_LOOKS: StudioLook[] = [
   {
     id: 'fairisle',
     title: 'Dog & Pine Fair Isle + Selvedge Denim',
-    subtitle: 'Full 8-angle 360° studio turntable · Size M',
+    subtitle: 'Full 360° turntable · Oatmeal, Navy & Rust',
     itemIds: ['drive-9109'],
     has360: true,
-    natUrl: '/tryon/fair_000_nat.jpg',
-    smlUrl: '/tryon/fair_000_sml.jpg',
-  },
-  {
-    id: 'polo',
-    title: 'Quince Beige Textured Knit Polo & Shorts',
-    subtitle: 'Matched to IMG_8763 · Spring / Summer look',
-    itemIds: ['drive-8763'],
-    has360: false,
-    natUrl: '/tryon/pol_000_nat.jpg',
-    smlUrl: '/tryon/pol_000_sml.jpg',
+    url: '/tryon/fair_000_nat.jpg',
   },
   {
     id: 'octobre',
-    title: 'Octobre Éditions Forest Donegal Knit',
-    subtitle: 'Matched to IMG_9112 · Tailored navy chinos',
+    title: 'Forest Donegal Crewneck & Navy Chinos',
+    subtitle: 'Best Color match: Forest Green + Navy',
     itemIds: ['drive-9112'],
     has360: false,
-    natUrl: '/tryon/oct_000_nat.jpg',
-    smlUrl: '/tryon/oct_000_sml.jpg',
+    url: '/tryon/oct_000_nat.jpg',
+  },
+  {
+    id: 'quince',
+    title: 'Sage Cashmere Crewneck & Camel Chinos',
+    subtitle: 'Best Color match: Sage + Camel',
+    itemIds: ['drive-9113'],
+    has360: false,
+    url: '/tryon/qnc_000_nat.jpg',
+  },
+  {
+    id: 'polo',
+    title: 'Textured Oatmeal Knit Polo & Shorts',
+    subtitle: 'Best Color match: Oatmeal + Navy',
+    itemIds: ['drive-8763'],
+    has360: false,
+    url: '/tryon/pol_000_nat.jpg',
   },
   {
     id: 'brooks',
-    title: 'Brooks Brothers Mallard Duck Jacquard',
-    subtitle: 'Matched to IMG_9110 · Navy chinos & loafers',
+    title: 'Camel Mallard Jacquard & Loafers',
+    subtitle: 'Best Color match: Camel + Forest Green',
     itemIds: ['drive-9110'],
     has360: false,
-    natUrl: '/tryon/brk_000_nat.jpg',
-    smlUrl: '/tryon/brk_000_sml.jpg',
+    url: '/tryon/brk_000_nat.jpg',
   },
   {
     id: 'blazer',
     title: 'Charcoal Herringbone Suit & Striped Tie',
-    subtitle: 'Matched to IMG_8877 & IMG_9107 · Tailored 40R',
+    subtitle: 'Best Color match: Charcoal + Slate Blue',
     itemIds: ['drive-8877', 'drive-9107'],
     has360: false,
-    natUrl: '/tryon/blz_000_nat.jpg',
-    smlUrl: '/tryon/blz_000_sml.jpg',
-  },
-  {
-    id: 'quince',
-    title: 'Quince Sage Cashmere Crewneck & Khakis',
-    subtitle: 'Matched to IMG_9113 · 100% Grade-A Cashmere',
-    itemIds: ['drive-9113'],
-    has360: false,
-    natUrl: '/tryon/qnc_000_nat.jpg',
-    smlUrl: '/tryon/qnc_000_sml.jpg',
+    url: '/tryon/blz_000_nat.jpg',
   },
 ];
 
@@ -96,45 +98,25 @@ function padAngle(deg: number): string {
   return String(deg).padStart(3, '0');
 }
 
-function classifySlot(item: ClosetItem): SlotKey | null {
-  const sub = `${item.subcategory} ${item.name}`.toLowerCase();
-  if (item.category === 'Shoes') return 'shoes';
-  if (item.category === 'Bottoms') return 'bottom';
-  if (sub.includes('tie') || sub.includes('bow')) return 'neckwear';
-  if (item.category === 'Accessories') return null;
-  if (
-    item.category === 'Sweaters & Knits' ||
-    item.category === 'Outerwear' ||
-    item.category === 'Tailoring & Formal' ||
-    sub.includes('sweater') ||
-    sub.includes('blazer') ||
-    sub.includes('jacket') ||
-    sub.includes('coat') ||
-    sub.includes('vest') ||
-    sub.includes('cardigan')
-  ) {
-    return 'outer';
-  }
-  return 'top';
-}
-
-export const TryOn3DView: React.FC<TryOn3DViewProps> = ({ items, onOpenItem }) => {
+export const TryOn3DView: React.FC<TryOn3DViewProps> = ({
+  owner,
+  items,
+  palette,
+  selectedSlots,
+  fit,
+  savedOutfits,
+  onChangeSlots,
+  onChangeFit,
+  onSaveOutfit,
+  onOpenItem,
+}) => {
   const [mode, setMode] = useState<TryOnMode>('mixer');
   const [angleIdx, setAngleIdx] = useState<number>(0);
   const [autoSpin, setAutoSpin] = useState<boolean>(false);
-  const [expression, setExpression] = useState<FaceExpression>('natural');
-  const [fit, setFit] = useState<FitPreset>('tailored');
   const [activeSlot, setActiveSlot] = useState<SlotKey>('outer');
   const [slotSearch, setSlotSearch] = useState<string>('');
+  const [bestColorsOnly, setBestColorsOnly] = useState<boolean>(false);
   const [activeLookId, setActiveLookId] = useState<string>('fairisle');
-
-  const [selectedSlots, setSelectedSlots] = useState<Record<SlotKey, string | null>>({
-    top: 'drive-8763',
-    outer: 'drive-9109',
-    bottom: null,
-    neckwear: null,
-    shoes: null,
-  });
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const imgCacheRef = useRef<Map<string, HTMLImageElement>>(new Map());
@@ -181,14 +163,11 @@ export const TryOn3DView: React.FC<TryOn3DViewProps> = ({ items, onOpenItem }) =
       let maxY = 0;
 
       for (let i = 0; i < d.length; i += 4) {
-        const r = d[i];
-        const g = d[i + 1];
-        const b = d[i + 2];
-        const distWhite = Math.max(255 - r, 255 - g, 255 - b);
-        if (distWhite < 10) {
+        const distWhite = Math.max(255 - d[i], 255 - d[i + 1], 255 - d[i + 2]);
+        if (distWhite < 11) {
           d[i + 3] = 0;
-        } else if (distWhite < 24) {
-          d[i + 3] = Math.round(((distWhite - 10) / 14) * 255);
+        } else if (distWhite < 25) {
+          d[i + 3] = Math.round(((distWhite - 11) / 14) * 255);
         }
         if (d[i + 3] > 25) {
           const px = (i / 4) % off.width;
@@ -226,31 +205,26 @@ export const TryOn3DView: React.FC<TryOn3DViewProps> = ({ items, onOpenItem }) =
     [loadImage],
   );
 
-  // Auto-spin timer (respects prefers-reduced-motion)
   useEffect(() => {
     if (!autoSpin) return;
     if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
     const id = window.setInterval(() => {
       setAngleIdx((prev) => (prev + 1) % ANGLES.length);
-    }, 650);
+    }, 640);
     return () => window.clearInterval(id);
   }, [autoSpin]);
 
-  // Preload 8-angle turntable images for instant scrubbing
   useEffect(() => {
+    if (owner === 'briar') {
+      void loadImage('/tryon/briar_base_000.jpg');
+      return;
+    }
     for (const deg of ANGLES) {
       const code = padAngle(deg);
-      if (deg === 0) {
-        void loadImage('/tryon/base_000_nat.jpg');
-        void loadImage('/tryon/base_000_sml.jpg');
-        void loadImage('/tryon/fair_000_nat.jpg');
-        void loadImage('/tryon/fair_000_sml.jpg');
-      } else {
-        void loadImage(`/tryon/base_${code}.jpg`);
-        void loadImage(`/tryon/fair_${code}.jpg`);
-      }
+      void loadImage(deg === 0 ? '/tryon/base_000_nat.jpg' : `/tryon/base_${code}.jpg`);
+      void loadImage(deg === 0 ? '/tryon/fair_000_nat.jpg' : `/tryon/fair_${code}.jpg`);
     }
-  }, [loadImage]);
+  }, [owner, loadImage]);
 
   const itemsById = useMemo(() => {
     const m = new Map<string, ClosetItem>();
@@ -258,7 +232,16 @@ export const TryOn3DView: React.FC<TryOn3DViewProps> = ({ items, onOpenItem }) =
     return m;
   }, [items]);
 
-  // Render 3D canvas whenever angle, expression, fit, mode, or selected garments change
+  const paletteMatches = useMemo(() => {
+    const m = new Map<string, string>();
+    for (const it of items) {
+      const res = matchItemToPalette(it, palette);
+      if (res && res.isStrongMatch) m.set(it.id, res.swatch.name);
+    }
+    return m;
+  }, [items, palette]);
+
+  // Render 3D canvas with anatomically aligned v4 neck & collar connection
   useEffect(() => {
     let cancelled = false;
     const renderCanvas = async () => {
@@ -275,57 +258,62 @@ export const TryOn3DView: React.FC<TryOn3DViewProps> = ({ items, onOpenItem }) =
       ctx.fillStyle = '#ffffff';
       ctx.fillRect(0, 0, W, H);
 
-      const deg = ANGLES[angleIdx];
-      const code = padAngle(deg);
-
-      // Studio Lookbook mode: draw photorealistic studio frame directly
-      if (mode === 'studio') {
-        const look = STUDIO_LOOKS.find((l) => l.id === activeLookId) ?? STUDIO_LOOKS[0];
-        let frameUrl = expression === 'smiling' ? look.smlUrl : look.natUrl;
-        if (look.has360 && deg !== 0) {
-          frameUrl = `/tryon/fair_${code}.jpg`;
-        }
+      if (owner === 'briar') {
         try {
-          const img = await loadImage(frameUrl);
+          const bImg = await loadImage('/tryon/briar_base_000.jpg');
           if (cancelled) return;
-          ctx.drawImage(img, 0, 0, W, H);
+          ctx.drawImage(bImg, 0, 0, W, H);
+          const order: SlotKey[] = ['bottom', 'top', 'outer'];
+          for (const slot of order) {
+            const id = selectedSlots[slot];
+            const it = id ? itemsById.get(id) : undefined;
+            if (!it?.flatLayUrl) continue;
+            const cut = await getTransparentGarmentCanvas(it.flatLayUrl);
+            if (cancelled) return;
+            const topY = slot === 'bottom' ? 0.45 * H : 0.16 * H;
+            const botY = slot === 'bottom' ? 0.84 * H : 0.50 * H;
+            const gw = (slot === 'bottom' ? 0.28 : 0.36) * W;
+            ctx.drawImage(cut, 0.5 * W - gw / 2, topY, gw, botY - topY);
+          }
         } catch {
-          // ignore load error
+          // ignore
         }
         return;
       }
 
-      // Special fast-path: if ONLY J.Crew Dog & Pine Fair Isle (drive-9109) is worn with no custom bottom/tie/shoes,
-      // use the full 8-angle photorealistic Fair Isle turntable!
+      const deg = ANGLES[angleIdx];
+      const code = padAngle(deg);
+
+      if (mode === 'studio') {
+        const look = STUDIO_LOOKS.find((l) => l.id === activeLookId) ?? STUDIO_LOOKS[0];
+        const frameUrl = look.has360 && deg !== 0 ? `/tryon/fair_${code}.jpg` : look.url;
+        try {
+          const img = await loadImage(frameUrl);
+          if (!cancelled) ctx.drawImage(img, 0, 0, W, H);
+        } catch {
+          // ignore
+        }
+        return;
+      }
+
+      // Photorealistic 8-angle Fair Isle fast-path when Fair Isle is worn solo
       if (
         selectedSlots.outer === 'drive-9109' &&
         !selectedSlots.bottom &&
         !selectedSlots.neckwear &&
         !selectedSlots.shoes
       ) {
-        const fairUrl =
-          deg === 0
-            ? expression === 'smiling'
-              ? '/tryon/fair_000_sml.jpg'
-              : '/tryon/fair_000_nat.jpg'
-            : `/tryon/fair_${code}.jpg`;
+        const fairUrl = deg === 0 ? '/tryon/fair_000_nat.jpg' : `/tryon/fair_${code}.jpg`;
         try {
           const img = await loadImage(fairUrl);
-          if (cancelled) return;
-          ctx.drawImage(img, 0, 0, W, H);
+          if (!cancelled) ctx.drawImage(img, 0, 0, W, H);
           return;
         } catch {
-          // fallback to 3D projection below
+          // continue
         }
       }
 
-      const baseUrl =
-        deg === 0
-          ? expression === 'smiling'
-            ? '/tryon/base_000_sml.jpg'
-            : '/tryon/base_000_nat.jpg'
-          : `/tryon/base_${code}.jpg`;
-
+      const baseUrl = deg === 0 ? '/tryon/base_000_nat.jpg' : `/tryon/base_${code}.jpg`;
       let baseImg: HTMLImageElement;
       try {
         baseImg = await loadImage(baseUrl);
@@ -336,134 +324,183 @@ export const TryOn3DView: React.FC<TryOn3DViewProps> = ({ items, onOpenItem }) =
 
       ctx.drawImage(baseImg, 0, 0, W, H);
 
-      const fitScale = fit === 'slim' ? 0.94 : fit === 'relaxed' ? 1.07 : 1.0;
+      // If any custom top or outer garment is worn, cleanly suppress the underlying grey t-shirt
+      // collar & outer sleeve edges so open collars show natural bare neck skin!
+      const hasUpperGarment = Boolean(selectedSlots.top || selectedSlots.outer);
+      if (hasUpperGarment) {
+        const idata = ctx.getImageData(0, Math.round(0.155 * H), W, Math.round(0.41 * H));
+        const px = idata.data;
+        const yOff = Math.round(0.155 * H);
+        for (let i = 0; i < px.length; i += 4) {
+          const r = px[i];
+          const g = px[i + 1];
+          const b = px[i + 2];
+          const maxC = Math.max(r, g, b);
+          const minC = Math.min(r, g, b);
+          const sat = maxC - minC;
+          const mean = (r + g + b) / 3;
+          // Grey heather t-shirt has very low saturation (< 16) and mid-lightness (150..236), unlike warm skin (r - b > 18)
+          if (sat < 16 && mean > 148 && mean < 238 && r - b < 16) {
+            const pIdx = i / 4;
+            const x = pIdx % W;
+            const y = Math.floor(pIdx / W) + yOff;
+            // Inside central V-neck collarbone zone, fill with warm bare neck skin so open polos/shirts connect naturally!
+            if (y < 0.235 * H && x > 0.43 * W && x < 0.57 * W && deg !== 180) {
+              px[i] = 215;
+              px[i + 1] = 176;
+              px[i + 2] = 154;
+            } else {
+              px[i] = 255;
+              px[i + 1] = 255;
+              px[i + 2] = 255;
+            }
+          }
+        }
+        ctx.putImageData(idata, 0, yOff);
+      }
+
+      const fitScale = fit === 'slim' ? 0.95 : fit === 'relaxed' ? 1.06 : 1.0;
       const rad = (deg * Math.PI) / 180;
       const absCos = Math.abs(Math.cos(rad));
       const isBack = deg > 90 && deg < 270;
       const isSide = deg === 90 || deg === 270;
 
-      // Helper to project a flat-lay garment onto Robbie's 3D curved body silhouette
-      const drawProjectedGarment = async (
-        item: ClosetItem,
-        slot: SlotKey,
-      ) => {
-        if (!item.flatLayUrl) return;
+      // Exact v4 measured studio anchors per angle
+      const teeWidthByDeg: Record<number, number> = {
+        0: 0.382,
+        45: 0.358,
+        90: 0.205,
+        135: 0.365,
+        180: 0.388,
+        225: 0.365,
+        270: 0.205,
+        315: 0.360,
+      };
+      const teeCxByDeg: Record<number, number> = {
+        0: 0.496,
+        45: 0.503,
+        90: 0.510,
+        135: 0.508,
+        180: 0.498,
+        225: 0.492,
+        270: 0.490,
+        315: 0.501,
+      };
+
+      const order: SlotKey[] = ['bottom', 'shoes', 'top', 'outer', 'neckwear'];
+      for (const slot of order) {
+        const id = selectedSlots[slot];
+        if (!id) continue;
+        if (slot === 'top' && selectedSlots.outer) {
+          const outerIt = itemsById.get(selectedSlots.outer);
+          const outerSub = `${outerIt?.subcategory ?? ''} ${outerIt?.name ?? ''}`.toLowerCase();
+          if (!outerSub.includes('blazer') && !outerSub.includes('suit') && !outerSub.includes('vest')) {
+            continue;
+          }
+        }
+        const item = itemsById.get(id);
+        if (!item?.flatLayUrl) continue;
         const cut = await getTransparentGarmentCanvas(item.flatLayUrl);
         if (cancelled) return;
 
         const sub = `${item.subcategory} ${item.name}`.toLowerCase();
         const isShorts = slot === 'bottom' && sub.includes('short');
-        const isLongCoat = slot === 'outer' && (sub.includes('coat') || sub.includes('blazer') || sub.includes('suit'));
+        const isLongCoat =
+          slot === 'outer' && (sub.includes('coat') || sub.includes('blazer') || sub.includes('suit'));
 
-        let topY = 0.178 * H;
-        let botY = 0.525 * H;
-        let baseW = 0.45 * W * fitScale;
-        let centerX = 0.5 * W;
+        let topY = 0.160 * H;
+        let botY = 0.558 * H;
+        let projW = (teeWidthByDeg[deg] ?? 0.37) * W * fitScale;
+        let centerX = (teeCxByDeg[deg] ?? 0.5) * W;
 
-        if (slot === 'bottom') {
-          topY = 0.502 * H;
-          botY = (isShorts ? 0.695 : 0.905) * H;
-          baseW = (isShorts ? 0.31 : 0.295) * W * fitScale;
-        } else if (slot === 'outer') {
-          topY = 0.174 * H;
-          botY = (isLongCoat ? 0.575 : 0.535) * H;
-          baseW = 0.468 * W * fitScale;
+        if (slot === 'outer') {
+          topY = 0.157 * H;
+          botY = (isLongCoat ? 0.595 : 0.565) * H;
+          projW *= 1.045;
+        } else if (slot === 'bottom') {
+          topY = 0.535 * H;
+          botY = (isShorts ? 0.715 : 0.915) * H;
+          projW = (isSide ? 0.165 : isShorts ? 0.295 : 0.278) * W * fitScale;
         } else if (slot === 'neckwear') {
-          if (isBack || isSide) return; // Tie sits on front chest
+          if (isBack || isSide) continue;
           const isBow = sub.includes('bow');
-          topY = 0.186 * H;
-          botY = (isBow ? 0.235 : 0.435) * H;
-          baseW = (isBow ? 0.11 : 0.085) * W;
+          topY = 0.172 * H;
+          botY = (isBow ? 0.218 : 0.425) * H;
+          projW = (isBow ? 0.095 : 0.075) * W * Math.max(0.4, absCos);
+          centerX = W * (0.498 - 0.025 * Math.sin(rad));
         } else if (slot === 'shoes') {
-          topY = 0.885 * H;
-          botY = 0.972 * H;
-          baseW = 0.28 * W;
+          topY = 0.895 * H;
+          botY = 0.985 * H;
+          projW = 0.265 * W;
         }
 
-        // 3D horizontal foreshortening across 360°
-        let projW = baseW * (0.44 + 0.56 * absCos);
-        if (slot === 'neckwear') {
-          projW = baseW * Math.max(0.35, absCos);
-          centerX = W * (0.5 - 0.032 * Math.sin(rad));
-        } else if (deg === 45 || deg === 135) {
-          centerX = W * 0.494;
-        } else if (deg === 315 || deg === 225) {
-          centerX = W * 0.506;
-        } else if (deg === 90) {
-          centerX = W * 0.488;
-        } else if (deg === 270) {
-          centerX = W * 0.512;
-        }
-
-        // Crop central torso/leg column at 90°/270° profile so wide flat-lay sleeves don't squash
         let sx = 0;
         let sw = cut.width;
         if (isSide && (slot === 'top' || slot === 'outer')) {
           sx = Math.round(cut.width * 0.24);
           sw = Math.round(cut.width * 0.52);
-          projW = baseW * 0.47;
         } else if (isSide && slot === 'bottom') {
           sx = Math.round(cut.width * 0.18);
           sw = Math.round(cut.width * 0.48);
-          projW = baseW * 0.54;
         }
 
-        // Slice-by-slice cylindrical wrap (subtle 3D barrel curve + directional studio cylinder shading!)
         const slices = 24;
         const dstH = botY - topY;
         const dstX0 = centerX - projW / 2;
 
-        ctx.save();
         for (let s = 0; s < slices; s++) {
           const u0 = s / slices;
           const u1 = (s + 1) / slices;
           const srcU = isBack ? 1 - u1 : u0;
           const sliceSx = sx + srcU * sw;
           const sliceSw = Math.max(1, sw / slices);
-
-          // Cylindrical vertical arch (subtle 3D shoulder/collar wrap)
-          const nx = (u0 + u1) - 1; // -1 .. +1
-          const archY = (slot === 'top' || slot === 'outer') ? (1 - nx * nx) * 4 * (isBack ? -0.6 : 1) : 0;
-
+          const nx = u0 + u1 - 1;
+          const archY =
+            slot === 'top' || slot === 'outer' ? (1 - nx * nx) * 2.5 * (isBack ? -0.5 : 1) : 0;
           const dx = dstX0 + u0 * projW;
           const dw = projW / slices + 0.6;
-
           ctx.drawImage(cut, sliceSx, 0, sliceSw, cut.height, dx, topY + archY, dw, dstH);
-
-          // Subtle 3D cylindrical studio edge shading
-          const edgeDark = Math.pow(Math.abs(nx), 2.2) * (isSide ? 0.16 : 0.10);
-          if (edgeDark > 0.015) {
-            ctx.globalCompositeOperation = 'source-atop';
-            ctx.fillStyle = `rgba(18, 22, 30, ${edgeDark.toFixed(3)})`;
-            ctx.fillRect(dx, topY + archY, dw, dstH);
-            ctx.globalCompositeOperation = 'source-over';
-          }
-        }
-        ctx.restore();
-      };
-
-      // Render layers in anatomical back-to-front order: Bottom -> Shoes -> Top -> Outer -> Neckwear
-      const order: SlotKey[] = ['bottom', 'shoes', 'top', 'outer', 'neckwear'];
-      for (const slot of order) {
-        const id = selectedSlots[slot];
-        if (!id) continue;
-        // Hide inner top if an opaque sweater (non-open blazer/jacket) is worn over it
-        if (slot === 'top' && selectedSlots.outer) {
-          const outerIt = itemsById.get(selectedSlots.outer);
-          const outerSub = `${outerIt?.subcategory ?? ''} ${outerIt?.name ?? ''}`.toLowerCase();
-          const isOpenLayer = outerSub.includes('blazer') || outerSub.includes('suit') || outerSub.includes('vest');
-          if (!isOpenLayer) continue;
-        }
-        const item = itemsById.get(id);
-        if (item) {
-          await drawProjectedGarment(item, slot);
-          if (cancelled) return;
         }
       }
 
-      // Re-stamp Robbie's real head & chin beard cleanly above the collar line (y = 0 .. 0.178*H)
-      const headCutY = Math.round(0.179 * H);
-      ctx.drawImage(baseImg, 0, 0, baseImg.naturalWidth, Math.round(0.179 * baseImg.naturalHeight), 0, 0, W, headCutY);
+      // Layer ONLY Robbie's non-white foreground head/beard/jawline (NEVER a white background box!)
+      // so shirt/blazer collars wrap naturally around the sides of his real human neck!
+      const headH = Math.round(0.176 * H);
+      const offHead = document.createElement('canvas');
+      offHead.width = W;
+      offHead.height = headH;
+      const hctx = offHead.getContext('2d');
+      if (hctx) {
+        hctx.drawImage(
+          baseImg,
+          0,
+          0,
+          baseImg.naturalWidth,
+          Math.round(0.176 * baseImg.naturalHeight),
+          0,
+          0,
+          W,
+          headH,
+        );
+        const hData = hctx.getImageData(0, 0, W, headH);
+        const hd = hData.data;
+        for (let i = 0; i < hd.length; i += 4) {
+          const r = hd[i];
+          const g = hd[i + 1];
+          const b = hd[i + 2];
+          const distWhite = Math.max(255 - r, 255 - g, 255 - b);
+          const sat = Math.max(r, g, b) - Math.min(r, g, b);
+          const py = Math.floor(i / 4 / W);
+          // Exclude pure white background AND any grey t-shirt shoulder pixels near bottom of head box
+          if (distWhite < 16 || (py > headH * 0.85 && sat < 15 && r > 150)) {
+            hd[i + 3] = 0;
+          } else if (distWhite < 30) {
+            hd[i + 3] = Math.round(((distWhite - 16) / 14) * 255);
+          }
+        }
+        hctx.putImageData(hData, 0, 0);
+        ctx.drawImage(offHead, 0, 0);
+      }
     };
 
     void renderCanvas();
@@ -471,8 +508,8 @@ export const TryOn3DView: React.FC<TryOn3DViewProps> = ({ items, onOpenItem }) =
       cancelled = true;
     };
   }, [
+    owner,
     angleIdx,
-    expression,
     fit,
     mode,
     activeLookId,
@@ -485,7 +522,8 @@ export const TryOn3DView: React.FC<TryOn3DViewProps> = ({ items, onOpenItem }) =
   const slotCandidates = useMemo(() => {
     const q = slotSearch.trim().toLowerCase();
     return items.filter((it) => {
-      if (classifySlot(it) !== activeSlot) return false;
+      if (classifyTryOnSlot(it) !== activeSlot) return false;
+      if (bestColorsOnly && !paletteMatches.has(it.id)) return false;
       if (!q) return true;
       return (
         it.name.toLowerCase().includes(q) ||
@@ -494,9 +532,10 @@ export const TryOn3DView: React.FC<TryOn3DViewProps> = ({ items, onOpenItem }) =
         it.subcategory.toLowerCase().includes(q)
       );
     });
-  }, [items, activeSlot, slotSearch]);
+  }, [items, activeSlot, slotSearch, bestColorsOnly, paletteMatches]);
 
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (owner === 'briar') return;
     setAutoSpin(false);
     dragStartXRef.current = e.clientX;
     dragStartIdxRef.current = angleIdx;
@@ -515,50 +554,46 @@ export const TryOn3DView: React.FC<TryOn3DViewProps> = ({ items, onOpenItem }) =
     dragStartXRef.current = null;
   };
 
-  const activeWornItems = useMemo(() => {
-    if (mode === 'studio') {
-      const look = STUDIO_LOOKS.find((l) => l.id === activeLookId) ?? STUDIO_LOOKS[0];
-      return look.itemIds.map((id) => itemsById.get(id)).filter((x): x is ClosetItem => Boolean(x));
-    }
-    return (['outer', 'top', 'bottom', 'neckwear', 'shoes'] as SlotKey[])
-      .map((s) => (selectedSlots[s] ? itemsById.get(selectedSlots[s]!) : undefined))
-      .filter((x): x is ClosetItem => Boolean(x));
-  }, [mode, activeLookId, selectedSlots, itemsById]);
-
   return (
     <section aria-labelledby="tryon-heading" style={{ paddingBottom: 48 }}>
-      <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'flex-end', justifyContent: 'space-between', gap: 16, marginBottom: 20 }}>
-        <div>
-          <div style={{ fontSize: 12, fontWeight: 700, letterSpacing: '0.08em', textTransform: 'uppercase', color: 'var(--accent)', marginBottom: 4 }}>
-            360° Studio Fit · 5&apos;11&quot; · 175 lbs
-          </div>
-          <h1 id="tryon-heading" style={{ fontFamily: 'var(--font-display)', fontSize: 'clamp(26px, 3vw, 36px)', fontWeight: 500, letterSpacing: '-0.02em', margin: 0 }}>
-            3D Virtual Try-On
-          </h1>
-        </div>
+      <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 16, marginBottom: 18 }}>
+        <h1
+          id="tryon-heading"
+          style={{
+            fontFamily: 'var(--font-display)',
+            fontSize: 'clamp(24px, 2.8vw, 32px)',
+            fontWeight: 500,
+            letterSpacing: '-0.02em',
+            margin: 0,
+          }}
+        >
+          {owner === 'briar' ? 'Briar’s Try-On Studio' : 'Virtual Try-On'}
+        </h1>
 
-        <div className="segmented-tabs" role="tablist" aria-label="Try-on mode">
-          <button
-            type="button"
-            role="tab"
-            aria-selected={mode === 'mixer'}
-            className={`segmented-tabs__tab ${mode === 'mixer' ? 'is-active' : ''}`}
-            onClick={() => setMode('mixer')}
-          >
-            <Layers size={14} style={{ marginRight: 5 }} />
-            <span>Wardrobe Mixer ({items.length})</span>
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={mode === 'studio'}
-            className={`segmented-tabs__tab ${mode === 'studio' ? 'is-active' : ''}`}
-            onClick={() => setMode('studio')}
-          >
-            <Sparkles size={14} style={{ marginRight: 5 }} />
-            <span>Studio Draped Looks</span>
-          </button>
-        </div>
+        {owner === 'robbie' && (
+          <div className="segmented-tabs" role="tablist" aria-label="Try-on mode">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={mode === 'mixer'}
+              className={`segmented-tabs__tab ${mode === 'mixer' ? 'is-active' : ''}`}
+              onClick={() => setMode('mixer')}
+            >
+              <Layers size={14} style={{ marginRight: 5 }} />
+              <span>Wardrobe Mixer</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={mode === 'studio'}
+              className={`segmented-tabs__tab ${mode === 'studio' ? 'is-active' : ''}`}
+              onClick={() => setMode('studio')}
+            >
+              <Sparkles size={14} style={{ marginRight: 5 }} />
+              <span>Studio Looks</span>
+            </button>
+          </div>
+        )}
       </div>
 
       <div
@@ -569,7 +604,7 @@ export const TryOn3DView: React.FC<TryOn3DViewProps> = ({ items, onOpenItem }) =
           alignItems: 'start',
         }}
       >
-        {/* Left: Pure #FFFFFF 360° Turntable Stage */}
+        {/* Pure #FFFFFF Studio Stage */}
         <div
           style={{
             background: '#ffffff',
@@ -579,43 +614,47 @@ export const TryOn3DView: React.FC<TryOn3DViewProps> = ({ items, onOpenItem }) =
             boxShadow: 'var(--shadow-1)',
           }}
         >
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginBottom: 8 }}>
-            <span
-              style={{
-                fontFamily: 'var(--font-mono)',
-                fontSize: 12,
-                fontWeight: 600,
-                padding: '4px 10px',
-                borderRadius: 999,
-                background: '#f1f3f4',
-                color: '#202124',
-              }}
-            >
-              {ANGLE_LABELS[currentAngle]}
-            </span>
+          {owner === 'robbie' && (
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginBottom: 8 }}>
+              <span
+                style={{
+                  fontFamily: 'var(--font-mono)',
+                  fontSize: 12,
+                  fontWeight: 600,
+                  padding: '4px 10px',
+                  borderRadius: 999,
+                  background: '#f1f3f4',
+                  color: '#202124',
+                }}
+              >
+                {ANGLE_LABELS[currentAngle]}
+              </span>
 
-            <div style={{ display: 'flex', gap: 6 }}>
-              <button
-                type="button"
-                className="btn btn--sm"
-                style={{ background: '#f8f9fa', color: '#202124', borderColor: '#dadce0' }}
-                onClick={() => setExpression((e) => (e === 'natural' ? 'smiling' : 'natural'))}
-                title="Switch facial expression on 0° front view"
-              >
-                <Smile size={14} />
-                <span>{expression === 'natural' ? 'Natural' : 'Smiling'}</span>
-              </button>
-              <button
-                type="button"
-                className={`btn btn--sm ${autoSpin ? 'btn--primary' : ''}`}
-                style={!autoSpin ? { background: '#f8f9fa', color: '#202124', borderColor: '#dadce0' } : undefined}
-                onClick={() => setAutoSpin((v) => !v)}
-              >
-                {autoSpin ? <Pause size={14} /> : <Play size={14} />}
-                <span>{autoSpin ? 'Pause' : '360° Spin'}</span>
-              </button>
+              <div style={{ display: 'flex', gap: 6 }}>
+                <button
+                  type="button"
+                  className="btn btn--sm"
+                  style={{ background: '#f8f9fa', color: '#202124', borderColor: '#dadce0' }}
+                  onClick={() => {
+                    const label = window.prompt('Save current outfit as:');
+                    if (label && label.trim()) onSaveOutfit(label.trim());
+                  }}
+                >
+                  <Bookmark size={13} />
+                  <span>Save Look</span>
+                </button>
+                <button
+                  type="button"
+                  className={`btn btn--sm ${autoSpin ? 'btn--primary' : ''}`}
+                  style={!autoSpin ? { background: '#f8f9fa', color: '#202124', borderColor: '#dadce0' } : undefined}
+                  onClick={() => setAutoSpin((v) => !v)}
+                >
+                  {autoSpin ? <Pause size={14} /> : <Play size={14} />}
+                  <span>{autoSpin ? 'Pause' : '360° Spin'}</span>
+                </button>
+              </div>
             </div>
-          </div>
+          )}
 
           <div
             onPointerDown={handlePointerDown}
@@ -624,7 +663,7 @@ export const TryOn3DView: React.FC<TryOn3DViewProps> = ({ items, onOpenItem }) =
             onPointerCancel={handlePointerUp}
             style={{
               touchAction: 'pan-y',
-              cursor: 'grab',
+              cursor: owner === 'robbie' ? 'grab' : 'default',
               userSelect: 'none',
               background: '#ffffff',
               display: 'flex',
@@ -635,73 +674,48 @@ export const TryOn3DView: React.FC<TryOn3DViewProps> = ({ items, onOpenItem }) =
           >
             <canvas
               ref={canvasRef}
-              aria-label="Rotatable 3D virtual try-on preview of Robbie on a white studio background"
-              style={{ width: '100%', maxWidth: 430, height: 'auto', display: 'block', background: '#ffffff' }}
+              aria-label="Virtual try-on preview on pure white studio background"
+              style={{ width: '100%', maxWidth: 420, height: 'auto', display: 'block', background: '#ffffff' }}
             />
           </div>
 
-          <div style={{ textAlign: 'center', fontSize: 12, color: '#5f6368', marginTop: 6, marginBottom: 10 }}>
-            ← Drag horizontally to rotate 360° or tap an angle below →
-          </div>
-
-          <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'center', gap: 6 }}>
-            {ANGLES.map((deg, idx) => (
-              <button
-                key={deg}
-                type="button"
-                onClick={() => {
-                  setAutoSpin(false);
-                  setAngleIdx(idx);
-                }}
-                style={{
-                  minWidth: 44,
-                  height: 32,
-                  padding: '0 8px',
-                  borderRadius: 999,
-                  fontSize: 12,
-                  fontFamily: 'var(--font-mono)',
-                  fontWeight: angleIdx === idx ? 700 : 500,
-                  border: angleIdx === idx ? '1.5px solid #1a73e8' : '1px solid #dadce0',
-                  background: angleIdx === idx ? '#e8f0fe' : '#ffffff',
-                  color: angleIdx === idx ? '#185abc' : '#3c4043',
-                  cursor: 'pointer',
-                }}
-              >
-                {deg}°
-              </button>
-            ))}
-          </div>
-
-          {/* Active worn pieces summary bar */}
-          {activeWornItems.length > 0 && (
-            <div style={{ marginTop: 14, paddingTop: 12, borderTop: '1px solid #e8eaed', display: 'flex', flexWrap: 'wrap', gap: 8 }}>
-              {activeWornItems.map((it) => (
-                <button
-                  key={it.id}
-                  type="button"
-                  onClick={() => onOpenItem(it)}
-                  style={{
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: 6,
-                    padding: '4px 10px',
-                    borderRadius: 999,
-                    border: '1px solid #dadce0',
-                    background: '#f8f9fa',
-                    color: '#202124',
-                    fontSize: 12,
-                    cursor: 'pointer',
-                  }}
-                >
-                  <span style={{ width: 9, height: 9, borderRadius: '50%', background: it.colorHex, border: '1px solid rgba(0,0,0,0.2)' }} />
-                  <span style={{ fontWeight: 500 }}>{it.designer !== 'Unknown' ? `${it.designer} · ` : ''}{it.name}</span>
-                </button>
-              ))}
-            </div>
+          {owner === 'robbie' && (
+            <>
+              <div style={{ textAlign: 'center', fontSize: 12, color: '#5f6368', marginTop: 6, marginBottom: 10 }}>
+                Drag left or right to rotate 360°
+              </div>
+              <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'center', gap: 6 }}>
+                {ANGLES.map((deg, idx) => (
+                  <button
+                    key={deg}
+                    type="button"
+                    onClick={() => {
+                      setAutoSpin(false);
+                      setAngleIdx(idx);
+                    }}
+                    style={{
+                      minWidth: 44,
+                      height: 32,
+                      padding: '0 8px',
+                      borderRadius: 999,
+                      fontSize: 12,
+                      fontFamily: 'var(--font-mono)',
+                      fontWeight: angleIdx === idx ? 700 : 500,
+                      border: angleIdx === idx ? '1.5px solid #1a73e8' : '1px solid #dadce0',
+                      background: angleIdx === idx ? '#e8f0fe' : '#ffffff',
+                      color: angleIdx === idx ? '#185abc' : '#3c4043',
+                      cursor: 'pointer',
+                    }}
+                  >
+                    {deg}°
+                  </button>
+                ))}
+              </div>
+            </>
           )}
         </div>
 
-        {/* Right: Wardrobe Selector or Studio Lookbook */}
+        {/* Wardrobe Selector / Studio Looks */}
         <div
           style={{
             background: 'var(--surface)',
@@ -711,36 +725,60 @@ export const TryOn3DView: React.FC<TryOn3DViewProps> = ({ items, onOpenItem }) =
             boxShadow: 'var(--shadow-1)',
           }}
         >
-          {mode === 'mixer' ? (
+          {mode === 'mixer' || owner === 'briar' ? (
             <>
               <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 10, marginBottom: 14 }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                  <span style={{ fontSize: 12, fontWeight: 600, color: 'var(--ink-2)' }}>Fit:</span>
                   {(['slim', 'tailored', 'relaxed'] as FitPreset[]).map((f) => (
                     <button
                       key={f}
                       type="button"
                       className={`btn btn--sm ${fit === f ? 'btn--primary' : ''}`}
-                      onClick={() => setFit(f)}
+                      onClick={() => onChangeFit(f)}
                     >
-                      {f === 'slim' ? 'Slim' : f === 'tailored' ? 'Tailored (M)' : 'Relaxed'}
+                      {f === 'slim' ? 'Slim' : f === 'tailored' ? 'Tailored' : 'Relaxed'}
                     </button>
                   ))}
+                  <button
+                    type="button"
+                    className={`btn btn--sm ${bestColorsOnly ? 'btn--green' : ''}`}
+                    onClick={() => setBestColorsOnly((v) => !v)}
+                  >
+                    ★ Best Colors
+                  </button>
                 </div>
 
                 <button
                   type="button"
                   className="btn btn--sm"
                   onClick={() =>
-                    setSelectedSlots({ top: null, outer: null, bottom: null, neckwear: null, shoes: null })
+                    onChangeSlots({ top: null, outer: null, bottom: null, neckwear: null, shoes: null })
                   }
                 >
                   <RotateCcw size={13} />
-                  <span>Reset to Base Tee</span>
+                  <span>Clear</span>
                 </button>
               </div>
 
-              {/* Slot selector tabs */}
+              {savedOutfits.length > 0 && (
+                <div style={{ display: 'flex', gap: 6, overflowX: 'auto', paddingBottom: 8, marginBottom: 10 }}>
+                  {savedOutfits.map((so) => (
+                    <button
+                      key={so.id}
+                      type="button"
+                      className="btn btn--sm"
+                      onClick={() => {
+                        onChangeSlots(so.slots);
+                        onChangeFit(so.fit);
+                      }}
+                    >
+                      <Bookmark size={12} />
+                      <span>{so.name}</span>
+                    </button>
+                  ))}
+                </div>
+              )}
+
               <div style={{ display: 'flex', gap: 6, overflowX: 'auto', paddingBottom: 8, marginBottom: 12 }}>
                 {(
                   [
@@ -781,7 +819,7 @@ export const TryOn3DView: React.FC<TryOn3DViewProps> = ({ items, onOpenItem }) =
                   type="search"
                   value={slotSearch}
                   onChange={(e) => setSlotSearch(e.target.value)}
-                  placeholder={`Search ${activeSlot} by brand, color, or style...`}
+                  placeholder={`Search ${activeSlot}...`}
                   style={{
                     flex: 1,
                     height: 38,
@@ -793,128 +831,164 @@ export const TryOn3DView: React.FC<TryOn3DViewProps> = ({ items, onOpenItem }) =
                     fontSize: 13,
                   }}
                 />
-                {selectedSlots[activeSlot] && (
-                  <button
-                    type="button"
-                    className="btn btn--sm"
-                    onClick={() => setSelectedSlots((prev) => ({ ...prev, [activeSlot]: null }))}
-                  >
-                    Remove Layer
-                  </button>
-                )}
               </div>
 
-              <div
-                style={{
-                  display: 'grid',
-                  gridTemplateColumns: 'repeat(auto-fill, minmax(112px, 1fr))',
-                  gap: 10,
-                  maxHeight: 460,
-                  overflowY: 'auto',
-                  paddingRight: 4,
-                }}
-              >
-                {slotCandidates.map((it) => {
-                  const isWorn = selectedSlots[activeSlot] === it.id;
-                  return (
-                    <button
-                      key={it.id}
-                      type="button"
-                      onClick={() =>
-                        setSelectedSlots((prev) => ({
-                          ...prev,
-                          [activeSlot]: prev[activeSlot] === it.id ? null : it.id,
-                        }))
-                      }
-                      style={{
-                        textAlign: 'left',
-                        padding: 8,
-                        borderRadius: 14,
-                        border: isWorn ? '2px solid var(--accent)' : '1px solid var(--line)',
-                        background: isWorn ? 'var(--accent-soft)' : 'var(--bg)',
-                        cursor: 'pointer',
-                      }}
-                    >
+              {slotCandidates.length === 0 ? (
+                <div style={{ padding: 24, textAlign: 'center', fontSize: 13, color: 'var(--ink-2)' }}>
+                  {owner === 'briar'
+                    ? 'Upload Briar’s clothing photos to start mixing and matching looks here.'
+                    : 'No matching pieces for this filter.'}
+                </div>
+              ) : (
+                <div
+                  style={{
+                    display: 'grid',
+                    gridTemplateColumns: 'repeat(auto-fill, minmax(114px, 1fr))',
+                    gap: 10,
+                    maxHeight: 460,
+                    overflowY: 'auto',
+                    paddingRight: 4,
+                  }}
+                >
+                  {slotCandidates.map((it) => {
+                    const isWorn = selectedSlots[activeSlot] === it.id;
+                    const bestShade = paletteMatches.get(it.id);
+                    return (
                       <div
+                        key={it.id}
                         style={{
-                          aspectRatio: '1 / 1',
-                          background: '#ffffff',
-                          borderRadius: 10,
-                          overflow: 'hidden',
-                          marginBottom: 6,
+                          padding: 8,
+                          borderRadius: 14,
+                          border: isWorn ? '2px solid var(--accent)' : '1px solid var(--line)',
+                          background: isWorn ? 'var(--accent-soft)' : 'var(--bg)',
                           display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'center',
+                          flexDirection: 'column',
                         }}
                       >
-                        <img
-                          src={it.flatLayUrl}
-                          alt={it.name}
-                          loading="lazy"
-                          style={{ width: '100%', height: '100%', objectFit: 'contain' }}
-                        />
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onChangeSlots({
+                              ...selectedSlots,
+                              [activeSlot]: selectedSlots[activeSlot] === it.id ? null : it.id,
+                            })
+                          }
+                          style={{
+                            textAlign: 'left',
+                            background: 'none',
+                            border: 'none',
+                            padding: 0,
+                            cursor: 'pointer',
+                          }}
+                        >
+                          <div
+                            style={{
+                              aspectRatio: '1 / 1',
+                              background: '#ffffff',
+                              borderRadius: 10,
+                              overflow: 'hidden',
+                              marginBottom: 6,
+                              position: 'relative',
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                            }}
+                          >
+                            <img
+                              src={it.flatLayUrl}
+                              alt={it.name}
+                              loading="lazy"
+                              style={{ width: '100%', height: '100%', objectFit: 'contain' }}
+                            />
+                            {bestShade && (
+                              <span
+                                style={{
+                                  position: 'absolute',
+                                  top: 4,
+                                  right: 4,
+                                  padding: '1px 5px',
+                                  borderRadius: 999,
+                                  fontSize: 12,
+                                  fontWeight: 700,
+                                  background: 'rgba(36, 66, 50, 0.9)',
+                                  color: '#ffffff',
+                                }}
+                                title={`Matches your Best Color: ${bestShade}`}
+                              >
+                                ★
+                              </span>
+                            )}
+                          </div>
+                          <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--accent)', textTransform: 'uppercase', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                            {it.designer}
+                          </div>
+                          <div style={{ fontSize: 12, fontWeight: 500, color: 'var(--ink)', lineHeight: 1.25, display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>
+                            {it.name}
+                          </div>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onOpenItem(it)}
+                          style={{
+                            marginTop: 6,
+                            fontSize: 12,
+                            color: 'var(--ink-2)',
+                            background: 'none',
+                            border: 'none',
+                            textAlign: 'left',
+                            padding: 0,
+                            cursor: 'pointer',
+                          }}
+                        >
+                          Details →
+                        </button>
                       </div>
-                      <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--accent)', textTransform: 'uppercase', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                        {it.designer}
-                      </div>
-                      <div style={{ fontSize: 12, fontWeight: 500, color: 'var(--ink)', lineHeight: 1.25, display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>
-                        {it.name}
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
+                    );
+                  })}
+                </div>
+              )}
             </>
           ) : (
-            <div>
-              <h2 style={{ fontFamily: 'var(--font-display)', fontSize: 20, fontWeight: 500, margin: '0 0 6px' }}>
-                Photorealistic Studio Drapes
-              </h2>
-              <p style={{ fontSize: 13.5, color: 'var(--ink-2)', margin: '0 0 16px' }}>
-                Full-body studio renders calibrated to 5&apos;11&quot;, 175 lbs on pure white using your multi-angle reference portraits.
-              </p>
-
-              <div style={{ display: 'grid', gap: 10 }}>
-                {STUDIO_LOOKS.map((look) => {
-                  const active = activeLookId === look.id;
-                  return (
-                    <button
-                      key={look.id}
-                      type="button"
-                      onClick={() => {
-                        setActiveLookId(look.id);
-                        if (!look.has360) setAngleIdx(0);
-                      }}
-                      style={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: 12,
-                        padding: 10,
-                        borderRadius: 16,
-                        border: active ? '2px solid var(--accent)' : '1px solid var(--line)',
-                        background: active ? 'var(--accent-soft)' : 'var(--bg)',
-                        textAlign: 'left',
-                        cursor: 'pointer',
-                      }}
-                    >
-                      <img
-                        src={expression === 'smiling' ? look.smlUrl : look.natUrl}
-                        alt={look.title}
-                        style={{ width: 52, height: 68, objectFit: 'cover', borderRadius: 10, background: '#ffffff', border: '1px solid var(--line)' }}
-                      />
-                      <div style={{ flex: 1, minWidth: 0 }}>
-                        <div style={{ fontSize: 14, fontWeight: 600, color: 'var(--ink)' }}>{look.title}</div>
-                        <div style={{ fontSize: 12, color: 'var(--ink-2)', marginTop: 2 }}>{look.subtitle}</div>
-                      </div>
-                      {look.has360 && (
-                        <span style={{ fontSize: 11, fontFamily: 'var(--font-mono)', fontWeight: 700, padding: '3px 8px', borderRadius: 999, background: 'var(--g-blue-600)', color: '#ffffff' }}>
-                          360°
-                        </span>
-                      )}
-                    </button>
-                  );
-                })}
-              </div>
+            <div style={{ display: 'grid', gap: 10 }}>
+              {STUDIO_LOOKS.map((look) => {
+                const active = activeLookId === look.id;
+                return (
+                  <button
+                    key={look.id}
+                    type="button"
+                    onClick={() => {
+                      setActiveLookId(look.id);
+                      if (!look.has360) setAngleIdx(0);
+                    }}
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: 12,
+                      padding: 10,
+                      borderRadius: 16,
+                      border: active ? '2px solid var(--accent)' : '1px solid var(--line)',
+                      background: active ? 'var(--accent-soft)' : 'var(--bg)',
+                      textAlign: 'left',
+                      cursor: 'pointer',
+                    }}
+                  >
+                    <img
+                      src={look.url}
+                      alt={look.title}
+                      style={{ width: 52, height: 68, objectFit: 'cover', borderRadius: 10, background: '#ffffff', border: '1px solid var(--line)' }}
+                    />
+                    <div style={{ flex: 1, minWidth: 0 }}>
+                      <div style={{ fontSize: 14, fontWeight: 600, color: 'var(--ink)' }}>{look.title}</div>
+                      <div style={{ fontSize: 12, color: 'var(--ink-2)', marginTop: 2 }}>{look.subtitle}</div>
+                    </div>
+                    {look.has360 && (
+                      <span style={{ fontSize: 12, fontFamily: 'var(--font-mono)', fontWeight: 700, padding: '3px 8px', borderRadius: 999, background: 'var(--g-blue-600)', color: '#ffffff' }}>
+                        360°
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
             </div>
           )}
         </div>
