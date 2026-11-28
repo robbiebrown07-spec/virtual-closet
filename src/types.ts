@@ -7,7 +7,6 @@ export type ClothingCategory =
   | 'Sweaters & Knits'
   | 'Bottoms'
   | 'Outerwear'
-  | 'Golf & Athletic'
   | 'Tailoring & Formal'
   | 'Shoes'
   | 'Accessories';
@@ -33,7 +32,7 @@ export interface ClosetItem {
   id: string;
   name: string;
   category: ClothingCategory;
-  subcategory: string;       // e.g., "Oxford Shirt", "Crewneck Sweater", "5-Pocket Pant", "Golf Polo"
+  subcategory: string;       // e.g., "Oxford Shirt", "Crewneck Sweater", "5-Pocket Pant", "Polo Shirt"
   color: string;             // Primary human-readable color, e.g. "Sky Blue", "Club Navy", "Ember Donegal"
   colorFamily: string;       // Normalized filter bucket: Navy, Blue, White/Cream, Grey/Black, Green/Olive, Brown/Tan, Red/Rust, Other
   colorHex: string;          // Representative swatch hex, e.g. "#5b92d6"
@@ -43,7 +42,7 @@ export interface ClosetItem {
   size: string;              // e.g. "M", "L", "32x32", "10.5", or "Unknown"
   material: string;          // e.g. "100% Supima Cotton", "Merino Wool", "Warpstreme Stretch", or "Unknown"
   season?: 'Spring / Summer' | 'Fall / Winter' | 'Year-Round';
-  formality?: 'Casual' | 'Smart Casual' | 'Golf / Active' | 'Business / Formal';
+  formality?: 'Casual' | 'Smart Casual' | 'Active' | 'Business / Formal';
   careNotes?: string;
   notes?: string;
 

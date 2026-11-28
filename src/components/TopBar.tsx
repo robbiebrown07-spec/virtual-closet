@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Pencil, Settings } from 'lucide-react';
+import { Pencil, Settings, Smartphone } from 'lucide-react';
 import type { OwnerId, PrimaryView } from '../types';
 import { AppMark } from './AppMark';
 
@@ -12,6 +12,8 @@ interface TopBarProps {
   editMode: boolean;
   onToggleEditMode: () => void;
   onOpenSettings: () => void;
+  showInstallButton?: boolean;
+  onOpenInstallApp?: () => void;
   savedPulse?: boolean;
 }
 
@@ -24,6 +26,8 @@ export const TopBar: React.FC<TopBarProps> = ({
   editMode,
   onToggleEditMode,
   onOpenSettings,
+  showInstallButton = false,
+  onOpenInstallApp,
   savedPulse = false,
 }) => {
   const [scrolled, setScrolled] = useState(false);
@@ -98,6 +102,18 @@ export const TopBar: React.FC<TopBarProps> = ({
             </div>
 
             <div className="topbar__mobile-actions">
+              {showInstallButton && onOpenInstallApp && (
+                <button
+                  id="btn-install-mobile"
+                  type="button"
+                  className="topbar-icon-btn"
+                  onClick={onOpenInstallApp}
+                  title="Add Virtual Closet to Home Screen"
+                  aria-label="Add to Home Screen"
+                >
+                  <Smartphone size={15} />
+                </button>
+              )}
               <button
                 id="btn-edit-mobile"
                 type="button"
@@ -147,6 +163,18 @@ export const TopBar: React.FC<TopBarProps> = ({
             </nav>
 
             <div className="topbar__desktop-actions">
+              {showInstallButton && onOpenInstallApp && (
+                <button
+                  id="btn-install-desktop"
+                  type="button"
+                  className="topbar-icon-btn"
+                  onClick={onOpenInstallApp}
+                  title="Add Virtual Closet to Phone Home Screen"
+                  aria-label="Add to Phone Home Screen"
+                >
+                  <Smartphone size={15} />
+                </button>
+              )}
               <button
                 id="btn-edit-desktop"
                 type="button"

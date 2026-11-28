@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Bookmark,
+  Check,
   Layers,
   Maximize2,
   Plus,
@@ -16,6 +17,7 @@ import {
   type OwnerColorPalette,
   type TryOnSlotKey,
 } from '../lib/best-colors';
+import { getCompatibleRecommendationsBySlot } from '../lib/compatibility';
 import type { OutfitOccasion, SavedOutfit } from '../lib/persistence';
 import type { LightboxImageTarget } from './ImageLightboxModal';
 
@@ -28,7 +30,11 @@ interface TryOn3DViewProps {
   savedOutfits: SavedOutfit[];
   onChangeSlots: (next: Record<string, string | null>) => void;
   onChangeFit: (next: 'slim' | 'tailored' | 'relaxed') => void;
-  onSaveOutfit: (name: string, occasion: OutfitOccasion) => void;
+  onSaveOutfit: (
+    name: string,
+    occasion: OutfitOccasion,
+    slotsOverride?: Record<string, string | null>,
+  ) => void;
   onDeleteOutfit: (id: string) => void;
   onOpenItem: (item: ClosetItem) => void;
   onZoomImage: (target: LightboxImageTarget) => void;
@@ -36,13 +42,14 @@ interface TryOn3DViewProps {
 }
 
 type TryOnMode = 'mixer' | 'studio' | 'outfits';
-type FitPreset = 'slim' | 'tailored' | 'relaxed';
+type StudioWeather = 'Warm' | 'Mild' | 'Cold';
+type StudioFormality = 'Casual' | 'Smart Casual' | 'Formal';
 
 const OCCASIONS: OutfitOccasion[] = ['Work', 'Weekend', 'Golf', 'Date Night', 'Bellport'];
 
 const SLOT_TABS: Array<{ key: TryOnSlotKey; label: string }> = [
-  { key: 'top', label: 'Shirts & Polos' },
-  { key: 'outer', label: 'Sweaters & Blazers' },
+  { key: 'top', label: 'Shirts, Polos & Tees' },
+  { key: 'outer', label: 'Jackets, Sweaters & Blazers' },
   { key: 'bottom', label: 'Pants & Shorts' },
   { key: 'shoes', label: 'Shoes' },
   { key: 'eyewear', label: 'Glasses & Sunglasses' },
@@ -52,70 +59,30 @@ const SLOT_TABS: Array<{ key: TryOnSlotKey; label: string }> = [
   { key: 'hat', label: 'Hats & Caps' },
 ];
 
+function tryonUrl(file: string): string {
+  const base = import.meta.env.BASE_URL || '/';
+  return `${base.endsWith('/') ? base : `${base}/`}tryon/${file}`;
+}
+
 interface StudioLook {
   id: string;
   title: string;
   subtitle: string;
+  weather: StudioWeather;
+  formality: StudioFormality;
+  occasion: OutfitOccasion;
   slots: Record<string, string | null>;
-  url: string;
+  url?: string;
 }
 
 const STUDIO_LOOKS: StudioLook[] = [
   {
-    id: 'fairisle',
-    title: 'Dog & Pine Fair Isle + Selvedge Denim',
-    subtitle: 'Best Color match: Oatmeal, Navy & Rust',
-    slots: {
-      top: null,
-      outer: 'drive-9109',
-      bottom: 'drive-8840',
-      shoes: 'drive-9040',
-      eyewear: null,
-      belt: null,
-      watch: null,
-      neckwear: null,
-      hat: null,
-    },
-    url: '/tryon/fair_000_nat.jpg',
-  },
-  {
-    id: 'octobre',
-    title: 'Forest Donegal Crewneck & Navy Chinos',
-    subtitle: 'Best Color match: Forest Green + Navy',
-    slots: {
-      top: null,
-      outer: 'drive-9112',
-      bottom: 'drive-8840',
-      shoes: 'drive-9040',
-      eyewear: null,
-      belt: null,
-      watch: null,
-      neckwear: null,
-      hat: null,
-    },
-    url: '/tryon/oct_000_nat.jpg',
-  },
-  {
-    id: 'quince',
-    title: 'Sage Cashmere Crewneck & Camel Chinos',
-    subtitle: 'Best Color match: Sage + Camel',
-    slots: {
-      top: null,
-      outer: 'drive-9113',
-      bottom: 'drive-8768',
-      shoes: 'drive-9040',
-      eyewear: null,
-      belt: null,
-      watch: null,
-      neckwear: null,
-      hat: null,
-    },
-    url: '/tryon/qnc_000_nat.jpg',
-  },
-  {
     id: 'polo',
     title: 'Textured Oatmeal Knit Polo & Shorts',
-    subtitle: 'Best Color match: Oatmeal + Navy',
+    subtitle: 'Oatmeal + Navy · Relaxed sunny weekend',
+    weather: 'Warm',
+    formality: 'Casual',
+    occasion: 'Weekend',
     slots: {
       top: 'drive-8763',
       outer: null,
@@ -127,12 +94,73 @@ const STUDIO_LOOKS: StudioLook[] = [
       neckwear: null,
       hat: null,
     },
-    url: '/tryon/pol_000_nat.jpg',
+    url: tryonUrl('pol_000_nat.jpg'),
+  },
+  {
+    id: 'summer-wayfarer',
+    title: 'White Tee, Navy Shorts & Wayfarers',
+    subtitle: 'Crisp summer casual with rope shackle bracelet',
+    weather: 'Warm',
+    formality: 'Casual',
+    occasion: 'Weekend',
+    slots: {
+      top: 'drive-8817',
+      outer: null,
+      bottom: 'drive-8771',
+      shoes: 'drive-9040',
+      eyewear: 'drive-9032',
+      belt: null,
+      watch: 'drive-9077',
+      neckwear: null,
+      hat: null,
+    },
+  },
+  {
+    id: 'warm-smart',
+    title: 'Sky Shirt, Tan Chinos & Woven Belt',
+    subtitle: 'Tucked warm-weather dinner look + tortoise sunglasses',
+    weather: 'Warm',
+    formality: 'Smart Casual',
+    occasion: 'Date Night',
+    slots: {
+      top: 'drive-8898',
+      outer: null,
+      bottom: 'drive-8768',
+      shoes: 'drive-9040',
+      eyewear: 'drive-9036',
+      belt: 'drive-8776',
+      watch: 'drive-8772',
+      neckwear: null,
+      hat: null,
+    },
+  },
+  {
+    id: 'quince',
+    title: 'Sage Cashmere Crewneck & Camel Chinos',
+    subtitle: 'Sage + Camel · Effortless smart casual',
+    weather: 'Mild',
+    formality: 'Smart Casual',
+    occasion: 'Date Night',
+    slots: {
+      top: null,
+      outer: 'drive-9113',
+      bottom: 'drive-8768',
+      shoes: 'drive-9040',
+      eyewear: null,
+      belt: null,
+      watch: null,
+      neckwear: null,
+      hat: null,
+    },
+    url: tryonUrl('qnc_000_nat.jpg'),
   },
   {
     id: 'brooks',
-    title: 'Camel Mallard Jacquard & Loafers',
-    subtitle: 'Best Color match: Camel + Forest Green',
+    title: 'Camel Mallard Jacquard & Dark Denim',
+    subtitle: 'Camel + Forest Green · Autumn smart casual',
+    weather: 'Mild',
+    formality: 'Smart Casual',
+    occasion: 'Weekend',
     slots: {
       top: null,
       outer: 'drive-9110',
@@ -144,12 +172,93 @@ const STUDIO_LOOKS: StudioLook[] = [
       neckwear: null,
       hat: null,
     },
-    url: '/tryon/brk_000_nat.jpg',
+    url: tryonUrl('brk_000_nat.jpg'),
+  },
+  {
+    id: 'layered-jacket',
+    title: 'Open Navy Jacket, Check Shirt & Jeans',
+    subtitle: 'Multi-layered mild weather with leather belt & green-dial watch',
+    weather: 'Mild',
+    formality: 'Casual',
+    occasion: 'Weekend',
+    slots: {
+      top: 'drive-8933',
+      outer: 'drive-9061',
+      bottom: 'drive-8840',
+      shoes: 'drive-9040',
+      eyewear: null,
+      belt: 'drive-8942',
+      watch: 'drive-9070',
+      neckwear: null,
+      hat: null,
+    },
+  },
+  {
+    id: 'navy-blazer',
+    title: 'Navy Blazer, Sky Shirt & Tan Chinos',
+    subtitle: 'Tailored smart-formal with optical glasses & leather watch',
+    weather: 'Mild',
+    formality: 'Formal',
+    occasion: 'Work',
+    slots: {
+      top: 'drive-8898',
+      outer: 'drive-8861',
+      bottom: 'drive-8768',
+      shoes: 'drive-9039',
+      eyewear: 'eyewear-optical-tortoise',
+      belt: 'drive-8942',
+      watch: 'drive-8772',
+      neckwear: null,
+      hat: null,
+    },
+  },
+  {
+    id: 'fairisle',
+    title: 'Dog & Pine Fair Isle + Dark Denim',
+    subtitle: 'Oatmeal, Navy & Rust · Cold-weather weekend',
+    weather: 'Cold',
+    formality: 'Casual',
+    occasion: 'Weekend',
+    slots: {
+      top: null,
+      outer: 'drive-9109',
+      bottom: 'drive-8840',
+      shoes: 'drive-9040',
+      eyewear: null,
+      belt: null,
+      watch: null,
+      neckwear: null,
+      hat: null,
+    },
+    url: tryonUrl('fair_000_nat.jpg'),
+  },
+  {
+    id: 'octobre',
+    title: 'Forest Donegal Crewneck & Dark Denim',
+    subtitle: 'Forest Green + Indigo · Crisp cold-weather knit',
+    weather: 'Cold',
+    formality: 'Smart Casual',
+    occasion: 'Date Night',
+    slots: {
+      top: null,
+      outer: 'drive-9112',
+      bottom: 'drive-8840',
+      shoes: 'drive-9040',
+      eyewear: null,
+      belt: null,
+      watch: null,
+      neckwear: null,
+      hat: null,
+    },
+    url: tryonUrl('oct_000_nat.jpg'),
   },
   {
     id: 'blazer',
     title: 'Charcoal Herringbone Suit & Striped Tie',
-    subtitle: 'Best Color match: Charcoal + Slate Blue',
+    subtitle: 'Charcoal + Slate Blue · Tailored formal suiting',
+    weather: 'Cold',
+    formality: 'Formal',
+    occasion: 'Work',
     slots: {
       top: 'drive-8898',
       outer: 'drive-8877',
@@ -161,16 +270,16 @@ const STUDIO_LOOKS: StudioLook[] = [
       neckwear: 'drive-9107',
       hat: null,
     },
-    url: '/tryon/blz_000_nat.jpg',
+    url: tryonUrl('blz_000_nat.jpg'),
   },
 ];
 
 const HERO_UPPER_URLS: Record<string, string> = {
-  'drive-9109': '/tryon/fair_000_nat.jpg',
-  'drive-9112': '/tryon/oct_000_nat.jpg',
-  'drive-9113': '/tryon/qnc_000_nat.jpg',
-  'drive-8763': '/tryon/pol_000_nat.jpg',
-  'drive-9110': '/tryon/brk_000_nat.jpg',
+  'drive-9109': tryonUrl('fair_000_nat.jpg'),
+  'drive-9112': tryonUrl('oct_000_nat.jpg'),
+  'drive-9113': tryonUrl('qnc_000_nat.jpg'),
+  'drive-8763': tryonUrl('pol_000_nat.jpg'),
+  'drive-9110': tryonUrl('brk_000_nat.jpg'),
 };
 
 function hexToRgb(hex: string): [number, number, number] {
@@ -218,12 +327,19 @@ export const TryOn3DView: React.FC<TryOn3DViewProps> = ({
   const [activeSlot, setActiveSlot] = useState<TryOnSlotKey>('top');
   const [slotSearch, setSlotSearch] = useState<string>('');
   const [bestColorsOnly, setBestColorsOnly] = useState<boolean>(false);
-  const [activeLookId, setActiveLookId] = useState<string>('fairisle');
+  const [compatibleOnly, setCompatibleOnly] = useState<boolean>(false);
+  const [compatSlotView, setCompatSlotView] = useState<'all' | TryOnSlotKey>('all');
+  const [expandedCompatSlots, setExpandedCompatSlots] = useState<Record<string, boolean>>({});
+
+  const [activeLookId, setActiveLookId] = useState<string>('quince');
+  const [studioWeatherFilter, setStudioWeatherFilter] = useState<'All' | StudioWeather>('All');
+  const [studioFormalityFilter, setStudioFormalityFilter] = useState<'All' | StudioFormality>('All');
 
   const [saveComposerOpen, setSaveComposerOpen] = useState<boolean>(false);
   const [newOutfitName, setNewOutfitName] = useState<string>('');
   const [newOutfitOccasion, setNewOutfitOccasion] = useState<OutfitOccasion>('Weekend');
   const [occasionFilter, setOccasionFilter] = useState<'All' | OutfitOccasion>('All');
+  const [layerStyleOverride, setLayerStyleOverride] = useState<'auto' | 'open' | 'closed'>('auto');
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const imgCacheRef = useRef<Map<string, HTMLImageElement>>(new Map());
@@ -259,6 +375,24 @@ export const TryOn3DView: React.FC<TryOn3DViewProps> = ({
       const ctx = off.getContext('2d')!;
       ctx.drawImage(img, 0, 0, W, H);
       const data = ctx.getImageData(0, 0, W, H);
+      imgDataCacheRef.current.set(key, data);
+      return data;
+    },
+    [loadImage],
+  );
+
+  const getNativeSpriteData = useCallback(
+    async (url: string): Promise<ImageData> => {
+      const key = `${url}_native`;
+      const cached = imgDataCacheRef.current.get(key);
+      if (cached) return cached;
+      const img = await loadImage(url);
+      const off = document.createElement('canvas');
+      off.width = img.naturalWidth;
+      off.height = img.naturalHeight;
+      const ctx = off.getContext('2d')!;
+      ctx.drawImage(img, 0, 0);
+      const data = ctx.getImageData(0, 0, off.width, off.height);
       imgDataCacheRef.current.set(key, data);
       return data;
     },
@@ -451,18 +585,23 @@ export const TryOn3DView: React.FC<TryOn3DViewProps> = ({
 
   useEffect(() => {
     if (owner === 'briar') {
-      void loadImage('/tryon/briar_base_000.jpg');
+      void loadImage(tryonUrl('briar_base_000.jpg'));
       return;
     }
     const urls = [
-      '/tryon/base_000_nat.jpg',
-      '/tryon/oxf_000_nat.jpg',
-      '/tryon/pol_000_nat.jpg',
-      '/tryon/qnc_000_nat.jpg',
-      '/tryon/brk_000_nat.jpg',
-      '/tryon/blz_000_nat.jpg',
-      '/tryon/fair_000_nat.jpg',
-      '/tryon/oct_000_nat.jpg',
+      tryonUrl('base_000_nat.jpg'),
+      tryonUrl('oxf_000_nat.jpg'),
+      tryonUrl('pol_000_nat.jpg'),
+      tryonUrl('qnc_000_nat.jpg'),
+      tryonUrl('brk_000_nat.jpg'),
+      tryonUrl('blz_000_nat.jpg'),
+      tryonUrl('fair_000_nat.jpg'),
+      tryonUrl('oct_000_nat.jpg'),
+      tryonUrl('acc_belt.png'),
+      tryonUrl('acc_sunglasses.png'),
+      tryonUrl('acc_eyeglasses.png'),
+      tryonUrl('acc_watch.png'),
+      tryonUrl('acc_bracelet.png'),
     ];
     for (const u of urls) void loadImage(u);
   }, [owner, loadImage]);
@@ -482,7 +621,7 @@ export const TryOn3DView: React.FC<TryOn3DViewProps> = ({
     return m;
   }, [items, palette]);
 
-  // Calibrated Straight-On Photorealistic Studio Compositor (v8 — Exact Robbie Likeness)
+  // Calibrated Straight-On Photorealistic Studio Compositor (v9 — True Multi-Layer + Studio Accessories)
   useEffect(() => {
     let cancelled = false;
 
@@ -502,24 +641,38 @@ export const TryOn3DView: React.FC<TryOn3DViewProps> = ({
 
       if (owner === 'briar') {
         try {
-          const bData = await getTemplateImageData('/tryon/briar_base_000.jpg', W, H);
+          const bData = await getTemplateImageData(tryonUrl('briar_base_000.jpg'), W, H);
           if (cancelled) return;
           const work = new ImageData(new Uint8ClampedArray(bData.data), W, H);
           const px = work.data;
-          const topItem = selectedSlots.outer
-            ? itemsById.get(selectedSlots.outer)
-            : selectedSlots.top
-              ? itemsById.get(selectedSlots.top)
-              : undefined;
+          const topIt = selectedSlots.top ? itemsById.get(selectedSlots.top) : undefined;
+          const outIt = selectedSlots.outer ? itemsById.get(selectedSlots.outer) : undefined;
           const botItem = selectedSlots.bottom ? itemsById.get(selectedSlots.bottom) : undefined;
-          if (topItem) {
-            const sw = await getGarmentSwatch(topItem);
+          if (topIt) {
+            const sw = await getGarmentSwatch(topIt);
             for (let y = 145; y < 425; y++) {
               for (let x = 195; x < 445; x++) {
                 const idx = (y * W + x) * 4;
                 const r = px[idx];
                 const g = px[idx + 1];
                 const b = px[idx + 2];
+                if (Math.max(255 - r, 255 - g, 255 - b) < 22 || isSkinPixel(r, g, b)) continue;
+                const shade = Math.max(0.4, Math.min(1.2, (0.299 * r + 0.587 * g + 0.114 * b) / 215));
+                px[idx] = Math.min(255, Math.round(sw.rgb[0] * shade));
+                px[idx + 1] = Math.min(255, Math.round(sw.rgb[1] * shade));
+                px[idx + 2] = Math.min(255, Math.round(sw.rgb[2] * shade));
+              }
+            }
+          }
+          if (outIt) {
+            const sw = await getGarmentSwatch(outIt);
+            for (let y = 145; y < 425; y++) {
+              for (let x = 195; x < 445; x++) {
+                if (topIt && Math.abs(x - 320) < 22) continue;
+                const idx = (y * W + x) * 4;
+                const r = bData.data[idx];
+                const g = bData.data[idx + 1];
+                const b = bData.data[idx + 2];
                 if (Math.max(255 - r, 255 - g, 255 - b) < 22 || isSkinPixel(r, g, b)) continue;
                 const shade = Math.max(0.4, Math.min(1.2, (0.299 * r + 0.587 * g + 0.114 * b) / 215));
                 px[idx] = Math.min(255, Math.round(sw.rgb[0] * shade));
@@ -551,10 +704,12 @@ export const TryOn3DView: React.FC<TryOn3DViewProps> = ({
         return;
       }
 
-      if (mode === 'studio') {
-        const look = STUDIO_LOOKS.find((l) => l.id === activeLookId) ?? STUDIO_LOOKS[0];
+      const activeStudioLook =
+        STUDIO_LOOKS.find((l) => l.id === activeLookId) ?? STUDIO_LOOKS[0];
+
+      if (mode === 'studio' && activeStudioLook.url) {
         try {
-          const img = await loadImage(look.url);
+          const img = await loadImage(activeStudioLook.url);
           if (!cancelled) ctx.drawImage(img, 0, 0, W, H);
         } catch {
           // ignore
@@ -562,15 +717,17 @@ export const TryOn3DView: React.FC<TryOn3DViewProps> = ({
         return;
       }
 
-      const topItem = selectedSlots.top ? itemsById.get(selectedSlots.top) : undefined;
-      const outerItem = selectedSlots.outer ? itemsById.get(selectedSlots.outer) : undefined;
-      const bottomItem = selectedSlots.bottom ? itemsById.get(selectedSlots.bottom) : undefined;
-      const shoesItem = selectedSlots.shoes ? itemsById.get(selectedSlots.shoes) : undefined;
-      const eyewearItem = selectedSlots.eyewear ? itemsById.get(selectedSlots.eyewear) : undefined;
-      const beltItem = selectedSlots.belt ? itemsById.get(selectedSlots.belt) : undefined;
-      const watchItem = selectedSlots.watch ? itemsById.get(selectedSlots.watch) : undefined;
-      const neckwearItem = selectedSlots.neckwear ? itemsById.get(selectedSlots.neckwear) : undefined;
-      const hatItem = selectedSlots.hat ? itemsById.get(selectedSlots.hat) : undefined;
+      const effectiveSlots = mode === 'studio' ? activeStudioLook.slots : selectedSlots;
+
+      const topItem = effectiveSlots.top ? itemsById.get(effectiveSlots.top) : undefined;
+      const outerItem = effectiveSlots.outer ? itemsById.get(effectiveSlots.outer) : undefined;
+      const bottomItem = effectiveSlots.bottom ? itemsById.get(effectiveSlots.bottom) : undefined;
+      const shoesItem = effectiveSlots.shoes ? itemsById.get(effectiveSlots.shoes) : undefined;
+      const eyewearItem = effectiveSlots.eyewear ? itemsById.get(effectiveSlots.eyewear) : undefined;
+      const beltItem = effectiveSlots.belt ? itemsById.get(effectiveSlots.belt) : undefined;
+      const watchItem = effectiveSlots.watch ? itemsById.get(effectiveSlots.watch) : undefined;
+      const neckwearItem = effectiveSlots.neckwear ? itemsById.get(effectiveSlots.neckwear) : undefined;
+      const hatItem = effectiveSlots.hat ? itemsById.get(effectiveSlots.hat) : undefined;
 
       let baseData: ImageData;
       let oxfData: ImageData;
@@ -578,15 +735,37 @@ export const TryOn3DView: React.FC<TryOn3DViewProps> = ({
       let qncData: ImageData;
       let brkData: ImageData;
       let blzData: ImageData;
+      let beltSprite: ImageData;
+      let sunSprite: ImageData;
+      let eyeSprite: ImageData;
+      let watchSprite: ImageData;
+      let bracSprite: ImageData;
 
       try {
-        [baseData, oxfData, polData, qncData, brkData, blzData] = await Promise.all([
-          getTemplateImageData('/tryon/base_000_nat.jpg', W, H),
-          getTemplateImageData('/tryon/oxf_000_nat.jpg', W, H),
-          getTemplateImageData('/tryon/pol_000_nat.jpg', W, H),
-          getTemplateImageData('/tryon/qnc_000_nat.jpg', W, H),
-          getTemplateImageData('/tryon/brk_000_nat.jpg', W, H),
-          getTemplateImageData('/tryon/blz_000_nat.jpg', W, H),
+        [
+          baseData,
+          oxfData,
+          polData,
+          qncData,
+          brkData,
+          blzData,
+          beltSprite,
+          sunSprite,
+          eyeSprite,
+          watchSprite,
+          bracSprite,
+        ] = await Promise.all([
+          getTemplateImageData(tryonUrl('base_000_nat.jpg'), W, H),
+          getTemplateImageData(tryonUrl('oxf_000_nat.jpg'), W, H),
+          getTemplateImageData(tryonUrl('pol_000_nat.jpg'), W, H),
+          getTemplateImageData(tryonUrl('qnc_000_nat.jpg'), W, H),
+          getTemplateImageData(tryonUrl('brk_000_nat.jpg'), W, H),
+          getTemplateImageData(tryonUrl('blz_000_nat.jpg'), W, H),
+          getNativeSpriteData(tryonUrl('acc_belt.png')),
+          getNativeSpriteData(tryonUrl('acc_sunglasses.png')),
+          getNativeSpriteData(tryonUrl('acc_eyeglasses.png')),
+          getNativeSpriteData(tryonUrl('acc_watch.png')),
+          getNativeSpriteData(tryonUrl('acc_bracelet.png')),
         ]);
       } catch {
         return;
@@ -601,17 +780,44 @@ export const TryOn3DView: React.FC<TryOn3DViewProps> = ({
         Boolean(bottomItem) &&
         (botSub.includes('short') || botSub.includes('swim') || botSub.includes('trunk'));
 
-      const primaryUpper = outerItem ?? topItem;
-      const upSubAll = primaryUpper
-        ? `${primaryUpper.subcategory} ${primaryUpper.name}`.toLowerCase()
-        : '';
+      const outerSub = outerItem ? `${outerItem.subcategory} ${outerItem.name}`.toLowerCase() : '';
       const wearingOpenBlazer =
-        Boolean(primaryUpper) &&
-        (primaryUpper!.category === 'Tailoring & Formal' ||
-          upSubAll.includes('blazer') ||
-          upSubAll.includes('suit') ||
-          upSubAll.includes('sport coat') ||
-          upSubAll.includes('topcoat'));
+        Boolean(outerItem) &&
+        (outerItem!.category === 'Tailoring & Formal' ||
+          outerSub.includes('blazer') ||
+          outerSub.includes('suit') ||
+          outerSub.includes('sport coat') ||
+          outerSub.includes('topcoat'));
+
+      const isQuarterZipOuter =
+        Boolean(outerItem) &&
+        !wearingOpenBlazer &&
+        (outerSub.includes('quarter') || outerSub.includes('half-zip') || outerSub.includes('half zip'));
+
+      const isNaturalOpenJacket =
+        Boolean(outerItem) &&
+        !wearingOpenBlazer &&
+        !isQuarterZipOuter &&
+        (outerItem!.category === 'Outerwear' ||
+          outerSub.includes('jacket') ||
+          outerSub.includes('coat') ||
+          outerSub.includes('parka') ||
+          outerSub.includes('puffer') ||
+          outerSub.includes('fleece') ||
+          outerSub.includes('rain') ||
+          outerSub.includes('chore') ||
+          outerSub.includes('overshirt') ||
+          outerSub.includes('cardigan') ||
+          outerSub.includes('vest'));
+
+      const wearingOpenCasualJacket =
+        Boolean(outerItem) &&
+        !wearingOpenBlazer &&
+        (layerStyleOverride === 'open' ||
+          (layerStyleOverride === 'auto' && isNaturalOpenJacket && Boolean(topItem)));
+
+      const bottomSwatch = bottomItem ? await getGarmentSwatch(bottomItem) : null;
+      if (cancelled) return;
 
       // 1. LOWER BODY (Pants / Jeans vs Shorts + Bare Athletic Legs, excluding hanging wrists!)
       if (wearingShorts && bottomItem) {
@@ -817,21 +1023,64 @@ export const TryOn3DView: React.FC<TryOn3DViewProps> = ({
         }
       }
 
-      // 3. UPPER BODY (Shirts, Polos, Graphic Tees, Sweaters, Jackets & Blazers)
-      const tuckHemY = beltItem ? 436 : 467;
+      // Helper: check curved anatomical belt tuck boundary & 3D shirt-gathering crease
+      const BX0 = 234;
+      const BY0 = 384;
+      const BW = beltSprite.width;
+      const BH = Math.floor(beltSprite.height / 2);
+      const bSpPx = beltSprite.data;
 
-      if (primaryUpper) {
-        const heroUrl = HERO_UPPER_URLS[primaryUpper.id];
-        const upSub = upSubAll;
+      const checkBeltTuck = (x: number, y: number): [boolean, number] => {
+        if (!beltItem || wearingOpenBlazer) return [false, 1.0];
+        if (x >= 236 && x <= 402) {
+          if (y >= BY0 + BH) return [true, 1.0];
+          if (y >= BY0 && x >= BX0 && x < BX0 + BW) {
+            const tIdx = ((BH + (y - BY0)) * BW + (x - BX0)) * 4 + 3;
+            const tCode = bSpPx[tIdx];
+            if (tCode === 255) return [true, 1.0];
+            if (tCode > 0) {
+              const t = (tCode - 10) / 180;
+              return [false, 1.04 - 0.19 * Math.pow(Math.max(0, t), 1.8)];
+            }
+          }
+        }
+        return [false, 1.0];
+      };
 
-        if (heroUrl && !wearingOpenBlazer) {
-          const heroData = await getTemplateImageData(heroUrl, W, H);
+      // 3. MULTI-LAYER UPPER BODY (Underlayer Shirt/Polo/Tee + Outer Jacket/Blazer/Quarter-Zip/Sweater)
+      let isLongSleeve = false;
+      let longSleeveTpl: ImageData | null = null;
+      let longSleeveRgb: [number, number, number] | null = null;
+      let longSleeveRef = 200;
+      let isHeroLongSleeve = false;
+
+      const topRenderedCopy =
+        topItem && outerItem && !wearingOpenBlazer ? new Uint8ClampedArray(W * H * 4) : null;
+      const topMask =
+        topItem && outerItem && !wearingOpenBlazer ? new Uint8Array(W * H) : null;
+
+      // 3A. Render `topItem` (Underlayer: Shirt, Polo, Tee, or Graphic Tee) first!
+      if (topItem && !wearingOpenBlazer) {
+        const topHeroUrl = !outerItem ? HERO_UPPER_URLS[topItem.id] : undefined;
+        const topSub = `${topItem.subcategory} ${topItem.name}`.toLowerCase();
+        const isTee = topSub.includes('t-shirt') || topSub.includes('tee');
+        const isPolo = topSub.includes('polo');
+        if (!outerItem) {
+          isLongSleeve = !(isTee || isPolo);
+        }
+
+        if (topHeroUrl) {
+          const heroData = await getTemplateImageData(topHeroUrl, W, H);
           if (cancelled) return;
           const hPx = heroData.data;
-          const maxHeroY = primaryUpper.id === 'drive-8763' ? 435 : 439;
+          isHeroLongSleeve = isLongSleeve;
+          longSleeveTpl = heroData;
+          const maxHeroY = topItem.id === 'drive-8763' ? 435 : 439;
           for (let y = 158; y < maxHeroY; y++) {
             for (let x = 148; x < 492; x++) {
-              if (beltItem && y >= 435 && x >= 236 && x <= 408) continue;
+              const [skipTuck, bMul] = checkBeltTuck(x, y);
+              if (skipTuck) continue;
+              if (watchItem && isLongSleeve && x >= 402 && y > 434) continue;
               const idx = (y * W + x) * 4;
               const r = hPx[idx];
               const g = hPx[idx + 1];
@@ -842,119 +1091,56 @@ export const TryOn3DView: React.FC<TryOn3DViewProps> = ({
                 x >= 236 &&
                 x <= 406 &&
                 0.299 * r + 0.587 * g + 0.114 * b < 85 &&
-                (primaryUpper.id === 'drive-8763' ||
-                  primaryUpper.id === 'drive-9109' ||
-                  primaryUpper.id === 'drive-9110')
+                topItem.id === 'drive-8763'
               ) {
                 continue;
               }
-              px[idx] = r;
-              px[idx + 1] = g;
-              px[idx + 2] = b;
-            }
-          }
-        } else if (wearingOpenBlazer) {
-          const swOuter = await getGarmentSwatch(primaryUpper);
-          const swInner = topItem ? await getGarmentSwatch(topItem) : null;
-          if (cancelled) return;
-          const bzPx = blzData.data;
-          for (let y = 158; y < 484; y++) {
-            for (let x = 148; x < 492; x++) {
-              const idx = (y * W + x) * 4;
-              const r = bzPx[idx];
-              const g = bzPx[idx + 1];
-              const b = bzPx[idx + 2];
-              if (Math.max(255 - r, 255 - g, 255 - b) < 20) continue;
-              if ((y < 230 || x < 236 || x > 400) && isSkinPixel(r, g, b)) {
-                px[idx] = r;
-                px[idx + 1] = g;
-                px[idx + 2] = b;
-                continue;
-              }
-              if (y >= 428) {
-                const gapHalf = 14 + (y - 428) * 0.52;
-                if (x >= 319 - gapHalf && x <= 319 + gapHalf && r < 82 && Math.abs(r - b) < 12) {
-                  continue;
-                }
-                if (y > 472 && x >= 242 && x <= 396 && r < 82) continue;
-              }
-              const luma = 0.299 * r + 0.587 * g + 0.114 * b;
-              const inTieBox =
-                x >= 300 &&
-                x <= 336 &&
-                y >= 172 &&
-                y <= 435 &&
-                (b - r >= 10 || luma > 210 || (y >= 380 && x >= 303 && x <= 333) || (luma < 68 && b >= r));
-              if (inTieBox) {
-                if (neckwearItem || primaryUpper.id !== 'drive-8877') {
-                  const bs = swInner ? swInner.rgb : [190, 212, 238];
-                  px[idx] = Math.min(255, Math.round(bs[0] * 0.94));
-                  px[idx + 1] = Math.min(255, Math.round(bs[1] * 0.94));
-                  px[idx + 2] = Math.min(255, Math.round(bs[2] * 0.94));
-                  continue;
-                }
-                px[idx] = r;
-                px[idx + 1] = g;
-                px[idx + 2] = b;
-                continue;
-              }
-              if (b - r >= 14 && luma > 125 && x > 275 && x < 365 && y < 436) {
-                if (swInner) {
-                  const sShade = Math.max(0.45, Math.min(1.18, luma / 192));
-                  px[idx] = Math.min(255, Math.round(swInner.rgb[0] * sShade));
-                  px[idx + 1] = Math.min(255, Math.round(swInner.rgb[1] * sShade));
-                  px[idx + 2] = Math.min(255, Math.round(swInner.rgb[2] * sShade));
-                } else {
-                  px[idx] = r;
-                  px[idx + 1] = g;
-                  px[idx + 2] = b;
-                }
-                continue;
-              }
-              if (primaryUpper.id === 'drive-8877') {
-                px[idx] = r;
-                px[idx + 1] = g;
-                px[idx + 2] = b;
-              } else {
-                const jShade = Math.max(0.38, Math.min(1.38, luma / 86));
-                px[idx] = Math.min(255, Math.round(swOuter.rgb[0] * jShade));
-                px[idx + 1] = Math.min(255, Math.round(swOuter.rgb[1] * jShade));
-                px[idx + 2] = Math.min(255, Math.round(swOuter.rgb[2] * jShade));
-              }
+              px[idx] = Math.min(255, Math.round(r * bMul));
+              px[idx + 1] = Math.min(255, Math.round(g * bMul));
+              px[idx + 2] = Math.min(255, Math.round(b * bMul));
             }
           }
         } else {
-          const sw = await getGarmentSwatch(primaryUpper);
+          const swTop = await getGarmentSwatch(topItem);
           if (cancelled) return;
-          const isTee = upSub.includes('t-shirt') || upSub.includes('tee');
-          const isPolo = upSub.includes('polo');
-          const isSweaterOrJacket =
-            primaryUpper.category === 'Sweaters & Knits' ||
-            primaryUpper.category === 'Outerwear' ||
-            upSub.includes('sweater') ||
-            upSub.includes('crewneck') ||
-            upSub.includes('hoodie') ||
-            upSub.includes('quarter') ||
-            upSub.includes('jacket') ||
-            upSub.includes('henley');
-
-          const tplData = isTee
-            ? baseData
-            : isPolo
-              ? polData
-              : isSweaterOrJacket
-                ? qncData
-                : oxfData;
-          const refLuma = isTee ? 204 : isPolo ? 204 : isSweaterOrJacket ? 106 : 232;
-          const maxUpperY = isTee ? 439 : isPolo ? 436 : isSweaterOrJacket ? 441 : 467;
+          const tplData = isTee ? baseData : isPolo ? polData : oxfData;
+          const refLuma = isTee || isPolo ? 204 : 232;
+          const maxUpperY =
+            outerItem && !wearingOpenCasualJacket
+              ? 435
+              : isTee
+                ? 439
+                : isPolo
+                  ? 436
+                  : 467;
           const tPx = tplData.data;
+          const qPx = qncData.data;
 
-          for (let y = 158; y < maxUpperY; y++) {
+          if (!outerItem && isLongSleeve) {
+            longSleeveTpl = tplData;
+            longSleeveRgb = swTop.rgb;
+            longSleeveRef = refLuma;
+          }
+
+          for (let y = 156; y < maxUpperY; y++) {
             for (let x = 148; x < 492; x++) {
-              if (y >= tuckHemY && x >= 236 && x <= 408) continue;
-              // Short-sleeve tees & polos have bare forearms below y=286 outside torso — skip completely!
+              const [skipTuck, bMul] = checkBeltTuck(x, y);
+              if (skipTuck) continue;
+              if (!outerItem && watchItem && isLongSleeve && x >= 402 && y > 434) continue;
+
+              // When layered under an outer sweater/jacket, keep under-shirt strictly within outer torso silhouette!
+              if (outerItem) {
+                if (y < 186 && (x < 280 || x > 356)) continue;
+                if (y >= 186) {
+                  if (x < 242 || x > 395) continue;
+                  const qIdx = (y * W + x) * 4;
+                  if (Math.max(255 - qPx[qIdx], 255 - qPx[qIdx + 1], 255 - qPx[qIdx + 2]) < 25) {
+                    continue;
+                  }
+                }
+              }
+
               if ((isTee || isPolo) && y > 286 && (x < 236 || x > 401)) continue;
-              // Keep crew-neck bare skin ellipse clean
               if (isTee && y < 186 && ((x - 318) / 25) ** 2 + ((y - 168) / 18) ** 2 <= 1) continue;
 
               const idx = (y * W + x) * 4;
@@ -972,46 +1158,393 @@ export const TryOn3DView: React.FC<TryOn3DViewProps> = ({
               }
 
               const luma = 0.299 * r + 0.587 * g + 0.114 * b;
-              if (y > 430 && x >= 234 && x <= 410) {
-                if (!isSweaterOrJacket && luma < 155) continue;
-                if (isSweaterOrJacket && y > 438) continue;
-              }
+              if (y > 430 && x >= 234 && x <= 410 && luma < 155) continue;
 
-              const shade = Math.max(0.38, Math.min(1.22, luma / refLuma));
-              let tr = sw.rgb[0];
-              let tg = sw.rgb[1];
-              let tb = sw.rgb[2];
+              const shade = Math.max(0.38, Math.min(1.22, luma / refLuma)) * bMul;
+              let tr = swTop.rgb[0];
+              let tg = swTop.rgb[1];
+              let tb = swTop.rgb[2];
 
-              if (sw.isGraphic && sw.chest && x >= 246 && x < 390 && y >= 196 && y < 432) {
+              if (swTop.isGraphic && swTop.chest && x >= 246 && x < 390 && y >= 196 && y < 432) {
                 const cIdx = ((y - 196) * 144 + (x - 246)) * 4;
-                const cr = sw.chest.data[cIdx];
-                const cg = sw.chest.data[cIdx + 1];
-                const cb = sw.chest.data[cIdx + 2];
+                const cr = swTop.chest.data[cIdx];
+                const cg = swTop.chest.data[cIdx + 1];
+                const cb = swTop.chest.data[cIdx + 2];
                 if (Math.max(255 - cr, 255 - cg, 255 - cb) > 16) {
                   tr = cr;
                   tg = cg;
                   tb = cb;
                 }
-              } else if (sw.hasPattern && sw.tile) {
+              } else if (swTop.hasPattern && swTop.tile) {
                 const tx = pingPong(x - 200, 128);
                 const ty = pingPong(y - 165, 128);
                 const tIdx = (ty * 128 + tx) * 4;
-                tr = sw.tile.data[tIdx];
-                tg = sw.tile.data[tIdx + 1];
-                tb = sw.tile.data[tIdx + 2];
+                tr = swTop.tile.data[tIdx];
+                tg = swTop.tile.data[tIdx + 1];
+                tb = swTop.tile.data[tIdx + 2];
               }
 
               const lift = (shade - 0.92) * 16;
-              px[idx] = Math.max(0, Math.min(255, Math.round(tr * shade + lift)));
-              px[idx + 1] = Math.max(0, Math.min(255, Math.round(tg * shade + lift)));
-              px[idx + 2] = Math.max(0, Math.min(255, Math.round(tb * shade + lift)));
+              const nr = Math.max(0, Math.min(255, Math.round(tr * shade + lift)));
+              const ng = Math.max(0, Math.min(255, Math.round(tg * shade + lift)));
+              const nb = Math.max(0, Math.min(255, Math.round(tb * shade + lift)));
+              px[idx] = nr;
+              px[idx + 1] = ng;
+              px[idx + 2] = nb;
+              if (topRenderedCopy && topMask) {
+                topRenderedCopy[idx] = nr;
+                topRenderedCopy[idx + 1] = ng;
+                topRenderedCopy[idx + 2] = nb;
+                topMask[y * W + x] = 1;
+              }
             }
           }
         }
       }
 
-      // 4. RESTORE EXACT ROBBIE FOREGROUND HEAD & BEARD (y=40..160)
+      // 3B. Render `outerItem` (Jacket, Blazer, Coat, Quarter-Zip, Crewneck Sweater, or Hoodie) over `topItem`!
+      if (outerItem) {
+        isLongSleeve = !outerSub.includes('vest');
+
+        if (wearingOpenBlazer) {
+          const swOuter = await getGarmentSwatch(outerItem);
+          const swInner = topItem ? await getGarmentSwatch(topItem) : null;
+          if (cancelled) return;
+          isHeroLongSleeve = outerItem.id === 'drive-8877';
+          longSleeveTpl = blzData;
+          longSleeveRgb = swOuter.rgb;
+          longSleeveRef = 86;
+          const bzPx = blzData.data;
+
+          for (let y = 158; y < 484; y++) {
+            for (let x = 148; x < 492; x++) {
+              if (watchItem && x >= 402 && y > 434) continue;
+              const idx = (y * W + x) * 4;
+              const r = bzPx[idx];
+              const g = bzPx[idx + 1];
+              const b = bzPx[idx + 2];
+              if (Math.max(255 - r, 255 - g, 255 - b) < 20) continue;
+              if ((y < 230 || x < 236 || x > 400) && isSkinPixel(r, g, b)) {
+                px[idx] = r;
+                px[idx + 1] = g;
+                px[idx + 2] = b;
+                continue;
+              }
+              if (y >= 413) {
+                const gapHalf = 18 + Math.max(0, y - 413) * 0.48;
+                if (x >= 319 - gapHalf && x <= 319 + gapHalf && r < 86 && Math.abs(r - b) < 12) {
+                  if (bottomSwatch) {
+                    const gLuma = 0.299 * r + 0.587 * g + 0.114 * b;
+                    const gShade = Math.max(0.36, Math.min(1.25, gLuma / 52));
+                    px[idx] = Math.min(255, Math.round(bottomSwatch.rgb[0] * gShade));
+                    px[idx + 1] = Math.min(255, Math.round(bottomSwatch.rgb[1] * gShade));
+                    px[idx + 2] = Math.min(255, Math.round(bottomSwatch.rgb[2] * gShade));
+                  } else {
+                    px[idx] = r;
+                    px[idx + 1] = g;
+                    px[idx + 2] = b;
+                  }
+                  continue;
+                }
+                if (y > 472 && x >= 242 && x <= 396 && r < 82) continue;
+              }
+
+              const luma = 0.299 * r + 0.587 * g + 0.114 * b;
+              const sampleInnerRgb = (xx: number, yy: number): [number, number, number] => {
+                if (!swInner) return [190, 212, 238];
+                if (swInner.isGraphic && swInner.chest && xx >= 246 && xx < 390 && yy >= 196 && yy < 432) {
+                  const cIdx = ((yy - 196) * 144 + (xx - 246)) * 4;
+                  const cr = swInner.chest.data[cIdx];
+                  const cg = swInner.chest.data[cIdx + 1];
+                  const cb = swInner.chest.data[cIdx + 2];
+                  if (Math.max(255 - cr, 255 - cg, 255 - cb) > 16) return [cr, cg, cb];
+                } else if (swInner.hasPattern && swInner.tile) {
+                  const tx = pingPong(xx - 200, 128);
+                  const ty = pingPong(yy - 165, 128);
+                  const tIdx = (ty * 128 + tx) * 4;
+                  return [
+                    swInner.tile.data[tIdx],
+                    swInner.tile.data[tIdx + 1],
+                    swInner.tile.data[tIdx + 2],
+                  ];
+                }
+                return swInner.rgb;
+              };
+
+              const inTieBox =
+                x >= 299 &&
+                x <= 338 &&
+                y >= 172 &&
+                y <= 403 &&
+                (b - r >= 10 || luma > 210 || (y >= 365 && x >= 299 && x <= 338) || (luma < 68 && b >= r));
+              if (inTieBox) {
+                if (neckwearItem || outerItem.id !== 'drive-8877') {
+                  const bs = sampleInnerRgb(x, y);
+                  px[idx] = Math.min(255, Math.round(bs[0] * 0.94));
+                  px[idx + 1] = Math.min(255, Math.round(bs[1] * 0.94));
+                  px[idx + 2] = Math.min(255, Math.round(bs[2] * 0.94));
+                  continue;
+                }
+                px[idx] = r;
+                px[idx + 1] = g;
+                px[idx + 2] = b;
+                continue;
+              }
+              if (b - r >= 12 && luma > 115 && x > 275 && x < 365 && y < 405) {
+                if (swInner) {
+                  const sShade = Math.max(0.45, Math.min(1.18, luma / 192));
+                  const bs = sampleInnerRgb(x, y);
+                  px[idx] = Math.min(255, Math.round(bs[0] * sShade));
+                  px[idx + 1] = Math.min(255, Math.round(bs[1] * sShade));
+                  px[idx + 2] = Math.min(255, Math.round(bs[2] * sShade));
+                } else {
+                  px[idx] = r;
+                  px[idx + 1] = g;
+                  px[idx + 2] = b;
+                }
+                continue;
+              }
+              if (outerItem.id === 'drive-8877') {
+                px[idx] = r;
+                px[idx + 1] = g;
+                px[idx + 2] = b;
+              } else {
+                const jShade = Math.max(0.38, Math.min(1.38, luma / 86));
+                px[idx] = Math.min(255, Math.round(swOuter.rgb[0] * jShade));
+                px[idx + 1] = Math.min(255, Math.round(swOuter.rgb[1] * jShade));
+                px[idx + 2] = Math.min(255, Math.round(swOuter.rgb[2] * jShade));
+              }
+            }
+          }
+        } else {
+          const outerHeroUrl = !wearingOpenCasualJacket ? HERO_UPPER_URLS[outerItem.id] : undefined;
+          const swOuter = await getGarmentSwatch(outerItem);
+          const heroTpl = outerHeroUrl ? await getTemplateImageData(outerHeroUrl, W, H) : null;
+          if (cancelled) return;
+
+          const srcData = heroTpl ?? qncData;
+          const sPx = srcData.data;
+          isHeroLongSleeve = Boolean(heroTpl);
+          longSleeveTpl = srcData;
+          longSleeveRgb = swOuter.rgb;
+          longSleeveRef = 106;
+
+          const maxOuterY = heroTpl ? 439 : 442;
+          const isVest = outerSub.includes('vest');
+
+          for (let y = 158; y < maxOuterY; y++) {
+            for (let x = 148; x < 492; x++) {
+              if (isVest && (x < 242 || x > 395)) continue;
+              if (watchItem && isLongSleeve && x >= 402 && y > 434) continue;
+
+              let bMul = 1.0;
+              if (!wearingOpenCasualJacket) {
+                const [skipTuck, m] = checkBeltTuck(x, y);
+                if (skipTuck) continue;
+                bMul = m;
+              }
+
+              const dxCenter = Math.abs(x - 318.5);
+              const idx = (y * W + x) * 4;
+
+              // 1) Open Full-Zip Jacket / Coat / Parka / Fleece / Cardigan / Vest: show `topItem` down the open center front!
+              if (wearingOpenCasualJacket && topItem) {
+                const openHalf = y < 192 ? 26.0 - (y - 158) * 0.14 : 21.2 + (y - 192) * 0.028;
+                if (dxCenter < openHalf) {
+                  const edgeDist = openHalf - dxCenter;
+                  if (edgeDist < 4.5 && x >= 236 && x <= 402) {
+                    const shFactor = 0.8 + 0.2 * (edgeDist / 4.5);
+                    px[idx] = Math.round(px[idx] * shFactor);
+                    px[idx + 1] = Math.round(px[idx + 1] * shFactor);
+                    px[idx + 2] = Math.round(px[idx + 2] * shFactor);
+                  }
+                  continue;
+                }
+              }
+
+              // 2) Quarter-Zip Pullover: leave V-placket open showing `topItem` collar & chest V-wedge!
+              if (isQuarterZipOuter && topItem && layerStyleOverride !== 'closed' && y <= 236) {
+                const vHalf = Math.max(0.8, (236 - y) * 0.34);
+                if (dxCenter < vHalf) {
+                  const edgeDist = vHalf - dxCenter;
+                  if (edgeDist < 3.0) {
+                    const shFactor = 0.82 + 0.18 * (edgeDist / 3.0);
+                    px[idx] = Math.round(px[idx] * shFactor);
+                    px[idx + 1] = Math.round(px[idx + 1] * shFactor);
+                    px[idx + 2] = Math.round(px[idx + 2] * shFactor);
+                  }
+                  continue;
+                }
+              }
+
+              // 3) Pullover Crewneck / Fair Isle / Cashmere / Hoodie over `topItem`: keep neckline opening clear for under-shirt!
+              if (!wearingOpenCasualJacket && !isQuarterZipOuter && topItem && y < 189) {
+                if (((x - 318) / 26.5) ** 2 + ((y - 166) / 19) ** 2 <= 1) continue;
+              }
+
+              const r = sPx[idx];
+              const g = sPx[idx + 1];
+              const b = sPx[idx + 2];
+              if (Math.max(255 - r, 255 - g, 255 - b) < 20) continue;
+
+              const inSkinRegion = (y < 232 && x >= 280 && x <= 356) || x < 236 || x > 400;
+              if (inSkinRegion && isSkinPixel(r, g, b)) {
+                px[idx] = r;
+                px[idx + 1] = g;
+                px[idx + 2] = b;
+                continue;
+              }
+
+              if (y > 438 && x >= 234 && x <= 410 && !wearingOpenCasualJacket) continue;
+
+              let nr: number;
+              let ng: number;
+              let nb: number;
+
+              if (heroTpl) {
+                if (
+                  y > 428 &&
+                  x >= 236 &&
+                  x <= 406 &&
+                  0.299 * r + 0.587 * g + 0.114 * b < 85 &&
+                  (outerItem.id === 'drive-9109' || outerItem.id === 'drive-9110')
+                ) {
+                  continue;
+                }
+                nr = Math.min(255, Math.round(r * bMul));
+                ng = Math.min(255, Math.round(g * bMul));
+                nb = Math.min(255, Math.round(b * bMul));
+              } else {
+                const luma = 0.299 * r + 0.587 * g + 0.114 * b;
+                const shade = Math.max(0.38, Math.min(1.22, luma / 106)) * bMul;
+                let tr = swOuter.rgb[0];
+                let tg = swOuter.rgb[1];
+                let tb = swOuter.rgb[2];
+                if (swOuter.hasPattern && swOuter.tile) {
+                  const tx = pingPong(x - 200, 128);
+                  const ty = pingPong(y - 165, 128);
+                  const tIdx = (ty * 128 + tx) * 4;
+                  tr = swOuter.tile.data[tIdx];
+                  tg = swOuter.tile.data[tIdx + 1];
+                  tb = swOuter.tile.data[tIdx + 2];
+                }
+                const lift = (shade - 0.92) * 16;
+                nr = Math.max(0, Math.min(255, Math.round(tr * shade + lift)));
+                ng = Math.max(0, Math.min(255, Math.round(tg * shade + lift)));
+                nb = Math.max(0, Math.min(255, Math.round(tb * shade + lift)));
+              }
+
+              // 3D folded placket highlight & brushed-metal zipper track on Open Jackets & Quarter-Zips!
+              if (wearingOpenCasualJacket && topItem) {
+                const openHalf = y < 192 ? 26.0 - (y - 158) * 0.14 : 21.2 + (y - 192) * 0.028;
+                const placketDist = dxCenter - openHalf;
+                if (placketDist >= 0 && placketDist <= 1.4 && y >= 182) {
+                  const zMod = y % 3 === 0 ? 185 : 132;
+                  nr = Math.round(nr * 0.45 + zMod * 0.55);
+                  ng = Math.round(ng * 0.45 + zMod * 0.55);
+                  nb = Math.round(nb * 0.45 + zMod * 0.55);
+                } else if (placketDist > 1.4 && placketDist <= 4.8) {
+                  const bevel = placketDist < 3.4 ? 1.12 : 0.84;
+                  nr = Math.min(255, Math.round(nr * bevel));
+                  ng = Math.min(255, Math.round(ng * bevel));
+                  nb = Math.min(255, Math.round(nb * bevel));
+                }
+              } else if (isQuarterZipOuter && y <= 238) {
+                const vHalf =
+                  topItem && layerStyleOverride !== 'closed' ? Math.max(0, (236 - y) * 0.34) : 0;
+                const placketDist = dxCenter - vHalf;
+                if (placketDist >= 0 && placketDist <= 1.5 && y >= 174) {
+                  const zMod = y % 3 === 0 ? 190 : 135;
+                  nr = Math.round(nr * 0.4 + zMod * 0.6);
+                  ng = Math.round(ng * 0.4 + zMod * 0.6);
+                  nb = Math.round(nb * 0.4 + zMod * 0.6);
+                } else if (placketDist > 1.5 && placketDist <= 4.5 && y >= 170) {
+                  const bevel = placketDist < 3.2 ? 1.14 : 0.84;
+                  nr = Math.min(255, Math.round(nr * bevel));
+                  ng = Math.min(255, Math.round(ng * bevel));
+                  nb = Math.min(255, Math.round(nb * bevel));
+                }
+              }
+
+              px[idx] = nr;
+              px[idx + 1] = ng;
+              px[idx + 2] = nb;
+            }
+          }
+
+          // 4) Collared Shirt / Polo Collar Points & Wrist Cuff Peek over Pullover Sweaters / Quarter-Zips!
+          if (topItem && topRenderedCopy && topMask && !wearingOpenCasualJacket) {
+            const topSub = `${topItem.subcategory} ${topItem.name}`.toLowerCase();
+            const topIsTee = topSub.includes('t-shirt') || topSub.includes('tee');
+            const topIsLongShirt = !topIsTee && !topSub.includes('polo');
+
+            if (!topIsTee) {
+              const oxPx = oxfData.data;
+              for (let cy = 156; cy < 193; cy++) {
+                for (let cx = 283; cx < 354; cx++) {
+                  if (!topMask[cy * W + cx]) continue;
+                  if (((cx - 318) / 32) ** 2 + ((cy - 171) / 19.5) ** 2 > 1) continue;
+                  const oIdx = (cy * W + cx) * 4;
+                  if (isSkinPixel(oxPx[oIdx], oxPx[oIdx + 1], oxPx[oIdx + 2])) continue;
+                  if (cy > 178 && (cx < 291 || cx > 345)) continue;
+                  px[oIdx] = topRenderedCopy[oIdx];
+                  px[oIdx + 1] = topRenderedCopy[oIdx + 1];
+                  px[oIdx + 2] = topRenderedCopy[oIdx + 2];
+                  if (cy >= 184 && cy + 2 < H && !isQuarterZipOuter) {
+                    const sIdx = ((cy + 2) * W + cx) * 4;
+                    px[sIdx] = Math.round(px[sIdx] * 0.86);
+                    px[sIdx + 1] = Math.round(px[sIdx + 1] * 0.86);
+                    px[sIdx + 2] = Math.round(px[sIdx + 2] * 0.86);
+                  }
+                }
+              }
+            }
+
+            if (topIsLongShirt && !isVest) {
+              const swTop = await getGarmentSwatch(topItem);
+              if (cancelled) return;
+              const oxPx = oxfData.data;
+              for (let wy = 439; wy < 444; wy++) {
+                for (let wx = 196; wx < 442; wx++) {
+                  if (wx >= 232 && wx < 406) continue;
+                  if (watchItem && wx >= 402) continue;
+                  const oIdx = (wy * W + wx) * 4;
+                  const or0 = oxPx[oIdx];
+                  const og0 = oxPx[oIdx + 1];
+                  const ob0 = oxPx[oIdx + 2];
+                  if (
+                    Math.max(255 - or0, 255 - og0, 255 - ob0) > 24 &&
+                    !isSkinPixel(or0, og0, ob0)
+                  ) {
+                    const sh = Math.max(
+                      0.5,
+                      Math.min(1.18, (0.299 * or0 + 0.587 * og0 + 0.114 * ob0) / 232),
+                    );
+                    px[oIdx] = Math.min(255, Math.round(swTop.rgb[0] * sh));
+                    px[oIdx + 1] = Math.min(255, Math.round(swTop.rgb[1] * sh));
+                    px[oIdx + 2] = Math.min(255, Math.round(swTop.rgb[2] * sh));
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+
+      // Restore clean bare left wrist below y=434 when wearing a watch/bracelet with a hero long-sleeve or blazer!
       const bPx = baseData.data;
+      if (watchItem && isHeroLongSleeve) {
+        for (let gy = 435; gy < 464; gy++) {
+          for (let gx = 402; gx < 448; gx++) {
+            const idx = (gy * W + gx) * 4;
+            px[idx] = bPx[idx];
+            px[idx + 1] = bPx[idx + 1];
+            px[idx + 2] = bPx[idx + 2];
+          }
+        }
+      }
+
+      // 4. RESTORE EXACT ROBBIE FOREGROUND HEAD & BEARD (y=40..160)
       for (let y = 40; y < 161; y++) {
         for (let x = 274; x < 364; x++) {
           const idx = (y * W + x) * 4;
@@ -1028,10 +1561,341 @@ export const TryOn3DView: React.FC<TryOn3DViewProps> = ({
         }
       }
 
+      // 5. PHOTOREALISTIC 3D STUDIO BELT, WATCH/BRACELET & EYEWEAR SPRITES (Pixel-Level Compositing)
+      // 5a. Studio Belt (`acc_belt.png`: curved anatomical waist + 3D trouser-matched belt loops + silver buckle)
+      if (beltItem) {
+        if (!wearingOpenBlazer && !wearingOpenCasualJacket) {
+          for (let gy = 388; gy < 438; gy++) {
+            for (let gx = 235; gx < 404; gx++) {
+              if (gx >= 250 && gx < 389) continue;
+              const idx = (gy * W + gx) * 4;
+              if (!isSkinPixel(bPx[idx], bPx[idx + 1], bPx[idx + 2])) {
+                px[idx] = 255;
+                px[idx + 1] = 255;
+                px[idx + 2] = 255;
+              }
+            }
+          }
+        }
+
+        const strapRgb = hexToRgb(beltItem.colorHex);
+        const beltTxt = `${beltItem.subcategory} ${beltItem.name} ${beltItem.material}`.toLowerCase();
+        const isWovenBelt = beltTxt.includes('woven') || beltTxt.includes('braid');
+
+        for (let dy = 0; dy < BH; dy++) {
+          const gy = BY0 + dy;
+          for (let dx = 0; dx < BW; dx++) {
+            const gx = BX0 + dx;
+            const sIdx = (dy * BW + dx) * 4;
+            let a = bSpPx[sIdx + 3] / 255;
+            if (a < 0.01) continue;
+
+            if (wearingOpenBlazer) {
+              if (gy > 420) continue;
+              const distGap = Math.min(gx - 297, 340 - gx);
+              if (distGap <= 0) continue;
+              a *= Math.min(1, distGap / 3);
+            } else if (wearingOpenCasualJacket && topItem) {
+              if (gy <= 441) {
+                const openHalf = 21.2 + (gy - 192) * 0.028;
+                const distGap = openHalf - Math.abs(gx - 318.5);
+                if (distGap <= -2) continue;
+                a *= Math.max(0, Math.min(1, (distGap + 2) / 3));
+              }
+            }
+
+            const sr = bSpPx[sIdx];
+            const sg = bSpPx[sIdx + 1];
+            const sb = bSpPx[sIdx + 2];
+            const mIdx = ((BH + dy) * BW + dx) * 4;
+            const mr = bSpPx[mIdx] / 255;
+            const mg = bSpPx[mIdx + 1] / 255;
+            const mb = bSpPx[mIdx + 2] / 255;
+            const sluma = 0.299 * sr + 0.587 * sg + 0.114 * sb;
+
+            let strapSh = Math.max(0.32, Math.min(1.38, sluma / 106));
+            if (isWovenBelt) {
+              const weave = Math.sin((gx + gy) * 1.35) * Math.sin((gx - gy) * 1.35);
+              strapSh *= 1 + 0.12 * weave;
+            }
+            const spec = !isWovenBelt ? Math.max(0, (sluma - 135) * 0.45) : 0;
+            const rSt = Math.min(255, strapRgb[0] * strapSh + spec);
+            const gSt = Math.min(255, strapRgb[1] * strapSh + spec);
+            const bSt = Math.min(255, strapRgb[2] * strapSh + spec);
+
+            let rTr = sr;
+            let gTr = sg;
+            let bTr = sb;
+            if (bottomSwatch) {
+              const trRef = wearingShorts ? 104 : 108;
+              const trSh = Math.max(0.34, Math.min(1.26, sluma / trRef));
+              let baseTrR = bottomSwatch.rgb[0];
+              let baseTrG = bottomSwatch.rgb[1];
+              let baseTrB = bottomSwatch.rgb[2];
+              if (bottomSwatch.hasPattern && bottomSwatch.tile) {
+                const tx = pingPong(gx - 215, 128);
+                const ty = pingPong(gy - 384, 128);
+                const tIdx = (ty * 128 + tx) * 4;
+                baseTrR = bottomSwatch.tile.data[tIdx];
+                baseTrG = bottomSwatch.tile.data[tIdx + 1];
+                baseTrB = bottomSwatch.tile.data[tIdx + 2];
+              }
+              rTr = Math.min(255, baseTrR * trSh);
+              gTr = Math.min(255, baseTrG * trSh);
+              bTr = Math.min(255, baseTrB * trSh);
+            }
+
+            const wSum = Math.max(1e-4, mr + mg + mb);
+            const fr = (mr * rSt + mg * rTr + mb * sr) / wSum;
+            const fg = (mr * gSt + mg * gTr + mb * sg) / wSum;
+            const fb = (mr * bSt + mg * bTr + mb * sb) / wSum;
+
+            const dIdx = (gy * W + gx) * 4;
+            px[dIdx] = Math.round(px[dIdx] * (1 - a) + fr * a);
+            px[dIdx + 1] = Math.round(px[dIdx + 1] * (1 - a) + fg * a);
+            px[dIdx + 2] = Math.round(px[dIdx + 2] * (1 - a) + fb * a);
+          }
+        }
+      }
+
+      // 5b. Studio Watch / Bracelet (`acc_watch.png` & `acc_bracelet.png` + realistic long-sleeve cuff overlap)
+      if (watchItem) {
+        const wSub = `${watchItem.subcategory} ${watchItem.name}`.toLowerCase();
+        const isBracelet =
+          wSub.includes('bracelet') ||
+          wSub.includes('cuff') ||
+          wSub.includes('shackle') ||
+          wSub.includes('rope');
+        const sp = isBracelet ? bracSprite : watchSprite;
+        const spPx = sp.data;
+        const WX0 = 400;
+        const WY0 = isBracelet ? 420 : 414;
+        const WWp = sp.width;
+        const WHp = Math.floor(sp.height / 2);
+        const shiftY = isLongSleeve ? 6 : 0;
+        const bandRgb = hexToRgb(watchItem.colorHex);
+        const isGreenDial = wSub.includes('green');
+        const isBlackCase = wSub.includes('black case');
+
+        for (let dy = 0; dy < WHp; dy++) {
+          const gy = WY0 + dy + shiftY;
+          if (gy >= H) continue;
+          for (let dx = 0; dx < WWp; dx++) {
+            const gx = WX0 + dx;
+            if (gx >= W) continue;
+            const sIdx = (dy * WWp + dx) * 4;
+            const a = spPx[sIdx + 3] / 255;
+            if (a < 0.01) continue;
+
+            const sr = spPx[sIdx];
+            const sg = spPx[sIdx + 1];
+            const sb = spPx[sIdx + 2];
+            const mIdx = ((WHp + dy) * WWp + dx) * 4;
+            const mr = spPx[mIdx] / 255;
+            const mg = spPx[mIdx + 1] / 255;
+            const mb = spPx[mIdx + 2] / 255;
+            const sluma = 0.299 * sr + 0.587 * sg + 0.114 * sb;
+
+            let fr: number;
+            let fg: number;
+            let fb: number;
+
+            if (isBracelet) {
+              const cordSh = Math.max(0.32, Math.min(1.45, sluma / 62));
+              const rC = Math.min(255, bandRgb[0] * cordSh);
+              const gC = Math.min(255, bandRgb[1] * cordSh);
+              const bC = Math.min(255, bandRgb[2] * cordSh);
+              const wSum = Math.max(1e-4, mr + mb);
+              fr = (mr * rC + mb * sr) / wSum;
+              fg = (mr * gC + mb * sg) / wSum;
+              fb = (mr * bC + mb * sb) / wSum;
+            } else {
+              const stSh = Math.max(0.34, Math.min(1.38, sluma / 88));
+              const rS = Math.min(255, bandRgb[0] * stSh);
+              const gS = Math.min(255, bandRgb[1] * stSh);
+              const bS = Math.min(255, bandRgb[2] * stSh);
+
+              let rD = sr;
+              let gD = sg;
+              let bD = sb;
+              if (isGreenDial) {
+                const dSh = Math.max(0.55, Math.min(1.35, sluma / 228));
+                const glint = Math.max(0, (sluma - 242) * 3.2);
+                rD = Math.min(255, 26 * dSh + glint);
+                gD = Math.min(255, 68 * dSh + glint);
+                bD = Math.min(255, 49 * dSh + glint);
+              } else if (isBlackCase) {
+                const dSh = Math.max(0.5, Math.min(1.35, sluma / 228));
+                const glint = Math.max(0, (sluma - 243) * 3.0);
+                rD = Math.min(255, 32 * dSh + glint);
+                gD = Math.min(255, 35 * dSh + glint);
+                bD = Math.min(255, 40 * dSh + glint);
+              }
+
+              let rM = sr;
+              let gM = sg;
+              let bM = sb;
+              if (isBlackCase && sluma > 85) {
+                const cSh = Math.max(0.28, Math.min(1.25, sluma / 185));
+                rM = 44 * cSh;
+                gM = 46 * cSh;
+                bM = 52 * cSh;
+              }
+
+              const wSum = Math.max(1e-4, mr + mg + mb);
+              fr = (mr * rS + mg * rD + mb * rM) / wSum;
+              fg = (mr * gS + mg * gD + mb * gM) / wSum;
+              fb = (mr * bS + mg * bD + mb * bM) / wSum;
+            }
+
+            const dIdx = (gy * W + gx) * 4;
+            px[dIdx] = Math.round(px[dIdx] * (1 - a) + fr * a);
+            px[dIdx + 1] = Math.round(px[dIdx + 1] * (1 - a) + fg * a);
+            px[dIdx + 2] = Math.round(px[dIdx + 2] * (1 - a) + fb * a);
+          }
+        }
+
+        // Long-sleeve cuff rests cleanly at the upper watch lug (y=433) with a soft 2px cuff shadow onto the watch!
+        if (isLongSleeve && longSleeveTpl) {
+          const cPx = longSleeveTpl.data;
+          for (let gy = 414; gy <= 434; gy++) {
+            for (let gx = 402; gx < 444; gx++) {
+              const cIdx = (gy * W + gx) * 4;
+              const cr = cPx[cIdx];
+              const cg = cPx[cIdx + 1];
+              const cb = cPx[cIdx + 2];
+              if (Math.max(255 - cr, 255 - cg, 255 - cb) < 22 || isSkinPixel(cr, cg, cb)) continue;
+              if (gy <= 433) {
+                if (isHeroLongSleeve) {
+                  px[cIdx] = cr;
+                  px[cIdx + 1] = cg;
+                  px[cIdx + 2] = cb;
+                } else if (longSleeveRgb) {
+                  const luma = 0.299 * cr + 0.587 * cg + 0.114 * cb;
+                  const sh = Math.max(0.38, Math.min(1.22, luma / longSleeveRef));
+                  const lift = (sh - 0.92) * 16;
+                  px[cIdx] = Math.max(0, Math.min(255, Math.round(longSleeveRgb[0] * sh + lift)));
+                  px[cIdx + 1] = Math.max(0, Math.min(255, Math.round(longSleeveRgb[1] * sh + lift)));
+                  px[cIdx + 2] = Math.max(0, Math.min(255, Math.round(longSleeveRgb[2] * sh + lift)));
+                }
+              } else {
+                px[cIdx] = Math.round(px[cIdx] * 0.8);
+                px[cIdx + 1] = Math.round(px[cIdx + 1] * 0.8);
+                px[cIdx + 2] = Math.round(px[cIdx + 2] * 0.8);
+                const nIdx = ((gy + 1) * W + gx) * 4;
+                px[nIdx] = Math.round(px[nIdx] * 0.9);
+                px[nIdx + 1] = Math.round(px[nIdx + 1] * 0.9);
+                px[nIdx + 2] = Math.round(px[nIdx + 2] * 0.9);
+              }
+            }
+          }
+        }
+      }
+
+      // 5c. Studio Sunglasses & Optical Eyeglasses (`acc_sunglasses.png` & `acc_eyeglasses.png`)
+      if (eyewearItem) {
+        const eSub = `${eyewearItem.subcategory} ${eyewearItem.name} ${eyewearItem.color}`.toLowerCase();
+        const isOptical = eSub.includes('eyeglass') || eSub.includes('optical');
+        const isTortoise = eSub.includes('tortoise') || eSub.includes('amber');
+        const isTranslucentGrey =
+          !isOptical && (eSub.includes('translucent') || eSub.includes('grey') || eSub.includes('gray'));
+        const sp = isOptical ? eyeSprite : sunSprite;
+        const spPx = sp.data;
+        const EX0 = 274;
+        const EY0 = 78;
+        const EWp = sp.width;
+        const EHp = Math.floor(sp.height / 2);
+        const fRgb = hexToRgb(eyewearItem.colorHex);
+
+        for (let dy = 0; dy < EHp; dy++) {
+          const gy = EY0 + dy;
+          for (let dx = 0; dx < EWp; dx++) {
+            const gx = EX0 + dx;
+            const sIdx = (dy * EWp + dx) * 4;
+            let a = spPx[sIdx + 3] / 255;
+            if (a < 0.01) continue;
+
+            const sr = spPx[sIdx];
+            const sg = spPx[sIdx + 1];
+            const sb = spPx[sIdx + 2];
+            const mIdx = ((EHp + dy) * EWp + dx) * 4;
+            const mr = spPx[mIdx] / 255;
+            const mg = spPx[mIdx + 1] / 255;
+            const mb = spPx[mIdx + 2] / 255;
+            const sluma = 0.299 * sr + 0.587 * sg + 0.114 * sb;
+
+            let fr: number;
+            let fg: number;
+            let fb: number;
+
+            if (isOptical) {
+              const fSh = Math.max(0.35, Math.min(1.55, sluma / 58));
+              let tr: number;
+              let tg: number;
+              let tb: number;
+              if (isTortoise) {
+                const mottle =
+                  0.5 + 0.5 * Math.sin(gx * 0.65 + gy * 0.45) * Math.cos(gx * 0.35 - gy * 0.7);
+                tr = (52 + 68 * mottle) * fSh;
+                tg = (30 + 38 * mottle) * fSh;
+                tb = (16 + 16 * mottle) * fSh;
+              } else {
+                tr = fRgb[0] * fSh;
+                tg = fRgb[1] * fSh;
+                tb = fRgb[2] * fSh;
+              }
+              const spec = Math.max(0, (sluma - 105) * 0.55);
+              const wSum = Math.max(1e-4, mr + mb);
+              fr = (mr * Math.min(255, tr + spec) + mb * sr) / wSum;
+              fg = (mr * Math.min(255, tg + spec) + mb * sg) / wSum;
+              fb = (mr * Math.min(255, tb + spec) + mb * sb) / wSum;
+            } else {
+              const fSh = Math.max(0.35, Math.min(1.65, sluma / 46));
+              const spec = Math.max(0, (sluma - 95) * 0.7);
+              let rF: number;
+              let gF: number;
+              let bF: number;
+              let rL = sr;
+              let gL = sg;
+              let bL = sb;
+
+              if (isTortoise) {
+                const mottle =
+                  0.5 + 0.5 * Math.sin(gx * 0.58 + gy * 0.42) * Math.cos(gx * 0.32 - gy * 0.62);
+                rF = Math.min(255, (48 + 74 * mottle) * fSh + spec);
+                gF = Math.min(255, (27 + 42 * mottle) * fSh + spec);
+                bF = Math.min(255, (14 + 16 * mottle) * fSh + spec);
+                rL = Math.min(255, sr * 1.14 + 9);
+                gL = Math.min(255, sg * 1.02 + 4);
+                bL = Math.min(255, sb * 0.88);
+              } else if (isTranslucentGrey) {
+                rF = Math.min(255, 88 * fSh + spec + 14);
+                gF = Math.min(255, 92 * fSh + spec + 15);
+                bF = Math.min(255, 100 * fSh + spec + 18);
+                a *= 1 - 0.18 * mr;
+              } else {
+                rF = Math.min(255, Math.max(24, fRgb[0]) * fSh + spec);
+                gF = Math.min(255, Math.max(25, fRgb[1]) * fSh + spec);
+                bF = Math.min(255, Math.max(28, fRgb[2]) * fSh + spec);
+              }
+
+              const wSum = Math.max(1e-4, mr + mg + mb);
+              fr = (mr * rF + mg * rL + mb * sr) / wSum;
+              fg = (mr * gF + mg * gL + mb * sg) / wSum;
+              fb = (mr * bF + mg * bL + mb * sb) / wSum;
+            }
+
+            const dIdx = (gy * W + gx) * 4;
+            px[dIdx] = Math.round(px[dIdx] * (1 - a) + fr * a);
+            px[dIdx + 1] = Math.round(px[dIdx + 1] * (1 - a) + fg * a);
+            px[dIdx + 2] = Math.round(px[dIdx + 2] * (1 - a) + fb * a);
+          }
+        }
+      }
+
       ctx.putImageData(out, 0, 0);
 
-      // 5. STUDIO ACCESSORIES ON CALIBRATED ROBBIE LANDMARKS
-      // 5a. Pool Slides / Sandals
+      // 6. CANVAS OVERLAYS FOR POOL SLIDES, NECKWEAR & HATS
       if (shoesItem) {
         const shoeSub = `${shoesItem.subcategory} ${shoesItem.name}`.toLowerCase();
         if (shoeSub.includes('slide') || shoeSub.includes('sandal') || shoeSub.includes('flip')) {
@@ -1058,7 +1922,6 @@ export const TryOn3DView: React.FC<TryOn3DViewProps> = ({
         }
       }
 
-      // 5b. Necktie / Bow Tie at collar knot (318, 177)
       if (neckwearItem) {
         const nSub = `${neckwearItem.subcategory} ${neckwearItem.name}`.toLowerCase();
         const sw = await getGarmentSwatch(neckwearItem);
@@ -1086,7 +1949,7 @@ export const TryOn3DView: React.FC<TryOn3DViewProps> = ({
           ctx.roundRect(313, 175, 10, 10, 3);
           ctx.fill();
         } else if (!nSub.includes('pocket')) {
-          const botTieY = wearingOpenBlazer ? 418 : 382;
+          const botTieY = wearingOpenBlazer || wearingOpenCasualJacket ? 396 : 382;
           ctx.fillStyle = fillCol;
           ctx.beginPath();
           ctx.moveTo(311, 174);
@@ -1115,142 +1978,6 @@ export const TryOn3DView: React.FC<TryOn3DViewProps> = ({
         ctx.restore();
       }
 
-      // 5c. Belt along trouser waistband (clipped inside open blazer gap when wearing blazer!)
-      if (beltItem) {
-        const bRgb = hexToRgb(beltItem.colorHex);
-        const grad = ctx.createLinearGradient(0, 435, 0, 447);
-        grad.addColorStop(
-          0,
-          `rgb(${Math.min(255, bRgb[0] + 22)}, ${Math.min(255, bRgb[1] + 22)}, ${Math.min(255, bRgb[2] + 22)})`,
-        );
-        grad.addColorStop(0.5, `rgb(${bRgb[0]}, ${bRgb[1]}, ${bRgb[2]})`);
-        grad.addColorStop(
-          1,
-          `rgb(${Math.max(0, bRgb[0] - 24)}, ${Math.max(0, bRgb[1] - 24)}, ${Math.max(0, bRgb[2] - 24)})`,
-        );
-        const bx0 = wearingOpenBlazer ? 299 : 243;
-        const bw = wearingOpenBlazer ? 39 : 156;
-        ctx.save();
-        ctx.fillStyle = grad;
-        ctx.beginPath();
-        ctx.roundRect(bx0, 435, bw, 11.5, 2.5);
-        ctx.fill();
-        ctx.strokeStyle = '#d4d8de';
-        ctx.lineWidth = 2.4;
-        ctx.beginPath();
-        ctx.roundRect(311, 434, 16, 13.5, 2.5);
-        ctx.stroke();
-        ctx.beginPath();
-        ctx.moveTo(319, 440.8);
-        ctx.lineTo(326, 440.8);
-        ctx.stroke();
-        ctx.restore();
-      }
-
-      // 5d. Watch / Bracelet on Left Wrist (x=419.5, wy=434 short sleeves / 446 long sleeves)
-      if (watchItem) {
-        const wSub = `${watchItem.subcategory} ${watchItem.name}`.toLowerCase();
-        const strapRgb = hexToRgb(watchItem.colorHex);
-        const isShortSleeve =
-          !primaryUpper ||
-          upSubAll.includes('polo') ||
-          upSubAll.includes('t-shirt') ||
-          upSubAll.includes('tee');
-        const wy = isShortSleeve ? 434 : 446;
-        ctx.save();
-        ctx.shadowColor = 'rgba(0,0,0,0.22)';
-        ctx.shadowBlur = 2;
-        ctx.fillStyle = `rgb(${strapRgb[0]}, ${strapRgb[1]}, ${strapRgb[2]})`;
-        ctx.beginPath();
-        ctx.roundRect(408, wy - 3.5, 23, 7, 2.5);
-        ctx.fill();
-
-        if (!wSub.includes('bracelet') && !wSub.includes('cuff')) {
-          const dialColor = wSub.includes('green')
-            ? '#1e4231'
-            : wSub.includes('black case')
-              ? '#1e2024'
-              : '#f6f6f3';
-          const bezelColor = wSub.includes('black case') ? '#26282c' : '#d8dce2';
-          ctx.fillStyle = dialColor;
-          ctx.strokeStyle = bezelColor;
-          ctx.lineWidth = 2;
-          ctx.beginPath();
-          ctx.arc(419.5, wy, 7, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.stroke();
-          ctx.strokeStyle = dialColor === '#f6f6f3' ? '#202124' : '#e8eaed';
-          ctx.lineWidth = 1.1;
-          ctx.beginPath();
-          ctx.moveTo(419.5, wy);
-          ctx.lineTo(419.5, wy - 4);
-          ctx.moveTo(419.5, wy);
-          ctx.lineTo(422.8, wy + 1.2);
-          ctx.stroke();
-        } else {
-          ctx.fillStyle = '#c8ccd2';
-          ctx.beginPath();
-          ctx.roundRect(417, wy - 4, 5, 8, 1.5);
-          ctx.fill();
-        }
-        ctx.restore();
-      }
-
-      // 5e. Glasses & Sunglasses centered on Robbie's exact pupils (L=304,y=99; R=329,y=98)
-      if (eyewearItem) {
-        const eSub = `${eyewearItem.subcategory} ${eyewearItem.name}`.toLowerCase();
-        const isOptical = eSub.includes('eyeglass') || eSub.includes('optical');
-        const fRgb = hexToRgb(eyewearItem.colorHex);
-        const frameCol = `rgb(${fRgb[0]}, ${fRgb[1]}, ${fRgb[2]})`;
-
-        ctx.save();
-        ctx.shadowColor = 'rgba(0,0,0,0.18)';
-        ctx.shadowBlur = 2;
-        ctx.shadowOffsetY = 1;
-
-        const lensFill = isOptical
-          ? 'rgba(210, 232, 248, 0.16)'
-          : eSub.includes('tortoise')
-            ? 'rgba(38, 28, 20, 0.82)'
-            : 'rgba(20, 23, 27, 0.84)';
-
-        ctx.fillStyle = lensFill;
-        ctx.strokeStyle = frameCol;
-        ctx.lineWidth = isOptical ? 2.1 : 2.6;
-
-        ctx.beginPath();
-        ctx.roundRect(291.5, 92, 22.5, 14, [3, 3, 6, 5]);
-        ctx.fill();
-        ctx.stroke();
-
-        ctx.beginPath();
-        ctx.roundRect(319, 92, 22.5, 14, [3, 3, 5, 6]);
-        ctx.fill();
-        ctx.stroke();
-
-        ctx.shadowColor = 'transparent';
-        ctx.lineWidth = 2.4;
-        ctx.beginPath();
-        ctx.moveTo(314, 95.8);
-        ctx.quadraticCurveTo(316.5, 94.2, 319, 95.8);
-        ctx.moveTo(285, 95.5);
-        ctx.lineTo(291.5, 95.5);
-        ctx.moveTo(341.5, 95.5);
-        ctx.lineTo(348, 95.5);
-        ctx.stroke();
-
-        ctx.strokeStyle = isOptical ? 'rgba(255,255,255,0.45)' : 'rgba(255,255,255,0.26)';
-        ctx.lineWidth = 1.5;
-        ctx.beginPath();
-        ctx.moveTo(296, 103.5);
-        ctx.lineTo(304, 94.5);
-        ctx.moveTo(323.5, 103.5);
-        ctx.lineTo(331.5, 94.5);
-        ctx.stroke();
-        ctx.restore();
-      }
-
-      // 5f. Baseball Cap / Beanie seated snugly on Robbie's calibrated crown
       if (hatItem) {
         const hSub = `${hatItem.subcategory} ${hatItem.name}`.toLowerCase();
         const hRgb = hexToRgb(hatItem.colorHex);
@@ -1295,22 +2022,26 @@ export const TryOn3DView: React.FC<TryOn3DViewProps> = ({
     fit,
     mode,
     activeLookId,
+    layerStyleOverride,
     selectedSlots,
     itemsById,
     loadImage,
     getTemplateImageData,
+    getNativeSpriteData,
     getGarmentSwatch,
   ]);
 
   const handleZoomCurrentTryOn = useCallback(() => {
     if (owner === 'robbie' && mode === 'studio') {
       const look = STUDIO_LOOKS.find((l) => l.id === activeLookId) ?? STUDIO_LOOKS[0];
-      onZoomImage({
-        src: look.url,
-        title: look.title,
-        subtitle: look.subtitle,
-      });
-      return;
+      if (look.url) {
+        onZoomImage({
+          src: look.url,
+          title: look.title,
+          subtitle: look.subtitle,
+        });
+        return;
+      }
     }
     const canvas = canvasRef.current;
     if (!canvas) return;
@@ -1325,6 +2056,31 @@ export const TryOn3DView: React.FC<TryOn3DViewProps> = ({
       // ignore
     }
   }, [owner, mode, activeLookId, onZoomImage]);
+
+  const compatibleGroups = useMemo(() => {
+    const rawGroups = getCompatibleRecommendationsBySlot(items, selectedSlots, SLOT_TABS, palette);
+    const q = slotSearch.trim().toLowerCase();
+    return rawGroups
+      .map((g) => ({
+        ...g,
+        matches: g.matches.filter((m) => {
+          if (bestColorsOnly && !paletteMatches.has(m.item.id)) return false;
+          if (!q) return true;
+          return (
+            m.item.name.toLowerCase().includes(q) ||
+            m.item.designer.toLowerCase().includes(q) ||
+            m.item.color.toLowerCase().includes(q) ||
+            m.item.subcategory.toLowerCase().includes(q)
+          );
+        }),
+      }))
+      .filter((g) => g.matches.length > 0);
+  }, [items, selectedSlots, palette, slotSearch, bestColorsOnly, paletteMatches]);
+
+  const totalCompatibleCount = useMemo(
+    () => compatibleGroups.reduce((acc, g) => acc + g.matches.length, 0),
+    [compatibleGroups],
+  );
 
   const slotCandidates = useMemo(() => {
     const q = slotSearch.trim().toLowerCase();
@@ -1352,6 +2108,23 @@ export const TryOn3DView: React.FC<TryOn3DViewProps> = ({
     return list;
   }, [selectedSlots, itemsById]);
 
+  const filteredStudioLooks = useMemo(
+    () =>
+      STUDIO_LOOKS.filter((look) => {
+        if (studioWeatherFilter !== 'All' && look.weather !== studioWeatherFilter) return false;
+        if (studioFormalityFilter !== 'All' && look.formality !== studioFormalityFilter) {
+          return false;
+        }
+        return true;
+      }),
+    [studioWeatherFilter, studioFormalityFilter],
+  );
+
+  const savedOutfitNames = useMemo(
+    () => new Set(savedOutfits.map((o) => o.name.trim().toLowerCase())),
+    [savedOutfits],
+  );
+
   const filteredSavedOutfits = useMemo(
     () =>
       savedOutfits.filter((o) =>
@@ -1364,7 +2137,12 @@ export const TryOn3DView: React.FC<TryOn3DViewProps> = ({
     e.preventDefault();
     const trimmed = newOutfitName.trim();
     if (!trimmed) return;
-    onSaveOutfit(trimmed, newOutfitOccasion);
+    if (mode === 'studio') {
+      const look = STUDIO_LOOKS.find((l) => l.id === activeLookId) ?? STUDIO_LOOKS[0];
+      onSaveOutfit(trimmed, newOutfitOccasion, look.slots);
+    } else {
+      onSaveOutfit(trimmed, newOutfitOccasion);
+    }
     setNewOutfitName('');
     setSaveComposerOpen(false);
     setMode('outfits');
@@ -1483,6 +2261,33 @@ export const TryOn3DView: React.FC<TryOn3DViewProps> = ({
             </span>
 
             <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+              {mode === 'mixer' && selectedSlots.top && selectedSlots.outer && (
+                <button
+                  type="button"
+                  className="btn btn--sm"
+                  style={{
+                    background: layerStyleOverride === 'open' ? '#e8f0fe' : '#f8f9fa',
+                    color: layerStyleOverride === 'open' ? '#1a73e8' : '#202124',
+                    borderColor: layerStyleOverride === 'open' ? '#aecbfa' : '#dadce0',
+                  }}
+                  onClick={() =>
+                    setLayerStyleOverride((prev) =>
+                      prev === 'auto' ? 'open' : prev === 'open' ? 'closed' : 'auto',
+                    )
+                  }
+                  title="Toggle whether outer layer is worn open or closed over your shirt"
+                >
+                  <Layers size={13} />
+                  <span>
+                    {layerStyleOverride === 'auto'
+                      ? 'Layer: Auto'
+                      : layerStyleOverride === 'open'
+                        ? 'Layer: Open'
+                        : 'Layer: Closed'}
+                  </span>
+                </button>
+              )}
+
               <button
                 type="button"
                 className="btn btn--sm"
@@ -1740,85 +2545,197 @@ export const TryOn3DView: React.FC<TryOn3DViewProps> = ({
               )}
             </div>
           ) : mode === 'studio' && owner === 'robbie' ? (
-            <div style={{ display: 'grid', gap: 10 }}>
-              <div style={{ fontSize: 12.5, color: 'var(--ink-2)', marginBottom: 2 }}>
-                Complete ready-made outfits on you — tap <strong>Swap Pieces</strong> on any look to customize it in{' '}
-                <strong>Build an Outfit</strong>.
-              </div>
-              {STUDIO_LOOKS.map((look) => {
-                const active = activeLookId === look.id;
-                return (
-                  <div
-                    key={look.id}
-                    style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: 12,
-                      padding: 10,
-                      borderRadius: 16,
-                      border: active ? '2px solid var(--accent)' : '1px solid var(--line)',
-                      background: active ? 'var(--accent-soft)' : 'var(--bg)',
-                      minWidth: 0,
-                    }}
-                  >
+            <div style={{ display: 'grid', gap: 10, minWidth: 0 }}>
+              {/* Weather & Formality Filter Bars */}
+              <div style={{ display: 'grid', gap: 8, paddingBottom: 6, borderBottom: '1px solid var(--line)' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6, overflowX: 'auto' }}>
+                  <span style={{ fontSize: 12, fontWeight: 600, color: 'var(--ink-2)', flexShrink: 0 }}>
+                    Weather:
+                  </span>
+                  {(['All', 'Warm', 'Mild', 'Cold'] as const).map((w) => (
                     <button
+                      key={w}
                       type="button"
-                      onClick={() =>
-                        onZoomImage({
-                          src: look.url,
-                          title: look.title,
-                          subtitle: look.subtitle,
-                        })
-                      }
-                      style={{
-                        padding: 0,
-                        border: '1px solid var(--line)',
-                        borderRadius: 10,
-                        background: '#ffffff',
-                        overflow: 'hidden',
-                        cursor: 'zoom-in',
-                        flexShrink: 0,
-                      }}
-                      title="Expand & zoom pre-made outfit"
-                    >
-                      <img
-                        src={look.url}
-                        alt={look.title}
-                        style={{ width: 52, height: 68, objectFit: 'cover', display: 'block' }}
-                      />
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => setActiveLookId(look.id)}
-                      style={{
-                        flex: 1,
-                        minWidth: 0,
-                        background: 'none',
-                        border: 'none',
-                        padding: 0,
-                        textAlign: 'left',
-                        cursor: 'pointer',
-                      }}
-                    >
-                      <div style={{ fontSize: 14, fontWeight: 600, color: 'var(--ink)' }}>{look.title}</div>
-                      <div style={{ fontSize: 12, color: 'var(--ink-2)', marginTop: 2 }}>{look.subtitle}</div>
-                    </button>
-
-                    <button
-                      type="button"
-                      className="btn btn--sm"
+                      className={`btn btn--sm ${studioWeatherFilter === w ? 'btn--primary' : ''}`}
                       style={{ flexShrink: 0 }}
                       onClick={() => {
-                        onChangeSlots(look.slots);
-                        setMode('mixer');
+                        setStudioWeatherFilter(w);
+                        const nextList = STUDIO_LOOKS.filter(
+                          (l) =>
+                            (w === 'All' || l.weather === w) &&
+                            (studioFormalityFilter === 'All' ||
+                              l.formality === studioFormalityFilter),
+                        );
+                        if (nextList.length > 0 && !nextList.some((l) => l.id === activeLookId)) {
+                          setActiveLookId(nextList[0].id);
+                        }
                       }}
                     >
-                      Swap Pieces
+                      {w}
                     </button>
-                  </div>
-                );
-              })}
+                  ))}
+                </div>
+
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6, overflowX: 'auto' }}>
+                  <span style={{ fontSize: 12, fontWeight: 600, color: 'var(--ink-2)', flexShrink: 0 }}>
+                    Formality:
+                  </span>
+                  {(['All', 'Casual', 'Smart Casual', 'Formal'] as const).map((fm) => (
+                    <button
+                      key={fm}
+                      type="button"
+                      className={`btn btn--sm ${studioFormalityFilter === fm ? 'btn--primary' : ''}`}
+                      style={{ flexShrink: 0 }}
+                      onClick={() => {
+                        setStudioFormalityFilter(fm);
+                        const nextList = STUDIO_LOOKS.filter(
+                          (l) =>
+                            (studioWeatherFilter === 'All' || l.weather === studioWeatherFilter) &&
+                            (fm === 'All' || l.formality === fm),
+                        );
+                        if (nextList.length > 0 && !nextList.some((l) => l.id === activeLookId)) {
+                          setActiveLookId(nextList[0].id);
+                        }
+                      }}
+                    >
+                      {fm}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {filteredStudioLooks.length === 0 ? (
+                <div style={{ padding: 24, textAlign: 'center', fontSize: 13, color: 'var(--ink-2)' }}>
+                  No pre-made outfits match both filters.{' '}
+                  <button
+                    type="button"
+                    className="btn btn--sm"
+                    style={{ marginLeft: 8 }}
+                    onClick={() => {
+                      setStudioWeatherFilter('All');
+                      setStudioFormalityFilter('All');
+                    }}
+                  >
+                    Reset
+                  </button>
+                </div>
+              ) : (
+                <div style={{ display: 'grid', gap: 10, maxHeight: 490, overflowY: 'auto', paddingRight: 2 }}>
+                  {filteredStudioLooks.map((look) => {
+                    const active = activeLookId === look.id;
+                    const alreadySaved = savedOutfitNames.has(look.title.trim().toLowerCase());
+                    const thumbItem =
+                      (look.slots.outer ? itemsById.get(look.slots.outer) : undefined) ??
+                      (look.slots.top ? itemsById.get(look.slots.top) : undefined);
+                    const thumbSrc = look.url || thumbItem?.flatLayUrl || '';
+
+                    return (
+                      <div
+                        key={look.id}
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: 10,
+                          padding: 10,
+                          borderRadius: 16,
+                          border: active ? '2px solid var(--accent)' : '1px solid var(--line)',
+                          background: active ? 'var(--accent-soft)' : 'var(--bg)',
+                          minWidth: 0,
+                          flexWrap: 'wrap',
+                        }}
+                      >
+                        <button
+                          type="button"
+                          onClick={() => setActiveLookId(look.id)}
+                          style={{
+                            padding: 0,
+                            border: '1px solid var(--line)',
+                            borderRadius: 10,
+                            background: '#ffffff',
+                            overflow: 'hidden',
+                            cursor: 'pointer',
+                            flexShrink: 0,
+                            width: 50,
+                            height: 64,
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                          }}
+                        >
+                          {thumbSrc && (
+                            <img
+                              src={thumbSrc}
+                              alt={look.title}
+                              style={{
+                                width: '100%',
+                                height: '100%',
+                                objectFit: look.url ? 'cover' : 'contain',
+                                display: 'block',
+                              }}
+                            />
+                          )}
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => setActiveLookId(look.id)}
+                          style={{
+                            flex: '1 1 150px',
+                            minWidth: 0,
+                            background: 'none',
+                            border: 'none',
+                            padding: 0,
+                            textAlign: 'left',
+                            cursor: 'pointer',
+                          }}
+                        >
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 2 }}>
+                            <span
+                              style={{
+                                fontSize: 12,
+                                fontWeight: 600,
+                                color: 'var(--accent)',
+                              }}
+                            >
+                              {look.weather} · {look.formality}
+                            </span>
+                          </div>
+                          <div style={{ fontSize: 13.5, fontWeight: 600, color: 'var(--ink)' }}>
+                            {look.title}
+                          </div>
+                          <div style={{ fontSize: 12, color: 'var(--ink-2)', marginTop: 1 }}>
+                            {look.subtitle}
+                          </div>
+                        </button>
+
+                        <div style={{ display: 'flex', gap: 6, flexShrink: 0 }}>
+                          <button
+                            type="button"
+                            className={`btn btn--sm ${alreadySaved ? '' : 'btn--primary'}`}
+                            disabled={alreadySaved}
+                            onClick={() => onSaveOutfit(look.title, look.occasion, look.slots)}
+                            title={alreadySaved ? 'Saved in Outfits' : 'Save this pre-made outfit'}
+                          >
+                            {alreadySaved ? <Check size={13} /> : <Bookmark size={13} />}
+                            <span>{alreadySaved ? 'Saved' : 'Save'}</span>
+                          </button>
+
+                          <button
+                            type="button"
+                            className="btn btn--sm"
+                            onClick={() => {
+                              onChangeSlots(look.slots);
+                              setMode('mixer');
+                            }}
+                          >
+                            Swap Pieces
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
             </div>
           ) : (
             <div style={{ minWidth: 0 }}>
@@ -1883,7 +2800,8 @@ export const TryOn3DView: React.FC<TryOn3DViewProps> = ({
                     type="button"
                     className="btn btn--sm"
                     style={{ flexShrink: 0 }}
-                    onClick={() =>
+                    onClick={() => {
+                      setCompatibleOnly(false);
                       onChangeSlots({
                         top: null,
                         outer: null,
@@ -1894,8 +2812,8 @@ export const TryOn3DView: React.FC<TryOn3DViewProps> = ({
                         watch: null,
                         neckwear: null,
                         hat: null,
-                      })
-                    }
+                      });
+                    }}
                   >
                     <RotateCcw size={12} />
                     <span>Clear</span>
@@ -1903,7 +2821,44 @@ export const TryOn3DView: React.FC<TryOn3DViewProps> = ({
                 </div>
               )}
 
-              {/* Slot Category Pills (All 9 Clothing & Accessory Categories!) */}
+              {/* Recommended Compatible Items Toggle Bar (Active as soon as 1+ items are selected!) */}
+              {activeWornEntries.length > 0 && (
+                <div
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: 8,
+                    padding: '8px 12px',
+                    marginBottom: 10,
+                    borderRadius: 14,
+                    background: compatibleOnly ? 'var(--accent-soft)' : 'var(--bg-band)',
+                    border: compatibleOnly ? '1px solid var(--accent)' : '1px solid var(--line)',
+                    flexWrap: 'wrap',
+                  }}
+                >
+                  <div style={{ fontSize: 12.5, color: 'var(--ink)', fontWeight: 500 }}>
+                    {compatibleOnly
+                      ? `Showing ${totalCompatibleCount} compatible pieces by clothing type`
+                      : 'Filter remaining options to pieces that match what you selected'}
+                  </div>
+                  <button
+                    type="button"
+                    className={`btn btn--sm ${compatibleOnly ? 'btn--primary' : ''}`}
+                    onClick={() => {
+                      setCompatibleOnly((v) => !v);
+                      setCompatSlotView('all');
+                    }}
+                  >
+                    <Sparkles size={13} />
+                    <span>
+                      {compatibleOnly ? 'Showing Compatible' : 'Compatible Matches'}
+                    </span>
+                  </button>
+                </div>
+              )}
+
+              {/* Slot Category Pills */}
               <div
                 style={{
                   display: 'flex',
@@ -1914,31 +2869,57 @@ export const TryOn3DView: React.FC<TryOn3DViewProps> = ({
                   maxWidth: '100%',
                 }}
               >
-                {SLOT_TABS.map((s) => {
-                  const hasSel = Boolean(selectedSlots[s.key]);
-                  const active = activeSlot === s.key;
-                  return (
+                {compatibleOnly && activeWornEntries.length > 0 ? (
+                  <>
                     <button
-                      key={s.key}
                       type="button"
-                      onClick={() => setActiveSlot(s.key)}
-                      className={`btn btn--sm ${active ? 'btn--primary' : ''}`}
+                      onClick={() => setCompatSlotView('all')}
+                      className={`btn btn--sm ${compatSlotView === 'all' ? 'btn--primary' : ''}`}
                       style={{ flexShrink: 0, whiteSpace: 'nowrap' }}
                     >
-                      <span>{s.label}</span>
-                      {hasSel && (
-                        <span
-                          style={{
-                            width: 7,
-                            height: 7,
-                            borderRadius: '50%',
-                            background: active ? '#ffffff' : 'var(--g-green)',
-                          }}
-                        />
-                      )}
+                      <span>All Clothing Types ({compatibleGroups.length})</span>
                     </button>
-                  );
-                })}
+                    {compatibleGroups.map((g) => (
+                      <button
+                        key={g.slot}
+                        type="button"
+                        onClick={() => setCompatSlotView(g.slot)}
+                        className={`btn btn--sm ${compatSlotView === g.slot ? 'btn--primary' : ''}`}
+                        style={{ flexShrink: 0, whiteSpace: 'nowrap' }}
+                      >
+                        <span>
+                          {g.label} ({g.matches.length})
+                        </span>
+                      </button>
+                    ))}
+                  </>
+                ) : (
+                  SLOT_TABS.map((s) => {
+                    const hasSel = Boolean(selectedSlots[s.key]);
+                    const active = activeSlot === s.key;
+                    return (
+                      <button
+                        key={s.key}
+                        type="button"
+                        onClick={() => setActiveSlot(s.key)}
+                        className={`btn btn--sm ${active ? 'btn--primary' : ''}`}
+                        style={{ flexShrink: 0, whiteSpace: 'nowrap' }}
+                      >
+                        <span>{s.label}</span>
+                        {hasSel && (
+                          <span
+                            style={{
+                              width: 7,
+                              height: 7,
+                              borderRadius: '50%',
+                              background: active ? '#ffffff' : 'var(--g-green)',
+                            }}
+                          />
+                        )}
+                      </button>
+                    );
+                  })
+                )}
               </div>
 
               {/* Compact Mobile-Friendly Filter & Add Bar */}
@@ -1965,7 +2946,7 @@ export const TryOn3DView: React.FC<TryOn3DViewProps> = ({
                   className={`btn btn--sm ${bestColorsOnly ? 'btn--primary' : ''}`}
                   onClick={() => setBestColorsOnly((v) => !v)}
                 >
-                  ★ Best Colors
+                  Best Colors
                 </button>
                 {onAddClothing && (
                   <button
@@ -1978,21 +2959,189 @@ export const TryOn3DView: React.FC<TryOn3DViewProps> = ({
                     <span>Add Item</span>
                   </button>
                 )}
-                <div style={{ display: 'inline-flex', gap: 4 }}>
-                  {(['slim', 'tailored', 'relaxed'] as FitPreset[]).map((f) => (
-                    <button
-                      key={f}
-                      type="button"
-                      className={`btn btn--sm ${fit === f ? 'btn--primary' : ''}`}
-                      onClick={() => onChangeFit(f)}
-                    >
-                      {f === 'slim' ? 'Slim' : f === 'tailored' ? 'Tailored' : 'Relaxed'}
-                    </button>
-                  ))}
-                </div>
               </div>
 
-              {slotCandidates.length === 0 ? (
+              {/* COMPATIBLE RECOMMENDATIONS ORGANIZED BY TYPE OF CLOTHES */}
+              {compatibleOnly && activeWornEntries.length > 0 ? (
+                compatibleGroups.length === 0 ? (
+                  <div style={{ padding: 24, textAlign: 'center', fontSize: 13, color: 'var(--ink-2)' }}>
+                    No compatible items match your search filter.
+                  </div>
+                ) : (
+                  <div
+                    style={{
+                      display: 'grid',
+                      gap: 18,
+                      maxHeight: 490,
+                      overflowY: 'auto',
+                      paddingRight: 2,
+                    }}
+                  >
+                    {compatibleGroups
+                      .filter((g) => compatSlotView === 'all' || g.slot === compatSlotView)
+                      .map((group) => {
+                        const isExpanded =
+                          compatSlotView !== 'all' || Boolean(expandedCompatSlots[group.slot]);
+                        const visibleMatches = isExpanded
+                          ? group.matches
+                          : group.matches.slice(0, 6);
+
+                        return (
+                          <div key={group.slot}>
+                            <div
+                              style={{
+                                display: 'flex',
+                                alignItems: 'center',
+                                justifyContent: 'space-between',
+                                gap: 8,
+                                marginBottom: 8,
+                              }}
+                            >
+                              <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                                <span
+                                  style={{
+                                    fontSize: 12.5,
+                                    fontWeight: 700,
+                                    textTransform: 'uppercase',
+                                    letterSpacing: '0.05em',
+                                    color: 'var(--ink)',
+                                  }}
+                                >
+                                  {group.label}
+                                </span>
+                                <span style={{ fontSize: 12, color: 'var(--ink-2)' }}>
+                                  · {group.matches.length} compatible
+                                  {group.isFilled ? ' (swap)' : ''}
+                                </span>
+                              </div>
+
+                              {compatSlotView === 'all' && group.matches.length > 6 && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setExpandedCompatSlots((prev) => ({
+                                      ...prev,
+                                      [group.slot]: !prev[group.slot],
+                                    }))
+                                  }
+                                  style={{
+                                    background: 'none',
+                                    border: 'none',
+                                    color: 'var(--accent)',
+                                    fontSize: 12,
+                                    fontWeight: 600,
+                                    cursor: 'pointer',
+                                    padding: 0,
+                                  }}
+                                >
+                                  {isExpanded ? 'Show less' : `See all ${group.matches.length}`}
+                                </button>
+                              )}
+                            </div>
+
+                            <div
+                              style={{
+                                display: 'grid',
+                                gridTemplateColumns: 'repeat(auto-fill, minmax(108px, 1fr))',
+                                gap: 10,
+                              }}
+                            >
+                              {visibleMatches.map(({ item: it, reason }) => {
+                                const isWorn = selectedSlots[group.slot] === it.id;
+                                return (
+                                  <div
+                                    key={it.id}
+                                    style={{
+                                      padding: 8,
+                                      borderRadius: 14,
+                                      border: isWorn
+                                        ? '2px solid var(--accent)'
+                                        : '1px solid var(--line)',
+                                      background: isWorn ? 'var(--accent-soft)' : 'var(--bg)',
+                                      display: 'flex',
+                                      flexDirection: 'column',
+                                      minWidth: 0,
+                                    }}
+                                  >
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        onChangeSlots({
+                                          ...selectedSlots,
+                                          [group.slot]:
+                                            selectedSlots[group.slot] === it.id ? null : it.id,
+                                        })
+                                      }
+                                      style={{
+                                        textAlign: 'left',
+                                        background: 'none',
+                                        border: 'none',
+                                        padding: 0,
+                                        cursor: 'pointer',
+                                        minWidth: 0,
+                                      }}
+                                    >
+                                      <div
+                                        style={{
+                                          aspectRatio: '1 / 1',
+                                          background: '#ffffff',
+                                          borderRadius: 10,
+                                          overflow: 'hidden',
+                                          marginBottom: 6,
+                                          display: 'flex',
+                                          alignItems: 'center',
+                                          justifyContent: 'center',
+                                        }}
+                                      >
+                                        <img
+                                          src={it.flatLayUrl}
+                                          alt={it.name}
+                                          loading="lazy"
+                                          style={{
+                                            width: '100%',
+                                            height: '100%',
+                                            objectFit: 'contain',
+                                          }}
+                                        />
+                                      </div>
+                                      <div
+                                        style={{
+                                          fontSize: 12,
+                                          fontWeight: 600,
+                                          color: 'var(--ink)',
+                                          lineHeight: 1.25,
+                                          display: '-webkit-box',
+                                          WebkitLineClamp: 2,
+                                          WebkitBoxOrient: 'vertical',
+                                          overflow: 'hidden',
+                                        }}
+                                      >
+                                        {it.name}
+                                      </div>
+                                      <div
+                                        style={{
+                                          fontSize: 12,
+                                          color: 'var(--accent)',
+                                          marginTop: 2,
+                                          overflow: 'hidden',
+                                          textOverflow: 'ellipsis',
+                                          whiteSpace: 'nowrap',
+                                        }}
+                                        title={reason}
+                                      >
+                                        {reason}
+                                      </div>
+                                    </button>
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        );
+                      })}
+                  </div>
+                )
+              ) : slotCandidates.length === 0 ? (
                 <div style={{ padding: 24, textAlign: 'center', fontSize: 13, color: 'var(--ink-2)' }}>
                   {owner === 'briar'
                     ? 'Upload Briar’s clothing or accessory photos to try them on here.'
@@ -2011,7 +3160,6 @@ export const TryOn3DView: React.FC<TryOn3DViewProps> = ({
                 >
                   {slotCandidates.map((it) => {
                     const isWorn = selectedSlots[activeSlot] === it.id;
-                    const bestShade = paletteMatches.get(it.id);
                     return (
                       <div
                         key={it.id}
@@ -2061,24 +3209,6 @@ export const TryOn3DView: React.FC<TryOn3DViewProps> = ({
                               loading="lazy"
                               style={{ width: '100%', height: '100%', objectFit: 'contain' }}
                             />
-                            {bestShade && (
-                              <span
-                                style={{
-                                  position: 'absolute',
-                                  top: 4,
-                                  right: 4,
-                                  padding: '1px 5px',
-                                  borderRadius: 999,
-                                  fontSize: 11,
-                                  fontWeight: 700,
-                                  background: '#1e8e3e',
-                                  color: '#ffffff',
-                                }}
-                                title={`Best Color: ${bestShade}`}
-                              >
-                                ★
-                              </span>
-                            )}
                           </div>
                           <div
                             style={{

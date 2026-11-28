@@ -40,7 +40,7 @@ interface PackingTripsViewProps {
 type SuitcaseTab = 'suitcase' | 'select' | 'outfits';
 
 const CATEGORY_BUCKETS: Array<{ label: string; match: ClothingCategory[] }> = [
-  { label: 'Tops', match: ['Tops', 'Golf & Athletic'] },
+  { label: 'Tops', match: ['Tops'] },
   { label: 'Layers', match: ['Sweaters & Knits', 'Outerwear', 'Tailoring & Formal'] },
   { label: 'Bottoms', match: ['Bottoms'] },
   { label: 'Shoes', match: ['Shoes'] },
@@ -53,7 +53,6 @@ const CLOSET_CATS: Array<'All' | ClothingCategory> = [
   'Sweaters & Knits',
   'Bottoms',
   'Outerwear',
-  'Golf & Athletic',
   'Tailoring & Formal',
   'Shoes',
   'Accessories',
@@ -384,7 +383,7 @@ export const PackingTripsView: React.FC<PackingTripsViewProps> = ({
               required
               value={newTripName}
               onChange={(e) => setNewTripName(e.target.value)}
-              placeholder="e.g., Bellport Weekend, London Work..."
+              placeholder="e.g., Weekend Away, London..."
               style={{
                 marginTop: 4,
                 width: '100%',
@@ -425,7 +424,7 @@ export const PackingTripsView: React.FC<PackingTripsViewProps> = ({
               type="text"
               value={newTripLocation}
               onChange={(e) => setNewTripLocation(e.target.value)}
-              placeholder="e.g., Bellport, NY"
+              placeholder="City or destination"
               style={{
                 marginTop: 4,
                 width: '100%',
@@ -455,41 +454,43 @@ export const PackingTripsView: React.FC<PackingTripsViewProps> = ({
         </form>
       )}
 
-      {/* Trip Selector Pills */}
-      <div
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          gap: 8,
-          overflowX: 'auto',
-          paddingBottom: 8,
-          marginBottom: 18,
-          maxWidth: '100%',
-        }}
-      >
-        {trips.map((t) => {
-          const active = activeTrip?.id === t.id;
-          const oNeeded = t.outfitsNeeded ?? (t.nights ?? 3) + 1;
-          return (
-            <button
-              key={t.id}
-              type="button"
-              className={`btn btn--sm ${active ? 'btn--primary' : ''}`}
-              style={{ flexShrink: 0, whiteSpace: 'nowrap' }}
-              onClick={() => {
-                setActiveTripId(t.id);
-                setPickingForOutfitIdx(null);
-              }}
-            >
-              <Briefcase size={13} />
-              <span>{t.name}</span>
-              <span style={{ opacity: 0.78, fontSize: 12 }}>
-                · {oNeeded} {oNeeded === 1 ? 'outfit' : 'outfits'}
-              </span>
-            </button>
-          );
-        })}
-      </div>
+      {/* Trip Selector Pills (only shown when user has created multiple trips) */}
+      {trips.length > 1 && (
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: 8,
+            overflowX: 'auto',
+            paddingBottom: 8,
+            marginBottom: 18,
+            maxWidth: '100%',
+          }}
+        >
+          {trips.map((t) => {
+            const active = activeTrip?.id === t.id;
+            const oNeeded = t.outfitsNeeded ?? (t.nights ?? 3) + 1;
+            return (
+              <button
+                key={t.id}
+                type="button"
+                className={`btn btn--sm ${active ? 'btn--primary' : ''}`}
+                style={{ flexShrink: 0, whiteSpace: 'nowrap' }}
+                onClick={() => {
+                  setActiveTripId(t.id);
+                  setPickingForOutfitIdx(null);
+                }}
+              >
+                <Briefcase size={13} />
+                <span>{t.name}</span>
+                <span style={{ opacity: 0.78, fontSize: 12 }}>
+                  · {oNeeded} {oNeeded === 1 ? 'outfit' : 'outfits'}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      )}
 
       {!activeTrip ? (
         <div

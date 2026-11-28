@@ -22,7 +22,25 @@ async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
 }
 
 export async function fetchBootstrap(): Promise<BootstrapResponse> {
-  return requestJson<BootstrapResponse>('/api/bootstrap');
+  try {
+    return await requestJson<BootstrapResponse>('/api/bootstrap');
+  } catch {
+    const base = import.meta.env.BASE_URL || './';
+    const prefix = base.endsWith('/') ? base : `${base}/`;
+    const snap = await requestJson<BootstrapResponse>(`${prefix}data/closet-snapshot.json`);
+    const fixUrl = (u?: string) =>
+      u && u.startsWith('/media/') ? `${prefix}${u.slice(1)}` : u ?? '';
+    return {
+      ...snap,
+      store: {
+        ...snap.store,
+        items: snap.store.items.map((it) => ({
+          ...it,
+          flatLayUrl: fixUrl(it.flatLayUrl),
+        })),
+      },
+    };
+  }
 }
 
 export async function uploadGarmentPhoto(payload: {

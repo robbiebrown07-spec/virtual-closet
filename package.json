@@ -9,6 +9,7 @@
     "scan:gmail": "node --experimental-strip-types scripts/scan-gmail.ts",
     "typecheck": "tsc -b",
     "build": "tsc -b && vite build",
+    "build:pwa": "node scripts/build-pwa.mjs",
     "lint": "oxlint",
     "preview": "vite preview"
   },

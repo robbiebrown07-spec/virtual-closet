@@ -493,7 +493,7 @@ export async function handleApiRequest(
           size: cand.size,
           material: cand.material,
           season: 'Year-Round',
-          formality: cand.category === 'Golf & Athletic' ? 'Golf / Active' : 'Smart Casual',
+          formality: 'Smart Casual',
           flatLayUrl,
           originalPhotoUrl,
           flatLayMode,

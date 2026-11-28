@@ -58,6 +58,7 @@ export interface OwnerOverlayState {
 export interface PersistentAppOverlay {
   schemaVersion: 1;
   headOnMigratedV8?: boolean;
+  tripsCleanedV9?: boolean;
   activeOwner: OwnerId;
   activeView: PrimaryView;
   privacyBlur: boolean;
@@ -69,6 +70,12 @@ export interface PersistentAppOverlay {
 const LS_KEY = 'vc_persistent_overlay_v1';
 const IDB_NAME = 'VirtualClosetUserDB';
 const IDB_STORE = 'owner_media_v1';
+const SUGGESTED_TRIP_IDS = new Set([
+  'trip-bellport',
+  'trip-golf',
+  'trip-work',
+  'briar-trip-bellport',
+]);
 
 function emptyOwnerOverlay(
   defaultSlots: Record<string, string | null>,
@@ -92,12 +99,17 @@ function normalizeOwnerState(
   base: OwnerOverlayState,
   incoming?: Partial<OwnerOverlayState>,
   migrateOldDefaultSlots?: boolean,
+  stripSuggestedTrips?: boolean,
 ): OwnerOverlayState {
   const merged = { ...base, ...(incoming ?? {}) };
   merged.archivedIds = Array.isArray(merged.archivedIds) ? merged.archivedIds : [];
+  let rawTrips = Array.isArray(merged.trips) ? merged.trips : [];
+  if (stripSuggestedTrips) {
+    rawTrips = rawTrips.filter((t) => !SUGGESTED_TRIP_IDS.has(t.id));
+  }
   merged.trips =
-    Array.isArray(merged.trips) && merged.trips.length > 0
-      ? merged.trips.map((t) => ({
+    rawTrips.length > 0
+      ? rawTrips.map((t) => ({
           ...t,
           outfitsNeeded: Math.max(1, t.outfitsNeeded ?? (t.nights ?? 3) + 1),
           outfits: Array.isArray(t.outfits) ? t.outfits : [],
@@ -126,6 +138,7 @@ export function loadSyncOverlay(): PersistentAppOverlay {
   const fallback: PersistentAppOverlay = {
     schemaVersion: 1,
     headOnMigratedV8: true,
+    tripsCleanedV9: true,
     activeOwner: 'robbie',
     activeView: 'closet',
     privacyBlur: localStorage.getItem('vc_privacy_blur') === '1',
@@ -146,42 +159,12 @@ export function loadSyncOverlay(): PersistentAppOverlay {
         },
         [
           {
-            id: 'trip-bellport',
-            name: 'Bellport Weekend',
+            id: 'suitcase-default',
+            name: 'My Suitcase',
             nights: 3,
             outfitsNeeded: 4,
-            location: 'Bellport, NY',
-            outfits: [
-              {
-                id: 'to-1',
-                label: 'Outfit 1 · Friday Arrival',
-                itemIds: ['drive-8763', 'drive-8840', 'drive-9040'],
-              },
-              {
-                id: 'to-2',
-                label: 'Outfit 2 · Saturday Dinner',
-                itemIds: ['drive-9109', 'drive-8840', 'drive-8778'],
-              },
-            ],
-            itemIds: ['drive-9109', 'drive-8763', 'drive-9112', 'drive-8840', 'drive-9040', 'drive-8778'],
-            packedIds: ['drive-9109'],
-            createdAt: '2026-11-28T00:00:00.000Z',
-          },
-          {
-            id: 'trip-golf',
-            name: 'Golf Weekend',
-            nights: 2,
-            outfitsNeeded: 3,
-            itemIds: ['drive-8763', 'drive-8770', 'drive-9040', 'drive-9110'],
-            packedIds: [],
-            createdAt: '2026-11-28T00:00:00.000Z',
-          },
-          {
-            id: 'trip-work',
-            name: 'Business Trip',
-            nights: 3,
-            outfitsNeeded: 3,
-            itemIds: ['drive-8877', 'drive-8898', 'drive-8769', 'drive-9107', 'drive-8942'],
+            outfits: [],
+            itemIds: [],
             packedIds: [],
             createdAt: '2026-11-28T00:00:00.000Z',
           },
@@ -201,10 +184,12 @@ export function loadSyncOverlay(): PersistentAppOverlay {
         },
         [
           {
-            id: 'briar-trip-bellport',
-            name: 'Bellport Weekend',
+            id: 'briar-suitcase-default',
+            name: 'My Suitcase',
             nights: 3,
-            itemIds: ['briar-sample-1', 'briar-sample-2'],
+            outfitsNeeded: 4,
+            outfits: [],
+            itemIds: [],
             packedIds: [],
             createdAt: '2026-11-28T00:00:00.000Z',
           },
@@ -227,18 +212,26 @@ export function loadSyncOverlay(): PersistentAppOverlay {
         ? parsed.activeView
         : 'closet';
     const shouldMigrateSlots = !parsed.headOnMigratedV8;
+    const shouldStripSuggested = !parsed.tripsCleanedV9;
     return {
       ...fallback,
       ...parsed,
       headOnMigratedV8: true,
+      tripsCleanedV9: true,
       activeView: validView,
       owners: {
         robbie: normalizeOwnerState(
           fallback.owners.robbie,
           parsed.owners?.robbie,
           shouldMigrateSlots,
+          shouldStripSuggested,
         ),
-        briar: normalizeOwnerState(fallback.owners.briar, parsed.owners?.briar, false),
+        briar: normalizeOwnerState(
+          fallback.owners.briar,
+          parsed.owners?.briar,
+          false,
+          shouldStripSuggested,
+        ),
       },
     };
   } catch {
@@ -303,6 +296,34 @@ export async function saveOwnerAddedItems(owner: OwnerId, items: ClosetItem[]): 
  * Applies durable user patches & deletions onto base catalog items so edits
  * survive reloads AND future catalog/image updates.
  */
+function normalizeLegacyCategory(item: ClosetItem): ClosetItem {
+  const rawCat = item.category as string;
+  if (rawCat !== 'Golf & Athletic') return item;
+  const txt = `${item.subcategory ?? ''} ${item.name ?? ''}`.toLowerCase();
+  const nextCat =
+    txt.includes('short') ||
+    txt.includes('trunk') ||
+    txt.includes('swim') ||
+    txt.includes('pant') ||
+    txt.includes('trouser') ||
+    txt.includes('chino')
+      ? 'Bottoms'
+      : txt.includes('quarter') || txt.includes('sweater') || txt.includes('hoodie')
+        ? 'Sweaters & Knits'
+        : txt.includes('jacket') || txt.includes('vest') || txt.includes('coat')
+          ? 'Outerwear'
+          : txt.includes('shoe') || txt.includes('sneaker')
+            ? 'Shoes'
+            : txt.includes('hat') || txt.includes('cap') || txt.includes('belt')
+              ? 'Accessories'
+              : 'Tops';
+  return {
+    ...item,
+    category: nextCat,
+    subcategory: item.subcategory === 'Golf Polo' ? 'Polo Shirt' : item.subcategory,
+  };
+}
+
 export function mergeItemsWithOverlay(
   baseItems: ClosetItem[],
   addedItems: ClosetItem[],
@@ -312,11 +333,19 @@ export function mergeItemsWithOverlay(
   const baseIds = new Set(baseItems.map((b) => b.id));
   const uniqueAdded = addedItems
     .filter((a) => !delSet.has(a.id) && !baseIds.has(a.id))
-    .map((a) => (ownerState.itemPatches[a.id] ? { ...a, ...ownerState.itemPatches[a.id] } : a));
+    .map((a) =>
+      normalizeLegacyCategory(
+        ownerState.itemPatches[a.id] ? { ...a, ...ownerState.itemPatches[a.id] } : a,
+      ),
+    );
 
   const patchedBase = baseItems
     .filter((b) => !delSet.has(b.id))
-    .map((b) => (ownerState.itemPatches[b.id] ? { ...b, ...ownerState.itemPatches[b.id] } : b));
+    .map((b) =>
+      normalizeLegacyCategory(
+        ownerState.itemPatches[b.id] ? { ...b, ...ownerState.itemPatches[b.id] } : b,
+      ),
+    );
 
   return [...uniqueAdded, ...patchedBase];
 }

@@ -565,15 +565,16 @@ export const BestColorsView: React.FC<BestColorsViewProps> = ({
       </div>
 
       {/* =====================================================================
-          SECTION 2: COLORS TO SKIP (Calm, Understated Swatch Pills — No Red!)
+          SECTION 2: COLORS TO SKIP (Identical Paint-Deck Module Layout!)
          ===================================================================== */}
       <div
         style={{
-          background: 'var(--bg-band)',
+          background: 'var(--surface)',
           border: '1px solid var(--line)',
           borderRadius: 'var(--radius)',
-          padding: 'clamp(20px, 3vw, 28px)',
-          marginBottom: 20,
+          padding: 'clamp(20px, 3vw, 30px)',
+          boxShadow: 'var(--shadow-1)',
+          marginBottom: 28,
         }}
       >
         <div
@@ -582,8 +583,8 @@ export const BestColorsView: React.FC<BestColorsViewProps> = ({
             alignItems: 'baseline',
             justifyContent: 'space-between',
             gap: 12,
-            marginBottom: 18,
-            paddingBottom: 12,
+            marginBottom: 22,
+            paddingBottom: 14,
             borderBottom: '1px solid var(--line)',
             flexWrap: 'wrap',
           }}
@@ -592,7 +593,7 @@ export const BestColorsView: React.FC<BestColorsViewProps> = ({
             <h2
               style={{
                 fontFamily: 'var(--font-display)',
-                fontSize: 18,
+                fontSize: 19,
                 fontWeight: 500,
                 letterSpacing: '-0.01em',
                 margin: 0,
@@ -601,16 +602,13 @@ export const BestColorsView: React.FC<BestColorsViewProps> = ({
             >
               Colors to Skip
             </h2>
-            <p style={{ margin: '4px 0 0', fontSize: 13, color: 'var(--ink-2)' }}>
-              Stark, icy, or neon shades that tend to overpower or wash you out.
-            </p>
           </div>
           <span style={{ fontSize: 12.5, color: 'var(--ink-2)' }}>
             {avoidSquares.length} shades
           </span>
         </div>
 
-        <div style={{ display: 'grid', gap: 18 }}>
+        <div style={{ display: 'grid', gap: 26 }}>
           {avoidGroups.map((group) => (
             <div key={group.key}>
               <div
@@ -620,13 +618,19 @@ export const BestColorsView: React.FC<BestColorsViewProps> = ({
                   letterSpacing: '0.06em',
                   textTransform: 'uppercase',
                   color: 'var(--ink-2)',
-                  marginBottom: 9,
+                  marginBottom: 12,
                 }}
               >
                 {group.label}
               </div>
 
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+              <div
+                style={{
+                  display: 'grid',
+                  gridTemplateColumns: 'repeat(auto-fill, minmax(108px, 1fr))',
+                  gap: 14,
+                }}
+              >
                 {group.swatches.map((sq) => {
                   const count = itemsBySquare.get(sq.id)?.length ?? 0;
                   const isSelected = selectedSquareId === sq.id && !customizing;
@@ -636,34 +640,50 @@ export const BestColorsView: React.FC<BestColorsViewProps> = ({
                       type="button"
                       onClick={() => handleSwatchClick(sq)}
                       style={{
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        gap: 8,
-                        padding: '6px 12px 6px 8px',
-                        borderRadius: 999,
-                        background: 'var(--surface)',
-                        border: isSelected
-                          ? '1.5px solid var(--accent)'
-                          : '1px solid var(--line)',
-                        color: 'var(--ink)',
-                        fontSize: 12.5,
+                        display: 'flex',
+                        flexDirection: 'column',
+                        alignItems: 'flex-start',
+                        background: 'none',
+                        border: 'none',
+                        padding: 0,
+                        textAlign: 'left',
                         cursor: 'pointer',
                       }}
                     >
-                      <span
+                      <div
                         style={{
-                          width: 18,
-                          height: 18,
-                          borderRadius: '50%',
+                          width: '100%',
+                          height: 64,
+                          borderRadius: 14,
                           background: sq.hex,
-                          border: '1px solid rgba(15, 23, 42, 0.14)',
-                          flexShrink: 0,
+                          border: '1px solid rgba(15, 23, 42, 0.09)',
+                          boxShadow: isSelected
+                            ? '0 0 0 2px var(--surface), 0 0 0 4px var(--accent)'
+                            : '0 1px 2px rgba(15, 23, 42, 0.04)',
+                          transition: 'transform 150ms ease, box-shadow 150ms ease',
+                          transform: isSelected ? 'translateY(-1px)' : 'none',
                         }}
                       />
-                      <span>{sq.name}</span>
-                      {count > 0 && (
-                        <span style={{ fontSize: 12, color: 'var(--ink-2)' }}>· {count}</span>
-                      )}
+                      <div
+                        style={{
+                          fontSize: 13,
+                          fontWeight: 500,
+                          color: 'var(--ink)',
+                          marginTop: 7,
+                          lineHeight: 1.25,
+                        }}
+                      >
+                        {sq.name}
+                      </div>
+                      <div
+                        style={{
+                          fontSize: 12,
+                          color: 'var(--ink-2)',
+                          marginTop: 1,
+                        }}
+                      >
+                        {count > 0 ? `${count} in closet` : '\u00A0'}
+                      </div>
                     </button>
                   );
                 })}

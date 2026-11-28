@@ -73,7 +73,7 @@ export const GarmentFlatLaySvg: React.FC<GarmentFlatLaySvgProps> = ({
   const fillVal = patDef ? `url(#${patId})` : base;
 
   const isShorts = sub.includes('short') || sub.includes('swim');
-  const isPoloOrTee = sub.includes('polo') || sub.includes('tee') || sub.includes('t-shirt') || category === 'Golf & Athletic';
+  const isPoloOrTee = sub.includes('polo') || sub.includes('tee') || sub.includes('t-shirt');
 
   return (
     <svg

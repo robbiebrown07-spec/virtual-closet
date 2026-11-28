@@ -1,11 +1,10 @@
 import React, { useMemo, useState } from 'react';
-import { Archive, Camera, Heart, MailCheck, Maximize2, Plus, Search, X } from 'lucide-react';
+import { Archive, Camera, Heart, MailCheck, Maximize2, Plus, Search, SlidersHorizontal, X } from 'lucide-react';
 import type { ClosetItem, ClothingCategory, ClothingPattern } from '../types';
-import { matchItemToPalette, type OwnerColorPalette } from '../lib/best-colors';
+import type { OwnerColorPalette } from '../lib/best-colors';
 import type { LightboxImageTarget } from './ImageLightboxModal';
 import { EditableText } from './EditableText';
 import { GarmentFlatLaySvg } from './GarmentFlatLaySvg';
-import { useCountUp } from './useCountUp';
 
 const CATEGORY_ORDER: Array<'All' | ClothingCategory> = [
   'All',
@@ -13,7 +12,6 @@ const CATEGORY_ORDER: Array<'All' | ClothingCategory> = [
   'Sweaters & Knits',
   'Bottoms',
   'Outerwear',
-  'Golf & Athletic',
   'Tailoring & Formal',
   'Shoes',
   'Accessories',
@@ -53,10 +51,8 @@ interface ClosetCatalogViewProps {
 
 export const ClosetCatalogView: React.FC<ClosetCatalogViewProps> = ({
   items,
-  palette,
   archivedIds,
   pendingEmailsCount,
-  flaggedReturnsCount,
   searchQuery,
   onChangeSearch,
   searchInputRef,
@@ -75,8 +71,8 @@ export const ClosetCatalogView: React.FC<ClosetCatalogViewProps> = ({
   const [selectedColor, setSelectedColor] = useState<string>('All');
   const [selectedPattern, setSelectedPattern] = useState<'All' | ClothingPattern>('All');
   const [selectedDesigner, setSelectedDesigner] = useState<string>('All');
-  const [bestColorsOnly, setBestColorsOnly] = useState<boolean>(false);
   const [showArchived, setShowArchived] = useState<boolean>(false);
+  const [moreFiltersOpen, setMoreFiltersOpen] = useState<boolean>(false);
   const [brokenImages, setBrokenImages] = useState<Record<string, boolean>>({});
 
   const archivedSet = useMemo(() => new Set(archivedIds), [archivedIds]);
@@ -88,29 +84,6 @@ export const ClosetCatalogView: React.FC<ClosetCatalogViewProps> = ({
   const archivedClosetItems = useMemo(
     () => items.filter((i) => Boolean(i.archived) || archivedSet.has(i.id)),
     [items, archivedSet],
-  );
-
-  const bestColorMatchMap = useMemo(() => {
-    const m = new Map<string, string>();
-    for (const it of items) {
-      const res = matchItemToPalette(it, palette);
-      if (res && res.isStrongMatch) m.set(it.id, res.swatch.name);
-    }
-    return m;
-  }, [items, palette]);
-
-  const totalCount = useCountUp(activeClosetItems.length);
-  const bestMatchCount = useCountUp(
-    useMemo(
-      () => activeClosetItems.filter((i) => bestColorMatchMap.has(i.id)).length,
-      [activeClosetItems, bestColorMatchMap],
-    ),
-  );
-  const designerCount = useCountUp(
-    useMemo(
-      () => new Set(activeClosetItems.map((i) => i.designer).filter((d) => d && d !== 'Unknown')).size,
-      [activeClosetItems],
-    ),
   );
 
   const scopePool = showArchived ? archivedClosetItems : activeClosetItems;
@@ -142,37 +115,38 @@ export const ClosetCatalogView: React.FC<ClosetCatalogViewProps> = ({
       if (selectedColor !== 'All' && it.colorFamily !== selectedColor) return false;
       if (selectedPattern !== 'All' && it.pattern !== selectedPattern) return false;
       if (selectedDesigner !== 'All' && it.designer !== selectedDesigner) return false;
-      if (bestColorsOnly && !bestColorMatchMap.has(it.id)) return false;
       if (q) {
         const hay = `${it.name} ${it.category} ${it.subcategory} ${it.color} ${it.pattern} ${it.designer} ${it.size} ${it.material} ${it.notes ?? ''}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
     });
-  }, [
-    scopePool,
-    activeCategory,
-    selectedColor,
-    selectedPattern,
-    selectedDesigner,
-    bestColorsOnly,
-    bestColorMatchMap,
-    searchQuery,
-  ]);
+  }, [scopePool, activeCategory, selectedColor, selectedPattern, selectedDesigner, searchQuery]);
+
+  const secondaryFilterCount =
+    (selectedColor !== 'All' ? 1 : 0) +
+    (selectedPattern !== 'All' ? 1 : 0) +
+    (selectedDesigner !== 'All' ? 1 : 0) +
+    (showArchived ? 1 : 0);
 
   const hasActiveFilters =
-    activeCategory !== 'All' ||
-    selectedColor !== 'All' ||
-    selectedPattern !== 'All' ||
-    selectedDesigner !== 'All' ||
-    bestColorsOnly ||
-    showArchived ||
-    Boolean(searchQuery.trim());
+    activeCategory !== 'All' || secondaryFilterCount > 0 || Boolean(searchQuery.trim());
 
   return (
     <section aria-labelledby="closet-hero-heading">
-      <div className="hero-band" style={{ paddingBottom: 20, marginBottom: 20 }}>
-        <div className="hero-band__copy">
+      <div
+        style={{
+          display: 'flex',
+          flexWrap: 'wrap',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: 12,
+          paddingBottom: 16,
+          marginBottom: 18,
+          borderBottom: '1px solid var(--line)',
+        }}
+      >
+        <div style={{ display: 'flex', alignItems: 'baseline', gap: 12 }}>
           <EditableText
             id="hero.title"
             fallback="Closet"
@@ -182,51 +156,24 @@ export const ClosetCatalogView: React.FC<ClosetCatalogViewProps> = ({
             overrides={copyOverrides}
             onSaveOverride={onSaveCopyOverride}
           />
+          <span style={{ fontSize: 14, color: 'var(--ink-2)', fontWeight: 500 }}>
+            {activeClosetItems.length} items
+          </span>
         </div>
 
-        <div className="hero-band__stats">
-          <div className="stat-metric">
-            <span className="stat-metric__value">{totalCount}</span>
-            <span className="stat-metric__label">Pieces</span>
-          </div>
-          <div className="stat-metric">
-            <span className="stat-metric__value">{bestMatchCount}</span>
-            <span className="stat-metric__label">Best Colors</span>
-          </div>
-          <div className="stat-metric">
-            <span className="stat-metric__value">{designerCount}</span>
-            <span className="stat-metric__label">Designers</span>
-          </div>
-
-          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-            <button id="btn-hero-upload" type="button" className="btn btn--primary" onClick={onGoUpload}>
-              <Camera size={16} />
-              Upload Photos
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+          <button id="btn-hero-upload" type="button" className="btn btn--primary" onClick={onGoUpload}>
+            <Camera size={15} />
+            Add Clothing
+          </button>
+          {pendingEmailsCount > 0 && (
+            <button id="btn-hero-inbox" type="button" className="btn" onClick={onGoInbox}>
+              <MailCheck size={15} />
+              Inbox ({pendingEmailsCount})
             </button>
-            {pendingEmailsCount > 0 && (
-              <button id="btn-hero-inbox" type="button" className="btn" onClick={onGoInbox}>
-                <MailCheck size={16} />
-                Inbox ({pendingEmailsCount})
-              </button>
-            )}
-          </div>
+          )}
         </div>
       </div>
-
-      {pendingEmailsCount > 0 && (
-        <div className="notice-banner" role="region" aria-label="Pending Gmail clothing approvals">
-          <div className="notice-banner__text">
-            <MailCheck size={18} style={{ color: 'var(--accent)', flexShrink: 0 }} />
-            <span>
-              <strong>{pendingEmailsCount} clothing purchases</strong> in Gmail waiting for approval
-              {flaggedReturnsCount > 0 ? ` (${flaggedReturnsCount} with return/refund notices)` : ''}.
-            </span>
-          </div>
-          <button id="btn-review-gmail-banner" type="button" className="btn btn--sm btn--primary" onClick={onGoInbox}>
-            Review &amp; Approve
-          </button>
-        </div>
-      )}
 
       <div className="filter-bar">
         <div className="filter-bar__top">
@@ -238,7 +185,7 @@ export const ClosetCatalogView: React.FC<ClosetCatalogViewProps> = ({
               type="search"
               value={searchQuery}
               onChange={(e) => onChangeSearch(e.target.value)}
-              placeholder="Search color, type, designer, fabric, or size..."
+              placeholder="Search shirt, color, brand, or size..."
               aria-label="Search wardrobe"
             />
             {!searchQuery ? (
@@ -264,49 +211,35 @@ export const ClosetCatalogView: React.FC<ClosetCatalogViewProps> = ({
             )}
           </div>
 
-          <select
-            id="filter-designer"
-            className="filter-bar__select"
-            value={selectedDesigner}
-            onChange={(e) => setSelectedDesigner(e.target.value)}
-            aria-label="Filter by designer"
-          >
-            <option value="All">All Designers</option>
-            {designersList.map((d) => (
-              <option key={d} value={d}>
-                {d}
-              </option>
-            ))}
-          </select>
-
-          <select
-            id="filter-pattern"
-            className="filter-bar__select"
-            value={selectedPattern}
-            onChange={(e) => setSelectedPattern(e.target.value as 'All' | ClothingPattern)}
-            aria-label="Filter by pattern"
-          >
-            <option value="All">All Patterns</option>
-            <option value="Solid">Solid</option>
-            <option value="Stripe">Stripe</option>
-            <option value="Plaid / Check">Plaid / Check</option>
-            <option value="Heathered / Donegal">Heathered / Donegal</option>
-            <option value="Herringbone">Herringbone</option>
-            <option value="Waffle / Textured">Waffle / Textured</option>
-            <option value="Micro-Print">Micro-Print</option>
-            <option value="Graphic">Graphic</option>
-          </select>
-
           <button
-            id="btn-add-manual"
             type="button"
-            className="btn"
-            onClick={onQuickAddManual}
-            title="Add item manually without photo"
+            className={`btn ${moreFiltersOpen || secondaryFilterCount > 0 ? 'btn--tonal' : ''}`}
+            onClick={() => setMoreFiltersOpen((v) => !v)}
+            aria-expanded={moreFiltersOpen}
           >
-            <Plus size={15} />
-            Manual Entry
+            <SlidersHorizontal size={15} />
+            <span>
+              Filters{secondaryFilterCount > 0 ? ` (${secondaryFilterCount})` : ''}
+            </span>
           </button>
+
+          {hasActiveFilters && (
+            <button
+              type="button"
+              className="btn"
+              onClick={() => {
+                onSelectCategory('All');
+                setSelectedColor('All');
+                setSelectedPattern('All');
+                setSelectedDesigner('All');
+                setShowArchived(false);
+                onChangeSearch('');
+              }}
+            >
+              <X size={14} />
+              <span>Reset</span>
+            </button>
+          )}
         </div>
 
         <div className="filter-bar__pills" role="tablist" aria-label="Clothing categories">
@@ -330,58 +263,88 @@ export const ClosetCatalogView: React.FC<ClosetCatalogViewProps> = ({
           })}
         </div>
 
-        <div className="color-swatch-row" aria-label="Filter by color family and staging">
-          <button
-            type="button"
-            className={`color-chip ${bestColorsOnly ? 'is-active' : ''}`}
-            onClick={() => setBestColorsOnly((v) => !v)}
+        {moreFiltersOpen && (
+          <div
+            style={{
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 10,
+              paddingTop: 10,
+              borderTop: '1px solid var(--line)',
+            }}
           >
-            <span>★ Best Colors</span>
-          </button>
-
-          <button
-            type="button"
-            className={`color-chip ${showArchived ? 'is-active' : ''}`}
-            onClick={() => setShowArchived((v) => !v)}
-          >
-            <Archive size={13} />
-            <span>Archive / Donate ({archivedClosetItems.length})</span>
-          </button>
-
-          {COLOR_SWATCHES.map((sw) => {
-            const active = selectedColor === sw.label;
-            return (
-              <button
-                key={sw.label}
-                type="button"
-                className={`color-chip ${active ? 'is-active' : ''}`}
-                onClick={() => setSelectedColor(active ? 'All' : sw.label)}
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+              <select
+                id="filter-designer"
+                className="filter-bar__select"
+                value={selectedDesigner}
+                onChange={(e) => setSelectedDesigner(e.target.value)}
+                aria-label="Filter by designer"
               >
-                <span className="color-chip__dot" style={{ background: sw.hex }} />
-                <span>{sw.label}</span>
-              </button>
-            );
-          })}
+                <option value="All">All Designers</option>
+                {designersList.map((d) => (
+                  <option key={d} value={d}>
+                    {d}
+                  </option>
+                ))}
+              </select>
 
-          {hasActiveFilters && (
-            <button
-              type="button"
-              className="color-chip"
-              onClick={() => {
-                onSelectCategory('All');
-                setSelectedColor('All');
-                setSelectedPattern('All');
-                setSelectedDesigner('All');
-                setBestColorsOnly(false);
-                setShowArchived(false);
-                onChangeSearch('');
-              }}
-            >
-              <X size={13} />
-              Reset filters
-            </button>
-          )}
-        </div>
+              <select
+                id="filter-pattern"
+                className="filter-bar__select"
+                value={selectedPattern}
+                onChange={(e) => setSelectedPattern(e.target.value as 'All' | ClothingPattern)}
+                aria-label="Filter by pattern"
+              >
+                <option value="All">All Patterns</option>
+                <option value="Solid">Solid</option>
+                <option value="Stripe">Stripe</option>
+                <option value="Plaid / Check">Plaid / Check</option>
+                <option value="Heathered / Donegal">Heathered / Donegal</option>
+                <option value="Herringbone">Herringbone</option>
+                <option value="Waffle / Textured">Waffle / Textured</option>
+                <option value="Micro-Print">Micro-Print</option>
+                <option value="Graphic">Graphic</option>
+              </select>
+
+              <button
+                id="btn-add-manual"
+                type="button"
+                className="btn btn--sm"
+                onClick={onQuickAddManual}
+              >
+                <Plus size={14} />
+                Manual Entry
+              </button>
+
+              <button
+                type="button"
+                className={`color-chip ${showArchived ? 'is-active' : ''}`}
+                onClick={() => setShowArchived((v) => !v)}
+              >
+                <Archive size={13} />
+                <span>Archive / Donate ({archivedClosetItems.length})</span>
+              </button>
+            </div>
+
+            <div className="color-swatch-row" aria-label="Filter by color family">
+              {COLOR_SWATCHES.map((sw) => {
+                const active = selectedColor === sw.label;
+                return (
+                  <button
+                    key={sw.label}
+                    type="button"
+                    className={`color-chip ${active ? 'is-active' : ''}`}
+                    onClick={() => setSelectedColor(active ? 'All' : sw.label)}
+                  >
+                    <span className="color-chip__dot" style={{ background: sw.hex }} />
+                    <span>{sw.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
       </div>
 
       {filteredItems.length === 0 ? (
@@ -400,7 +363,7 @@ export const ClosetCatalogView: React.FC<ClosetCatalogViewProps> = ({
           <p style={{ color: 'var(--ink-2)', marginBottom: 18 }}>
             {showArchived
               ? 'Open any garment and tap Archive / Donate to move items out of your active rotation without deleting them.'
-              : 'Clear a filter, upload phone photos, or approve items from your Gmail receipts.'}
+              : 'Clear a filter or add new clothing photos.'}
           </p>
           <div style={{ display: 'inline-flex', gap: 10, flexWrap: 'wrap', justifyContent: 'center' }}>
             {showArchived ? (
@@ -408,16 +371,10 @@ export const ClosetCatalogView: React.FC<ClosetCatalogViewProps> = ({
                 Back to Active Closet
               </button>
             ) : (
-              <>
-                <button type="button" className="btn btn--primary" onClick={onGoUpload}>
-                  <Camera size={15} />
-                  Upload Photos
-                </button>
-                <button type="button" className="btn" onClick={onGoInbox}>
-                  <MailCheck size={15} />
-                  Open Email Approvals
-                </button>
-              </>
+              <button type="button" className="btn btn--primary" onClick={onGoUpload}>
+                <Camera size={15} />
+                Add Clothing
+              </button>
             )}
           </div>
         </div>
@@ -427,7 +384,6 @@ export const ClosetCatalogView: React.FC<ClosetCatalogViewProps> = ({
             const displayUrl =
               peekOriginals && item.originalPhotoUrl ? item.originalPhotoUrl : item.flatLayUrl;
             const showImg = Boolean(displayUrl) && !brokenImages[item.id];
-            const bestShade = bestColorMatchMap.get(item.id);
 
             return (
               <article key={item.id} id={`card-${item.id}`} className="garment-card" style={{ position: 'relative' }}>
@@ -471,26 +427,9 @@ export const ClosetCatalogView: React.FC<ClosetCatalogViewProps> = ({
 
                   <div className="garment-card__top-badges">
                     <span className="garment-card__mode-pill">{item.subcategory || item.category}</span>
-                    <div style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
-                      {bestShade && (
-                        <span
-                          style={{
-                            padding: '2px 6px',
-                            borderRadius: 999,
-                            fontSize: 11,
-                            fontWeight: 700,
-                            background: 'rgba(36, 66, 50, 0.9)',
-                            color: '#ffffff',
-                          }}
-                          title={`Best Color: ${bestShade}`}
-                        >
-                          ★
-                        </span>
-                      )}
-                      {item.favorite && (
-                        <Heart size={15} fill="#ea4335" color="#ea4335" aria-label="Favorite" />
-                      )}
-                    </div>
+                    {item.favorite && (
+                      <Heart size={15} fill="#ea4335" color="#ea4335" aria-label="Favorite" />
+                    )}
                   </div>
 
                   {showImg && (
@@ -557,13 +496,7 @@ export const ClosetCatalogView: React.FC<ClosetCatalogViewProps> = ({
                       style={{ background: item.colorHex }}
                     />
                     <span>{item.color}</span>
-                    <span>·</span>
-                    <span>{item.pattern}</span>
                   </div>
-
-                  {item.material && item.material !== 'Unknown' && (
-                    <div className="garment-card__material">{item.material}</div>
-                  )}
                 </button>
               </article>
             );

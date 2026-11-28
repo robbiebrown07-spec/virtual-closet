@@ -43,7 +43,6 @@ const VALID_CATEGORIES: ClothingCategory[] = [
   'Sweaters & Knits',
   'Bottoms',
   'Outerwear',
-  'Golf & Athletic',
   'Tailoring & Formal',
   'Shoes',
   'Accessories',
@@ -69,14 +68,11 @@ export function normalizeCategory(val?: string): ClothingCategory {
   if (v.includes('sweater') || v.includes('knit') || v.includes('cardigan') || v.includes('crewneck') || v.includes('hoodie') || v.includes('quarter')) {
     return 'Sweaters & Knits';
   }
-  if (v.includes('pant') || v.includes('trouser') || v.includes('jean') || v.includes('chino') || v.includes('short') || v.includes('jogger') || v.includes('bottom')) {
+  if (v.includes('pant') || v.includes('trouser') || v.includes('jean') || v.includes('chino') || v.includes('short') || v.includes('swim') || v.includes('trunk') || v.includes('jogger') || v.includes('bottom')) {
     return 'Bottoms';
   }
   if (v.includes('jacket') || v.includes('coat') || v.includes('vest') || v.includes('overshirt') || v.includes('outerwear') || v.includes('parka')) {
     return 'Outerwear';
-  }
-  if (v.includes('golf') || v.includes('athletic') || v.includes('swim') || v.includes('workout') || v.includes('active')) {
-    return 'Golf & Athletic';
   }
   if (v.includes('suit') || v.includes('blazer') || v.includes('sport coat') || v.includes('formal') || v.includes('tux')) {
     return 'Tailoring & Formal';
@@ -153,7 +149,7 @@ export interface AnalyzedGarmentMetadata {
   size: string;
   material: string;
   season: 'Spring / Summer' | 'Fall / Winter' | 'Year-Round';
-  formality: 'Casual' | 'Smart Casual' | 'Golf / Active' | 'Business / Formal';
+  formality: 'Casual' | 'Smart Casual' | 'Active' | 'Business / Formal';
   careNotes?: string;
 }
 
@@ -219,8 +215,8 @@ Examine the garment photo${labelPhotoPath ? ' AND the second neck-label / care-t
 Return ONLY a JSON object with these exact keys:
 {
   "name": "Clean concise editorial garment name (<=6 words, e.g. 'Sky Blue Oxford Button-Down' or 'Navy Merino Quarter-Zip')",
-  "category": "One of: Tops | Sweaters & Knits | Bottoms | Outerwear | Golf & Athletic | Tailoring & Formal | Shoes | Accessories",
-  "subcategory": "Specific type, e.g. Oxford Shirt, Dress Shirt, T-Shirt, Polo, Crewneck Sweater, Quarter-Zip, Chino, Technical Trouser, Jeans, Shorts, Chore Jacket, Blazer, Sneakers, Loafers, Cap",
+  "category": "One of: Tops | Sweaters & Knits | Bottoms | Outerwear | Tailoring & Formal | Shoes | Accessories",
+  "subcategory": "Specific type, e.g. Oxford Shirt, Dress Shirt, T-Shirt, Polo Shirt, Crewneck Sweater, Quarter-Zip, Chino, Technical Trouser, Jeans, Shorts, Chore Jacket, Blazer, Sneakers, Loafers, Cap",
   "color": "Specific primary color name (e.g. 'Club Navy', 'Heather Grey', 'Olive Sage', 'Sky Blue')",
   "colorHex": "Accurate 6-digit hex color sampled from the garment fabric (e.g. '#263852')",
   "secondaryColor": "Optional secondary accent/stripe color or empty string",
@@ -229,7 +225,7 @@ Return ONLY a JSON object with these exact keys:
   "size": "Exact garment size if readable on neck/waist/care tag (e.g. 'M', 'L', '32x32', '10.5'); otherwise 'Unknown'",
   "material": "Exact fabric composition if readable on tag (e.g. '100% Supima Cotton') OR best textile identification from weave/knit (e.g. 'Cotton Pique', 'Merino Wool Knit', 'Technical Stretch Woven'); if uncertain say 'Cotton Blend (Est.)'",
   "season": "One of: Spring / Summer | Fall / Winter | Year-Round",
-  "formality": "One of: Casual | Smart Casual | Golf / Active | Business / Formal",
+  "formality": "One of: Casual | Smart Casual | Active | Business / Formal",
   "careNotes": "Any care instructions visible on label (e.g. 'Machine wash cold' or 'Dry clean only'), or empty string"
 }`;
 
@@ -263,7 +259,7 @@ Return ONLY a JSON object with these exact keys:
         : 'Year-Round',
     formality:
       parsed?.formality === 'Casual' ||
-      parsed?.formality === 'Golf / Active' ||
+      parsed?.formality === 'Active' ||
       parsed?.formality === 'Business / Formal'
         ? parsed.formality
         : 'Smart Casual',

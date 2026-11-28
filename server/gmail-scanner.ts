@@ -349,9 +349,9 @@ Rules:
       "items": [
         {
           "isMensOrUnisexClothing": true,
-          "name": "Clean garment title (e.g. 'The Seafarer Crew Sweater', 'ABC Slim-Fit Golf Trouser 32L')",
-          "category": "One of: Tops | Sweaters & Knits | Bottoms | Outerwear | Golf & Athletic | Tailoring & Formal | Shoes | Accessories",
-          "subcategory": "Specific type, e.g. Crewneck Sweater, Golf Trouser, Golf Polo, Chino, Oxford Shirt, Sneakers, Sandals, Cap",
+          "name": "Clean garment title (e.g. 'The Seafarer Crew Sweater', 'ABC Slim-Fit Trouser 32L')",
+          "category": "One of: Tops | Sweaters & Knits | Bottoms | Outerwear | Tailoring & Formal | Shoes | Accessories",
+          "subcategory": "Specific type, e.g. Crewneck Sweater, Technical Trouser, Polo Shirt, Chino, Oxford Shirt, Sneakers, Sandals, Cap",
           "color": "Color name from receipt (e.g. 'Ember Donegal', 'Club Blue', 'Navy'), or 'Unknown'",
           "colorHex": "Accurate 6-digit hex for that color (e.g. '#9d4626')",
           "pattern": "One of: Solid | Stripe | Plaid / Check | Heathered / Donegal | Herringbone | Waffle / Textured | Micro-Print | Graphic | Colorblock",
@@ -519,7 +519,7 @@ Return ONLY JSON:
   "items": [
     {
       "name": "Clean garment name",
-      "category": "One of: Tops | Sweaters & Knits | Bottoms | Outerwear | Golf & Athletic | Tailoring & Formal | Shoes | Accessories",
+      "category": "One of: Tops | Sweaters & Knits | Bottoms | Outerwear | Tailoring & Formal | Shoes | Accessories",
       "subcategory": "Specific garment type",
       "color": "Color name",
       "colorHex": "6-digit hex color",

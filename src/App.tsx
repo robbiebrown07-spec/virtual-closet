@@ -44,6 +44,7 @@ import { SettingsDrawer } from './components/SettingsDrawer';
 import { TryOn3DView } from './components/TryOn3DView';
 import { BestColorsView } from './components/BestColorsView';
 import { ImageLightboxModal, type LightboxImageTarget } from './components/ImageLightboxModal';
+import { InstallAppModal, type BeforeInstallPromptEvent } from './components/InstallAppModal';
 
 const BRIAR_SAMPLE_ITEMS: ClosetItem[] = [
   {
@@ -106,7 +107,11 @@ function readUrlState(fallbackOverlay: PersistentAppOverlay): {
     v === 'closet'
       ? v
       : fallbackOverlay.activeView;
-  const category = (params.get('cat') as 'All' | ClothingCategory | null) ?? 'All';
+  const rawCat = params.get('cat');
+  const category =
+    rawCat === 'Golf & Athletic'
+      ? 'All'
+      : ((rawCat as 'All' | ClothingCategory | null) ?? 'All');
   const q = params.get('q') ?? '';
   const itemId = params.get('item');
   return { owner, view, category, q, itemId };
@@ -147,8 +152,36 @@ export const App: React.FC = () => {
 
   const [editMode, setEditMode] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [installModalOpen, setInstallModalOpen] = useState(false);
+  const [deferredInstallPrompt, setDeferredInstallPrompt] =
+    useState<BeforeInstallPromptEvent | null>(null);
+  const [isStandalonePwa, setIsStandalonePwa] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    return (
+      window.matchMedia('(display-mode: standalone)').matches ||
+      (window.navigator as { standalone?: boolean }).standalone === true
+    );
+  });
   const [peekOriginals, setPeekOriginals] = useState(false);
   const [showSamplesWhenNonEmpty, setShowSamplesWhenNonEmpty] = useState(false);
+
+  useEffect(() => {
+    const onBeforeInstall = (e: Event) => {
+      e.preventDefault();
+      setDeferredInstallPrompt(e as BeforeInstallPromptEvent);
+    };
+    const onInstalled = () => {
+      setIsStandalonePwa(true);
+      setDeferredInstallPrompt(null);
+      setInstallModalOpen(false);
+    };
+    window.addEventListener('beforeinstallprompt', onBeforeInstall);
+    window.addEventListener('appinstalled', onInstalled);
+    return () => {
+      window.removeEventListener('beforeinstallprompt', onBeforeInstall);
+      window.removeEventListener('appinstalled', onInstalled);
+    };
+  }, []);
 
   const searchInputRef = useRef<HTMLInputElement | null>(null);
   const pulseTimerRef = useRef<number | null>(null);
@@ -514,6 +547,8 @@ export const App: React.FC = () => {
         editMode={editMode}
         onToggleEditMode={() => setEditMode((v) => !v)}
         onOpenSettings={() => setSettingsOpen(true)}
+        showInstallButton={!isStandalonePwa}
+        onOpenInstallApp={() => setInstallModalOpen(true)}
         savedPulse={savedPulse}
       />
 
@@ -571,7 +606,11 @@ export const App: React.FC = () => {
                   },
                 }))
               }
-              onSaveOutfit={(name: string, occasion: OutfitOccasion) =>
+              onSaveOutfit={(
+                name: string,
+                occasion: OutfitOccasion,
+                slotsOverride?: Record<string, string | null>,
+              ) =>
                 updateOverlay((prev) => ({
                   ...prev,
                   owners: {
@@ -583,7 +622,9 @@ export const App: React.FC = () => {
                           id: `outfit-${Date.now()}`,
                           name,
                           occasion,
-                          slots: prev.owners[activeOwner].activeSlots,
+                          slots: slotsOverride
+                            ? { ...slotsOverride }
+                            : prev.owners[activeOwner].activeSlots,
                           fit: prev.owners[activeOwner].fit,
                           createdAt: new Date().toISOString(),
                         },
@@ -824,6 +865,20 @@ export const App: React.FC = () => {
             setStore(res.store);
           }}
           onClose={() => setSettingsOpen(false)}
+        />
+      )}
+
+      {installModalOpen && (
+        <InstallAppModal
+          deferredPrompt={deferredInstallPrompt}
+          onTriggerNativeInstall={() => {
+            if (!deferredInstallPrompt) return;
+            void deferredInstallPrompt.prompt().then(() => {
+              setDeferredInstallPrompt(null);
+              setInstallModalOpen(false);
+            });
+          }}
+          onClose={() => setInstallModalOpen(false)}
         />
       )}
 

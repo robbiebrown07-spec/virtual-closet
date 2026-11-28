@@ -21,7 +21,6 @@ const CATEGORIES: ClothingCategory[] = [
   'Sweaters & Knits',
   'Bottoms',
   'Outerwear',
-  'Golf & Athletic',
   'Tailoring & Formal',
   'Shoes',
   'Accessories',
@@ -402,7 +401,7 @@ export const ItemDetailDrawer: React.FC<ItemDetailDrawerProps> = ({
               <input
                 id="edit-subcat"
                 value={subcategory}
-                placeholder="e.g. Oxford Shirt, Golf Polo, Chino"
+                placeholder="e.g. Oxford Shirt, Polo Shirt, Chino"
                 onChange={(e) => setSubcategory(e.target.value)}
                 onBlur={() => void handleSaveFields()}
               />
