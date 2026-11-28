@@ -6,6 +6,7 @@ import {
   Loader2,
   Pin,
   Plus,
+  Search,
   Sparkles,
   X,
 } from 'lucide-react';
@@ -28,6 +29,9 @@ interface GeminiStylistBarProps {
   activeSlots: Record<string, string | null>;
   savedOutfits: SavedOutfit[];
   trips: PackingTrip[];
+  searchQuery?: string;
+  onChangeSearchQuery?: (q: string) => void;
+  externalInputRef?: React.RefObject<HTMLInputElement | null>;
   openSignal?: number;
   queuedPrompt?: { id: number; text: string } | null;
   onWearOutfitSlots: (slots: Record<string, string | null>) => void;
@@ -61,6 +65,9 @@ export const GeminiStylistBar: React.FC<GeminiStylistBarProps> = ({
   activeSlots,
   savedOutfits,
   trips,
+  searchQuery = '',
+  onChangeSearchQuery,
+  externalInputRef,
   openSignal = 0,
   queuedPrompt = null,
   onWearOutfitSlots,
@@ -69,7 +76,13 @@ export const GeminiStylistBar: React.FC<GeminiStylistBarProps> = ({
   onTryOnSingleItem,
   onOpenItem,
 }) => {
-  const [query, setQuery] = useState('');
+  const [internalQuery, setInternalQuery] = useState('');
+  const query = onChangeSearchQuery ? searchQuery : internalQuery;
+  const updateQuery = (val: string) => {
+    if (onChangeSearchQuery) onChangeSearchQuery(val);
+    else setInternalQuery(val);
+  };
+
   const [expanded, setExpanded] = useState(false);
   const [includePreselected, setIncludePreselected] = useState(true);
   const [customAnchorIds, setCustomAnchorIds] = useState<string[] | null>(null);
@@ -79,7 +92,8 @@ export const GeminiStylistBar: React.FC<GeminiStylistBarProps> = ({
   const [response, setResponse] = useState<StylistSearchResponse | null>(null);
   const [suitcaseAddedIds, setSuitcaseAddedIds] = useState<Record<string, boolean>>({});
 
-  const inputRef = useRef<HTMLInputElement | null>(null);
+  const localInputRef = useRef<HTMLInputElement | null>(null);
+  const activeInputRef = externalInputRef ?? localInputRef;
 
   const activeItems = useMemo(() => items.filter((i) => !i.archived), [items]);
   const byId = useMemo(() => {
@@ -105,9 +119,9 @@ export const GeminiStylistBar: React.FC<GeminiStylistBarProps> = ({
     if (openSignal !== lastSignalRef.current) {
       lastSignalRef.current = openSignal;
       setExpanded(true);
-      setTimeout(() => inputRef.current?.focus(), 20);
+      setTimeout(() => activeInputRef.current?.focus(), 20);
     }
-  }, [openSignal]);
+  }, [openSignal, activeInputRef]);
 
   const wornItemIds = useMemo(() => {
     const out: string[] = [];
@@ -196,11 +210,13 @@ export const GeminiStylistBar: React.FC<GeminiStylistBarProps> = ({
   const runSearch = async (promptText?: string, overridePreselected?: boolean) => {
     const finalQuery = (promptText ?? query).trim();
     if (!finalQuery) {
-      setExpanded(true);
-      inputRef.current?.focus();
+      setExpanded((v) => !v);
+      activeInputRef.current?.focus();
       return;
     }
-    if (promptText !== undefined) setQuery(promptText);
+    if (promptText !== undefined) {
+      updateQuery(promptText);
+    }
     const usePre = overridePreselected ?? includePreselected;
     if (overridePreselected !== undefined) setIncludePreselected(overridePreselected);
 
@@ -276,12 +292,22 @@ export const GeminiStylistBar: React.FC<GeminiStylistBarProps> = ({
       .filter((x): x is ClosetItem => Boolean(x));
   }, [response, byId]);
 
+  const handleInputChange = (val: string) => {
+    updateQuery(val);
+  };
+
+  const handleClear = () => {
+    updateQuery('');
+    setResponse(null);
+    activeInputRef.current?.focus();
+  };
+
   return (
     <section
-      aria-label="Gemini natural language wardrobe search and outfit stylist"
-      style={{ marginBottom: 18, minWidth: 0 }}
+      aria-label="Unified search and Gemini wardrobe stylist"
+      style={{ marginBottom: 12, minWidth: 0 }}
     >
-      {/* Persistent Bar across EVERY Tab */}
+      {/* Unified Instant Search + Gemini Stylist Bar across EVERY Tab */}
       <form
         onSubmit={(e) => {
           e.preventDefault();
@@ -290,25 +316,29 @@ export const GeminiStylistBar: React.FC<GeminiStylistBarProps> = ({
         style={{
           display: 'flex',
           alignItems: 'center',
-          gap: 8,
-          padding: '6px 8px 6px 14px',
-          borderRadius: expanded ? '22px 22px 0 0' : 999,
+          gap: 6,
+          padding: '5px 6px 5px 13px',
+          borderRadius: expanded ? '20px 20px 0 0' : 999,
           background: 'var(--surface)',
           border: '1px solid var(--line-strong)',
           boxShadow: 'var(--shadow-1)',
           minWidth: 0,
         }}
       >
-        <Sparkles size={16} style={{ color: 'var(--accent)', flexShrink: 0 }} />
+        {expanded || response ? (
+          <Sparkles size={15} style={{ color: 'var(--accent)', flexShrink: 0 }} />
+        ) : (
+          <Search size={15} style={{ color: 'var(--ink-muted)', flexShrink: 0 }} />
+        )}
 
         <input
           id="gemini-global-input"
-          ref={inputRef}
+          ref={activeInputRef}
           type="text"
           value={query}
-          onFocus={() => setExpanded(true)}
-          onChange={(e) => setQuery(e.target.value)}
-          placeholder={`Ask Gemini — search ${owner === 'briar' ? "Briar's" : 'your'} closet, ask style questions, or package outfits (⌘K)...`}
+          onChange={(e) => handleInputChange(e.target.value)}
+          placeholder={`Search ${owner === 'briar' ? "Briar's" : 'your'} closet or ask Gemini…`}
+          aria-label="Search wardrobe or ask Gemini"
           style={{
             flex: 1,
             minWidth: 0,
@@ -317,15 +347,15 @@ export const GeminiStylistBar: React.FC<GeminiStylistBarProps> = ({
             background: 'transparent',
             fontSize: 13.5,
             color: 'var(--ink)',
-            padding: '6px 2px',
+            padding: '5px 2px',
           }}
         />
 
         {query && (
           <button
             type="button"
-            onClick={() => setQuery('')}
-            aria-label="Clear Gemini query"
+            onClick={handleClear}
+            aria-label="Clear search"
             style={{
               border: 'none',
               background: 'transparent',
@@ -340,35 +370,44 @@ export const GeminiStylistBar: React.FC<GeminiStylistBarProps> = ({
           </button>
         )}
 
-        {/* Quick Pre-Selected Mode Pill right inside the bar */}
-        <button
-          type="button"
-          className={`cat-pill ${includePreselected && anchorItems.length > 0 ? 'is-active' : ''}`}
-          style={{
-            padding: '5px 10px',
-            fontSize: 12,
-            flexShrink: 0,
-            display: anchorItems.length > 0 ? 'inline-flex' : 'none',
-          }}
-          onClick={() => {
-            setIncludePreselected((v) => !v);
-            setExpanded(true);
-          }}
-          title="Toggle whether Gemini packages outfits around your pre-selected items or builds from scratch"
-        >
-          <Pin size={12} />
-          <span>
-            {includePreselected ? `With ${anchorItems.length} selected` : 'No pre-selected'}
-          </span>
-        </button>
+        {/* Compact Pre-Selected Anchor Pill */}
+        {anchorItems.length > 0 && (
+          <button
+            type="button"
+            className={`cat-pill ${includePreselected ? 'is-active' : ''}`}
+            style={{
+              padding: '4px 9px',
+              fontSize: 11.5,
+              flexShrink: 0,
+              display: 'inline-flex',
+              gap: 4,
+            }}
+            onClick={() => {
+              if (!expanded) {
+                setExpanded(true);
+              } else {
+                setIncludePreselected((v) => !v);
+              }
+            }}
+            title={
+              includePreselected
+                ? `Using ${anchorItems.length} selected items — tap to configure`
+                : 'Ignoring selected items — tap to include'
+            }
+          >
+            <Pin size={11} />
+            <span>{includePreselected ? anchorItems.length : 'Off'}</span>
+          </button>
+        )}
 
         <button
           type="submit"
           className="btn btn--primary btn--sm"
           disabled={busy}
-          style={{ flexShrink: 0 }}
+          style={{ flexShrink: 0, padding: '5px 11px' }}
+          title="Ask Gemini to answer style questions or package outfits"
         >
-          {busy ? <Loader2 size={14} className="spin" /> : <Sparkles size={13} />}
+          {busy ? <Loader2 size={13} className="spin" /> : <Sparkles size={13} />}
           <span>{busy ? 'Styling…' : 'Ask'}</span>
         </button>
 
@@ -376,7 +415,7 @@ export const GeminiStylistBar: React.FC<GeminiStylistBarProps> = ({
           <button
             type="button"
             className="btn btn--sm"
-            style={{ padding: '6px 8px', flexShrink: 0 }}
+            style={{ padding: '5px 7px', flexShrink: 0 }}
             onClick={() => {
               setExpanded(false);
               setPinPickerOpen(false);

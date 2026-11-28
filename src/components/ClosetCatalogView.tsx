@@ -7,7 +7,6 @@ import {
   MailCheck,
   Maximize2,
   Plus,
-  Search,
   SlidersHorizontal,
   Sparkles,
   Tag,
@@ -27,7 +26,6 @@ import {
   STYLE_GROUPS,
 } from '../lib/style-taxonomy';
 import type { LightboxImageTarget } from './ImageLightboxModal';
-import { EditableText } from './EditableText';
 import { GarmentFlatLaySvg } from './GarmentFlatLaySvg';
 
 const CATEGORY_ORDER: Array<'All' | ClothingCategory> = [
@@ -83,13 +81,9 @@ export const ClosetCatalogView: React.FC<ClosetCatalogViewProps> = ({
   pendingEmailsCount,
   searchQuery,
   onChangeSearch,
-  searchInputRef,
   activeCategory,
   onSelectCategory,
   peekOriginals,
-  editMode,
-  copyOverrides,
-  onSaveCopyOverride,
   onOpenItem,
   onZoomImage,
   onGoUpload,
@@ -263,585 +257,98 @@ export const ClosetCatalogView: React.FC<ClosetCatalogViewProps> = ({
   const taxQ = taxonomySearch.trim().toLowerCase();
 
   return (
-    <section aria-labelledby="closet-hero-heading">
-      <div
-        style={{
-          display: 'flex',
-          flexWrap: 'wrap',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          gap: 12,
-          paddingBottom: 16,
-          marginBottom: 18,
-          borderBottom: '1px solid var(--line)',
-        }}
-      >
-        <div style={{ display: 'flex', alignItems: 'baseline', gap: 12 }}>
-          <EditableText
-            id="hero.title"
-            fallback="Closet"
-            tag="h1"
-            className="hero-band__title"
-            editMode={editMode}
-            overrides={copyOverrides}
-            onSaveOverride={onSaveCopyOverride}
-          />
-          <span style={{ fontSize: 14, color: 'var(--ink-2)', fontWeight: 500 }}>
-            {activeClosetItems.length} items
-          </span>
-        </div>
-
-        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-          <button id="btn-hero-upload" type="button" className="btn btn--primary" onClick={onGoUpload}>
-            <Camera size={15} />
-            Add Clothing
-          </button>
-          {pendingEmailsCount > 0 && (
-            <button id="btn-hero-inbox" type="button" className="btn" onClick={onGoInbox}>
-              <MailCheck size={15} />
-              Inbox ({pendingEmailsCount})
-            </button>
-          )}
-        </div>
-      </div>
-
-      <div className="filter-bar">
-        <div className="filter-bar__top">
-          <div className="filter-bar__search">
-            <Search size={16} className="filter-bar__search-icon" />
-            <input
-              id="closet-search-input"
-              ref={searchInputRef}
-              type="search"
-              value={searchQuery}
-              onChange={(e) => onChangeSearch(e.target.value)}
-              placeholder="Search shirt, tartan, preppy, brand, or size..."
-              aria-label="Search wardrobe"
-            />
-            {!searchQuery ? (
-              <span className="filter-bar__search-kbd">/</span>
-            ) : (
-              <button
-                type="button"
-                onClick={() => onChangeSearch('')}
-                style={{
-                  position: 'absolute',
-                  right: 10,
-                  top: '50%',
-                  transform: 'translateY(-50%)',
-                  border: 'none',
-                  background: 'transparent',
-                  padding: 4,
-                  color: 'var(--ink-muted)',
-                }}
-                aria-label="Clear search"
-              >
-                <X size={15} />
-              </button>
-            )}
-          </div>
-
-          <button
-            type="button"
-            className={`btn ${taxonomyBrowserOpen ? 'btn--tonal' : ''}`}
-            onClick={() => setTaxonomyBrowserOpen((v) => !v)}
-            aria-expanded={taxonomyBrowserOpen}
-          >
-            <Tag size={15} />
-            <span>Styles &amp; Motifs</span>
-          </button>
-
-          <button
-            type="button"
-            className={`btn ${moreFiltersOpen || secondaryFilterCount > 0 ? 'btn--tonal' : ''}`}
-            onClick={() => setMoreFiltersOpen((v) => !v)}
-            aria-expanded={moreFiltersOpen}
-          >
-            <SlidersHorizontal size={15} />
-            <span>Filters{secondaryFilterCount > 0 ? ` (${secondaryFilterCount})` : ''}</span>
-          </button>
-
-          {hasActiveFilters && (
-            <button type="button" className="btn" onClick={resetAllFilters}>
-              <X size={14} />
-              <span>Reset</span>
-            </button>
-          )}
-        </div>
-
-        {/* Primary Clothing Category Tabs */}
-        <div className="filter-bar__pills" role="tablist" aria-label="Clothing categories">
-          {CATEGORY_ORDER.map((cat) => {
-            const count = categoryCounts.get(cat) ?? 0;
-            if (cat !== 'All' && count === 0 && activeCategory !== cat) return null;
-            const active = activeCategory === cat;
-            return (
-              <button
-                key={cat}
-                type="button"
-                role="tab"
-                aria-selected={active}
-                className={`cat-pill ${active ? 'is-active' : ''}`}
-                onClick={() => onSelectCategory(cat)}
-              >
-                <span>{cat}</span>
-                <span className="cat-pill__count">{count}</span>
-              </button>
-            );
-          })}
-        </div>
-
-        {/* Always-Ready Quick Dropdowns for Style, Category/Motif & Combination Style (also shown inside Filters) */}
+    <section aria-label="Closet catalog">
+      <div className="filter-bar" style={{ gap: 10, marginBottom: 14 }}>
+        {/* Single Combined Horizontal Rail: Nested Filters Trigger + Category Pills */}
         <div
           style={{
             display: 'flex',
-            flexWrap: 'wrap',
-            gap: 8,
-            paddingTop: 6,
             alignItems: 'center',
+            gap: 8,
+            minWidth: 0,
           }}
         >
-          <select
-            id="filter-style"
-            className="filter-bar__select"
-            value={selectedStyle}
-            onChange={(e) => setSelectedStyle(e.target.value)}
-            aria-label="Filter by aesthetic style"
-          >
-            <option value="All">Style: All Aesthetics (20)</option>
-            {STYLE_GROUPS.map((grp) => (
-              <optgroup key={grp} label={grp}>
-                {STYLE_DEFINITIONS.filter((s) => s.group === grp).map((s) => {
-                  const cnt = itemTaxonomyMap.styleCounts.get(s.id) ?? 0;
-                  return (
-                    <option key={s.id} value={s.id}>
-                      {s.label} ({cnt})
-                    </option>
-                  );
-                })}
-              </optgroup>
-            ))}
-          </select>
-
-          <select
-            id="filter-micro-cat"
-            className="filter-bar__select"
-            value={selectedMicroCat}
-            onChange={(e) => setSelectedMicroCat(e.target.value)}
-            aria-label="Filter by detailed category, motif, or fabric"
-          >
-            <option value="All">Category / Motif: All (Tartan, Linen, OCBD…)</option>
-            {MICRO_CATEGORY_GROUPS.map((grp) => (
-              <optgroup key={grp} label={grp}>
-                {MICRO_CATEGORY_DEFINITIONS.filter((m) => m.group === grp).map((m) => {
-                  const cnt = itemTaxonomyMap.microCounts.get(m.id) ?? 0;
-                  return (
-                    <option key={m.id} value={m.id}>
-                      {m.label} ({cnt})
-                    </option>
-                  );
-                })}
-              </optgroup>
-            ))}
-          </select>
-
-          <select
-            id="filter-combo-style"
-            className="filter-bar__select"
-            value={selectedComboStyle}
-            onChange={(e) => setSelectedComboStyle(e.target.value)}
-            aria-label="Filter by outfit combination style"
-          >
-            <option value="All">Combination Style: All (Monochromatic, Eclectic…)</option>
-            {COMBINATION_STYLE_DEFINITIONS.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.label}
-              </option>
-            ))}
-          </select>
-
           <button
+            id="btn-closet-filters"
             type="button"
-            className={`color-chip ${bestColorsOnly ? 'is-active' : ''}`}
-            onClick={() => setBestColorsOnly((v) => !v)}
+            className={`cat-pill ${moreFiltersOpen || secondaryFilterCount > 0 ? 'is-active' : ''}`}
+            onClick={() => setMoreFiltersOpen((v) => !v)}
+            aria-expanded={moreFiltersOpen}
+            style={{ flexShrink: 0 }}
           >
-            <span>Best Colors</span>
+            <SlidersHorizontal size={14} />
+            <span>Filters</span>
+            {secondaryFilterCount > 0 && (
+              <span className="cat-pill__count">{secondaryFilterCount}</span>
+            )}
           </button>
-        </div>
 
-        {/* Interactive Visual Directory for All Styles, Categories/Motifs & Combination Styles */}
-        {taxonomyBrowserOpen && (
           <div
-            style={{
-              marginTop: 8,
-              padding: 14,
-              borderRadius: 18,
-              background: 'var(--bg-band)',
-              border: '1px solid var(--line)',
-              display: 'grid',
-              gap: 12,
-            }}
+            className="filter-bar__pills"
+            role="tablist"
+            aria-label="Clothing categories"
+            style={{ flex: 1, minWidth: 0, paddingBottom: 0 }}
           >
-            <div
-              style={{
-                display: 'flex',
-                flexWrap: 'wrap',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                gap: 8,
-              }}
-            >
-              <div style={{ display: 'inline-flex', gap: 6, flexWrap: 'wrap' }}>
+            {CATEGORY_ORDER.map((cat) => {
+              const count = categoryCounts.get(cat) ?? 0;
+              if (cat !== 'All' && count === 0 && activeCategory !== cat) return null;
+              const active = activeCategory === cat;
+              return (
                 <button
+                  key={cat}
                   type="button"
-                  className={`btn btn--sm ${taxonomyTab === 'styles' ? 'btn--primary' : ''}`}
-                  onClick={() => setTaxonomyTab('styles')}
+                  role="tab"
+                  aria-selected={active}
+                  className={`cat-pill ${active ? 'is-active' : ''}`}
+                  onClick={() => onSelectCategory(cat)}
+                  style={{ flexShrink: 0 }}
                 >
-                  Styles ({STYLE_DEFINITIONS.length})
+                  <span>{cat}</span>
+                  <span className="cat-pill__count">{count}</span>
                 </button>
-                <button
-                  type="button"
-                  className={`btn btn--sm ${taxonomyTab === 'categories' ? 'btn--primary' : ''}`}
-                  onClick={() => setTaxonomyTab('categories')}
-                >
-                  Categories &amp; Motifs ({MICRO_CATEGORY_DEFINITIONS.length})
-                </button>
-                <button
-                  type="button"
-                  className={`btn btn--sm ${taxonomyTab === 'combinations' ? 'btn--primary' : ''}`}
-                  onClick={() => setTaxonomyTab('combinations')}
-                >
-                  Combination Styles ({COMBINATION_STYLE_DEFINITIONS.length})
-                </button>
-              </div>
+              );
+            })}
 
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8, flex: '0 1 260px' }}>
-                <input
-                  type="search"
-                  value={taxonomySearch}
-                  onChange={(e) => setTaxonomySearch(e.target.value)}
-                  placeholder="Filter tags (e.g. Preppy, Tartan, Monochromatic)..."
-                  style={{
-                    flex: 1,
-                    height: 32,
-                    padding: '0 12px',
-                    borderRadius: 999,
-                    border: '1px solid var(--line-strong)',
-                    background: 'var(--surface)',
-                    color: 'var(--ink)',
-                    fontSize: 12.5,
-                  }}
-                />
-                <button
-                  type="button"
-                  className="btn btn--sm"
-                  onClick={() => setTaxonomyBrowserOpen(false)}
-                >
-                  Done
-                </button>
-              </div>
-            </div>
-
-            {taxonomyTab === 'styles' && (
-              <div style={{ display: 'grid', gap: 10 }}>
-                {STYLE_GROUPS.map((grp) => {
-                  const entries = STYLE_DEFINITIONS.filter(
-                    (s) =>
-                      s.group === grp &&
-                      (!taxQ || `${s.label} ${s.description}`.toLowerCase().includes(taxQ)),
-                  );
-                  if (entries.length === 0) return null;
-                  return (
-                    <div key={grp}>
-                      <div
-                        style={{
-                          fontSize: 11.5,
-                          fontWeight: 700,
-                          textTransform: 'uppercase',
-                          letterSpacing: '0.06em',
-                          color: 'var(--ink-2)',
-                          marginBottom: 6,
-                        }}
-                      >
-                        {grp}
-                      </div>
-                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-                        {entries.map((s) => {
-                          const active = selectedStyle === s.id;
-                          const cnt = itemTaxonomyMap.styleCounts.get(s.id) ?? 0;
-                          return (
-                            <button
-                              key={s.id}
-                              type="button"
-                              className={`color-chip ${active ? 'is-active' : ''}`}
-                              onClick={() => setSelectedStyle(active ? 'All' : s.id)}
-                              title={s.description}
-                            >
-                              <span>{s.label}</span>
-                              <span style={{ opacity: 0.7, fontSize: 11.5 }}>({cnt})</span>
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-
-            {taxonomyTab === 'categories' && (
-              <div style={{ display: 'grid', gap: 10 }}>
-                {MICRO_CATEGORY_GROUPS.map((grp) => {
-                  const entries = MICRO_CATEGORY_DEFINITIONS.filter(
-                    (m) =>
-                      m.group === grp &&
-                      (!taxQ || `${m.label} ${m.description}`.toLowerCase().includes(taxQ)),
-                  );
-                  if (entries.length === 0) return null;
-                  return (
-                    <div key={grp}>
-                      <div
-                        style={{
-                          fontSize: 11.5,
-                          fontWeight: 700,
-                          textTransform: 'uppercase',
-                          letterSpacing: '0.06em',
-                          color: 'var(--ink-2)',
-                          marginBottom: 6,
-                        }}
-                      >
-                        {grp}
-                      </div>
-                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-                        {entries.map((m) => {
-                          const active = selectedMicroCat === m.id;
-                          const cnt = itemTaxonomyMap.microCounts.get(m.id) ?? 0;
-                          return (
-                            <button
-                              key={m.id}
-                              type="button"
-                              className={`color-chip ${active ? 'is-active' : ''}`}
-                              onClick={() => setSelectedMicroCat(active ? 'All' : m.id)}
-                              title={m.description}
-                            >
-                              <span>{m.label}</span>
-                              <span style={{ opacity: 0.7, fontSize: 11.5 }}>({cnt})</span>
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-
-            {taxonomyTab === 'combinations' && (
-              <div
-                style={{
-                  display: 'grid',
-                  gridTemplateColumns: 'repeat(auto-fill, minmax(230px, 1fr))',
-                  gap: 8,
-                }}
-              >
-                {COMBINATION_STYLE_DEFINITIONS.filter(
-                  (c) => !taxQ || `${c.label} ${c.description}`.toLowerCase().includes(taxQ),
-                ).map((c) => {
-                  const active = selectedComboStyle === c.id;
-                  return (
-                    <button
-                      key={c.id}
-                      type="button"
-                      onClick={() => setSelectedComboStyle(active ? 'All' : c.id)}
-                      style={{
-                        textAlign: 'left',
-                        padding: '10px 12px',
-                        borderRadius: 14,
-                        border: active ? '2px solid var(--accent)' : '1px solid var(--line)',
-                        background: active ? 'var(--accent-soft)' : 'var(--surface)',
-                        cursor: 'pointer',
-                        display: 'grid',
-                        gap: 3,
-                      }}
-                    >
-                      <span style={{ fontSize: 13, fontWeight: 600, color: 'var(--ink)' }}>
-                        {c.label}
-                      </span>
-                      <span style={{ fontSize: 12, color: 'var(--ink-2)', lineHeight: 1.35 }}>
-                        {c.description}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-            )}
-          </div>
-        )}
-
-        {/* Active Style / Motif / Combination Style Banner + 1-Tap Outfit Packager */}
-        {(activeStyleObj || activeMicroObj || activeComboObj) && (
-          <div
-            style={{
-              marginTop: 8,
-              padding: '10px 14px',
-              borderRadius: 14,
-              background: 'var(--accent-soft)',
-              border: '1px solid var(--accent)',
-              display: 'flex',
-              flexWrap: 'wrap',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              gap: 10,
-            }}
-          >
-            <div style={{ display: 'grid', gap: 3, minWidth: 0 }}>
-              <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6 }}>
-                {activeStyleObj && (
-                  <span className="color-chip is-active">
-                    <span>Style: {activeStyleObj.label}</span>
-                    <button
-                      type="button"
-                      onClick={() => setSelectedStyle('All')}
-                      aria-label="Clear style filter"
-                      style={{ border: 'none', background: 'none', color: 'inherit', padding: 0, cursor: 'pointer', display: 'inline-flex' }}
-                    >
-                      <X size={12} />
-                    </button>
-                  </span>
-                )}
-                {activeMicroObj && (
-                  <span className="color-chip is-active">
-                    <span>Category: {activeMicroObj.label}</span>
-                    <button
-                      type="button"
-                      onClick={() => setSelectedMicroCat('All')}
-                      aria-label="Clear micro-category filter"
-                      style={{ border: 'none', background: 'none', color: 'inherit', padding: 0, cursor: 'pointer', display: 'inline-flex' }}
-                    >
-                      <X size={12} />
-                    </button>
-                  </span>
-                )}
-                {activeComboObj && (
-                  <span className="color-chip is-active">
-                    <Layers size={12} />
-                    <span>Combination: {activeComboObj.shortLabel}</span>
-                    <button
-                      type="button"
-                      onClick={() => setSelectedComboStyle('All')}
-                      aria-label="Clear combination style filter"
-                      style={{ border: 'none', background: 'none', color: 'inherit', padding: 0, cursor: 'pointer', display: 'inline-flex' }}
-                    >
-                      <X size={12} />
-                    </button>
-                  </span>
-                )}
-              </div>
-              <div style={{ fontSize: 12.5, color: 'var(--ink-2)' }}>
-                {activeComboObj
-                  ? activeComboObj.description
-                  : activeStyleObj
-                    ? activeStyleObj.description
-                    : activeMicroObj?.description}
-              </div>
-            </div>
-
-            {onAskStylist && (
+            {pendingEmailsCount > 0 && (
               <button
+                id="btn-hero-inbox"
                 type="button"
-                className="btn btn--sm btn--primary"
-                onClick={() => {
-                  const parts = [
-                    activeComboObj ? activeComboObj.shortLabel.toLowerCase() : '',
-                    activeStyleObj ? activeStyleObj.label.toLowerCase() : '',
-                    activeMicroObj ? `featuring ${activeMicroObj.label.toLowerCase()}` : '',
-                  ].filter(Boolean);
-                  onAskStylist(
-                    `Package 2 complete ${parts.join(' ')} outfits from my closet`,
-                  );
-                }}
+                className="cat-pill"
+                onClick={onGoInbox}
+                style={{ flexShrink: 0 }}
               >
-                <Sparkles size={13} />
-                <span>
-                  Build{' '}
-                  {activeComboObj?.shortLabel ??
-                    activeStyleObj?.label.split('/')[0].trim() ??
-                    activeMicroObj?.label.split('&')[0].trim()}{' '}
-                  Outfits
-                </span>
+                <MailCheck size={13} />
+                <span>Inbox</span>
+                <span className="cat-pill__count">{pendingEmailsCount}</span>
               </button>
             )}
           </div>
-        )}
+        </div>
 
+        {/* Nested Collapsible Filter Drawer (Combines Style, Motif, Combination, Color, Brand, Pattern & Archive) */}
         {moreFiltersOpen && (
           <div
             style={{
-              display: 'flex',
-              flexDirection: 'column',
+              padding: '12px 14px',
+              borderRadius: 18,
+              background: 'var(--surface)',
+              border: '1px solid var(--line-strong)',
+              boxShadow: 'var(--shadow-1)',
+              display: 'grid',
               gap: 10,
-              paddingTop: 10,
-              marginTop: 6,
-              borderTop: '1px solid var(--line)',
             }}
           >
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
-              <select
-                id="filter-designer"
-                className="filter-bar__select"
-                value={selectedDesigner}
-                onChange={(e) => setSelectedDesigner(e.target.value)}
-                aria-label="Filter by designer"
-              >
-                <option value="All">All Designers</option>
-                {designersList.map((d) => (
-                  <option key={d} value={d}>
-                    {d}
-                  </option>
-                ))}
-              </select>
-
-              <select
-                id="filter-pattern"
-                className="filter-bar__select"
-                value={selectedPattern}
-                onChange={(e) => setSelectedPattern(e.target.value as 'All' | ClothingPattern)}
-                aria-label="Filter by pattern"
-              >
-                <option value="All">All Base Patterns</option>
-                <option value="Solid">Solid</option>
-                <option value="Stripe">Stripe</option>
-                <option value="Tartan">Tartan</option>
-                <option value="Plaid / Check">Plaid / Check</option>
-                <option value="Heathered / Donegal">Heathered / Donegal</option>
-                <option value="Herringbone">Herringbone</option>
-                <option value="Waffle / Textured">Waffle / Textured</option>
-                <option value="Micro-Print">Micro-Print</option>
-                <option value="Graphic">Graphic</option>
-                <option value="Colorblock">Colorblock</option>
-              </select>
-
-              <button
-                id="btn-add-manual"
-                type="button"
-                className="btn btn--sm"
-                onClick={onQuickAddManual}
-              >
-                <Plus size={14} />
-                Manual Entry
-              </button>
-
-              <button
-                type="button"
-                className={`color-chip ${showArchived ? 'is-active' : ''}`}
-                onClick={() => setShowArchived((v) => !v)}
-              >
-                <Archive size={13} />
-                <span>Archive / Donate ({archivedClosetItems.length})</span>
-              </button>
-            </div>
-
+            {/* Row 1: Best Colors + Color Swatches */}
             <div className="color-swatch-row" aria-label="Filter by color family">
+              <button
+                type="button"
+                className={`color-chip ${bestColorsOnly ? 'is-active' : ''}`}
+                onClick={() => setBestColorsOnly((v) => !v)}
+              >
+                <Sparkles size={12} />
+                <span>Best Colors</span>
+              </button>
+
               {COLOR_SWATCHES.map((sw) => {
                 const active = selectedColor === sw.label;
                 return (
@@ -857,6 +364,536 @@ export const ClosetCatalogView: React.FC<ClosetCatalogViewProps> = ({
                 );
               })}
             </div>
+
+            {/* Row 2: Compact Nested Selects for Style, Motif/Fabric, Combination, Brand & Pattern */}
+            <div
+              style={{
+                display: 'grid',
+                gridTemplateColumns: 'repeat(auto-fill, minmax(175px, 1fr))',
+                gap: 8,
+              }}
+            >
+              <select
+                id="filter-style"
+                className="filter-bar__select"
+                style={{ height: 36, fontSize: 12.5, padding: '0 10px' }}
+                value={selectedStyle}
+                onChange={(e) => setSelectedStyle(e.target.value)}
+                aria-label="Filter by aesthetic style"
+              >
+                <option value="All">Style: All ({STYLE_DEFINITIONS.length})</option>
+                {STYLE_GROUPS.map((grp) => (
+                  <optgroup key={grp} label={grp}>
+                    {STYLE_DEFINITIONS.filter((s) => s.group === grp).map((s) => {
+                      const cnt = itemTaxonomyMap.styleCounts.get(s.id) ?? 0;
+                      return (
+                        <option key={s.id} value={s.id}>
+                          {s.label} ({cnt})
+                        </option>
+                      );
+                    })}
+                  </optgroup>
+                ))}
+              </select>
+
+              <select
+                id="filter-micro-cat"
+                className="filter-bar__select"
+                style={{ height: 36, fontSize: 12.5, padding: '0 10px' }}
+                value={selectedMicroCat}
+                onChange={(e) => setSelectedMicroCat(e.target.value)}
+                aria-label="Filter by detailed category, motif, or fabric"
+              >
+                <option value="All">Motif / Fabric: All ({MICRO_CATEGORY_DEFINITIONS.length})</option>
+                {MICRO_CATEGORY_GROUPS.map((grp) => (
+                  <optgroup key={grp} label={grp}>
+                    {MICRO_CATEGORY_DEFINITIONS.filter((m) => m.group === grp).map((m) => {
+                      const cnt = itemTaxonomyMap.microCounts.get(m.id) ?? 0;
+                      return (
+                        <option key={m.id} value={m.id}>
+                          {m.label} ({cnt})
+                        </option>
+                      );
+                    })}
+                  </optgroup>
+                ))}
+              </select>
+
+              <select
+                id="filter-combo-style"
+                className="filter-bar__select"
+                style={{ height: 36, fontSize: 12.5, padding: '0 10px' }}
+                value={selectedComboStyle}
+                onChange={(e) => setSelectedComboStyle(e.target.value)}
+                aria-label="Filter by outfit combination style"
+              >
+                <option value="All">Combination: All ({COMBINATION_STYLE_DEFINITIONS.length})</option>
+                {COMBINATION_STYLE_DEFINITIONS.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.label}
+                  </option>
+                ))}
+              </select>
+
+              <select
+                id="filter-designer"
+                className="filter-bar__select"
+                style={{ height: 36, fontSize: 12.5, padding: '0 10px' }}
+                value={selectedDesigner}
+                onChange={(e) => setSelectedDesigner(e.target.value)}
+                aria-label="Filter by designer"
+              >
+                <option value="All">Brand: All Designers</option>
+                {designersList.map((d) => (
+                  <option key={d} value={d}>
+                    {d}
+                  </option>
+                ))}
+              </select>
+
+              <select
+                id="filter-pattern"
+                className="filter-bar__select"
+                style={{ height: 36, fontSize: 12.5, padding: '0 10px' }}
+                value={selectedPattern}
+                onChange={(e) => setSelectedPattern(e.target.value as 'All' | ClothingPattern)}
+                aria-label="Filter by pattern"
+              >
+                <option value="All">Pattern: All</option>
+                <option value="Solid">Solid</option>
+                <option value="Stripe">Stripe</option>
+                <option value="Tartan">Tartan</option>
+                <option value="Plaid / Check">Plaid / Check</option>
+                <option value="Heathered / Donegal">Heathered / Donegal</option>
+                <option value="Herringbone">Herringbone</option>
+                <option value="Waffle / Textured">Waffle / Textured</option>
+                <option value="Micro-Print">Micro-Print</option>
+                <option value="Graphic">Graphic</option>
+                <option value="Colorblock">Colorblock</option>
+              </select>
+            </div>
+
+            {/* Row 3: Nested Tag Browser Toggle + Utility Actions */}
+            <div
+              style={{
+                display: 'flex',
+                flexWrap: 'wrap',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 8,
+                paddingTop: 4,
+                borderTop: '1px solid var(--line)',
+              }}
+            >
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
+                <button
+                  type="button"
+                  className={`color-chip ${taxonomyBrowserOpen ? 'is-active' : ''}`}
+                  onClick={() => setTaxonomyBrowserOpen((v) => !v)}
+                  aria-expanded={taxonomyBrowserOpen}
+                >
+                  <Tag size={12} />
+                  <span>{taxonomyBrowserOpen ? 'Hide Tag Directory' : 'Browse All Tags'}</span>
+                </button>
+
+                <button
+                  type="button"
+                  className={`color-chip ${showArchived ? 'is-active' : ''}`}
+                  onClick={() => setShowArchived((v) => !v)}
+                >
+                  <Archive size={12} />
+                  <span>Archive ({archivedClosetItems.length})</span>
+                </button>
+
+                <button
+                  id="btn-hero-upload"
+                  type="button"
+                  className="color-chip"
+                  onClick={onGoUpload}
+                >
+                  <Camera size={12} />
+                  <span>Add Photo</span>
+                </button>
+
+                <button
+                  id="btn-add-manual"
+                  type="button"
+                  className="color-chip"
+                  onClick={onQuickAddManual}
+                >
+                  <Plus size={12} />
+                  <span>Manual Entry</span>
+                </button>
+              </div>
+
+              <div style={{ display: 'flex', gap: 6 }}>
+                {hasActiveFilters && (
+                  <button type="button" className="btn btn--sm" onClick={resetAllFilters}>
+                    <X size={13} />
+                    <span>Reset</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="btn btn--sm btn--primary"
+                  onClick={() => setMoreFiltersOpen(false)}
+                >
+                  Done
+                </button>
+              </div>
+            </div>
+
+            {/* Optional Nested Visual Tag Directory */}
+            {taxonomyBrowserOpen && (
+              <div
+                style={{
+                  padding: 12,
+                  borderRadius: 14,
+                  background: 'var(--bg-band)',
+                  border: '1px solid var(--line)',
+                  display: 'grid',
+                  gap: 10,
+                }}
+              >
+                <div
+                  style={{
+                    display: 'flex',
+                    flexWrap: 'wrap',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: 8,
+                  }}
+                >
+                  <div style={{ display: 'inline-flex', gap: 6, flexWrap: 'wrap' }}>
+                    <button
+                      type="button"
+                      className={`btn btn--sm ${taxonomyTab === 'styles' ? 'btn--primary' : ''}`}
+                      onClick={() => setTaxonomyTab('styles')}
+                    >
+                      Styles ({STYLE_DEFINITIONS.length})
+                    </button>
+                    <button
+                      type="button"
+                      className={`btn btn--sm ${taxonomyTab === 'categories' ? 'btn--primary' : ''}`}
+                      onClick={() => setTaxonomyTab('categories')}
+                    >
+                      Motifs &amp; Fabrics ({MICRO_CATEGORY_DEFINITIONS.length})
+                    </button>
+                    <button
+                      type="button"
+                      className={`btn btn--sm ${taxonomyTab === 'combinations' ? 'btn--primary' : ''}`}
+                      onClick={() => setTaxonomyTab('combinations')}
+                    >
+                      Combinations ({COMBINATION_STYLE_DEFINITIONS.length})
+                    </button>
+                  </div>
+
+                  <input
+                    type="search"
+                    value={taxonomySearch}
+                    onChange={(e) => setTaxonomySearch(e.target.value)}
+                    placeholder="Filter tags…"
+                    style={{
+                      flex: '0 1 200px',
+                      height: 30,
+                      padding: '0 10px',
+                      borderRadius: 999,
+                      border: '1px solid var(--line-strong)',
+                      background: 'var(--surface)',
+                      color: 'var(--ink)',
+                      fontSize: 12,
+                    }}
+                  />
+                </div>
+
+                {taxonomyTab === 'styles' && (
+                  <div style={{ display: 'grid', gap: 8 }}>
+                    {STYLE_GROUPS.map((grp) => {
+                      const entries = STYLE_DEFINITIONS.filter(
+                        (s) =>
+                          s.group === grp &&
+                          (!taxQ || `${s.label} ${s.description}`.toLowerCase().includes(taxQ)),
+                      );
+                      if (entries.length === 0) return null;
+                      return (
+                        <div key={grp}>
+                          <div
+                            style={{
+                              fontSize: 11,
+                              fontWeight: 700,
+                              textTransform: 'uppercase',
+                              letterSpacing: '0.06em',
+                              color: 'var(--ink-2)',
+                              marginBottom: 4,
+                            }}
+                          >
+                            {grp}
+                          </div>
+                          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5 }}>
+                            {entries.map((s) => {
+                              const active = selectedStyle === s.id;
+                              const cnt = itemTaxonomyMap.styleCounts.get(s.id) ?? 0;
+                              return (
+                                <button
+                                  key={s.id}
+                                  type="button"
+                                  className={`color-chip ${active ? 'is-active' : ''}`}
+                                  onClick={() => setSelectedStyle(active ? 'All' : s.id)}
+                                  title={s.description}
+                                >
+                                  <span>{s.label}</span>
+                                  <span style={{ opacity: 0.7, fontSize: 11 }}>({cnt})</span>
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+
+                {taxonomyTab === 'categories' && (
+                  <div style={{ display: 'grid', gap: 8 }}>
+                    {MICRO_CATEGORY_GROUPS.map((grp) => {
+                      const entries = MICRO_CATEGORY_DEFINITIONS.filter(
+                        (m) =>
+                          m.group === grp &&
+                          (!taxQ || `${m.label} ${m.description}`.toLowerCase().includes(taxQ)),
+                      );
+                      if (entries.length === 0) return null;
+                      return (
+                        <div key={grp}>
+                          <div
+                            style={{
+                              fontSize: 11,
+                              fontWeight: 700,
+                              textTransform: 'uppercase',
+                              letterSpacing: '0.06em',
+                              color: 'var(--ink-2)',
+                              marginBottom: 4,
+                            }}
+                          >
+                            {grp}
+                          </div>
+                          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5 }}>
+                            {entries.map((m) => {
+                              const active = selectedMicroCat === m.id;
+                              const cnt = itemTaxonomyMap.microCounts.get(m.id) ?? 0;
+                              return (
+                                <button
+                                  key={m.id}
+                                  type="button"
+                                  className={`color-chip ${active ? 'is-active' : ''}`}
+                                  onClick={() => setSelectedMicroCat(active ? 'All' : m.id)}
+                                  title={m.description}
+                                >
+                                  <span>{m.label}</span>
+                                  <span style={{ opacity: 0.7, fontSize: 11 }}>({cnt})</span>
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+
+                {taxonomyTab === 'combinations' && (
+                  <div
+                    style={{
+                      display: 'grid',
+                      gridTemplateColumns: 'repeat(auto-fill, minmax(210px, 1fr))',
+                      gap: 6,
+                    }}
+                  >
+                    {COMBINATION_STYLE_DEFINITIONS.filter(
+                      (c) => !taxQ || `${c.label} ${c.description}`.toLowerCase().includes(taxQ),
+                    ).map((c) => {
+                      const active = selectedComboStyle === c.id;
+                      return (
+                        <button
+                          key={c.id}
+                          type="button"
+                          onClick={() => setSelectedComboStyle(active ? 'All' : c.id)}
+                          style={{
+                            textAlign: 'left',
+                            padding: '8px 10px',
+                            borderRadius: 12,
+                            border: active ? '2px solid var(--accent)' : '1px solid var(--line)',
+                            background: active ? 'var(--accent-soft)' : 'var(--surface)',
+                            cursor: 'pointer',
+                            display: 'grid',
+                            gap: 2,
+                          }}
+                        >
+                          <span style={{ fontSize: 12.5, fontWeight: 600, color: 'var(--ink)' }}>
+                            {c.label}
+                          </span>
+                          <span style={{ fontSize: 11.5, color: 'var(--ink-2)', lineHeight: 1.3 }}>
+                            {c.description}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Slim 1-Line Active Filter Pills (Only shown when nested filters are active & drawer is closed) */}
+        {!moreFiltersOpen && secondaryFilterCount > 0 && (
+          <div
+            style={{
+              display: 'flex',
+              flexWrap: 'wrap',
+              alignItems: 'center',
+              gap: 6,
+            }}
+          >
+            {bestColorsOnly && (
+              <span className="color-chip is-active">
+                <span>Best Colors</span>
+                <button
+                  type="button"
+                  onClick={() => setBestColorsOnly(false)}
+                  aria-label="Clear Best Colors"
+                  style={{ border: 'none', background: 'none', color: 'inherit', padding: 0, cursor: 'pointer', display: 'inline-flex' }}
+                >
+                  <X size={12} />
+                </button>
+              </span>
+            )}
+            {selectedColor !== 'All' && (
+              <span className="color-chip is-active">
+                <span>{selectedColor}</span>
+                <button
+                  type="button"
+                  onClick={() => setSelectedColor('All')}
+                  aria-label="Clear color filter"
+                  style={{ border: 'none', background: 'none', color: 'inherit', padding: 0, cursor: 'pointer', display: 'inline-flex' }}
+                >
+                  <X size={12} />
+                </button>
+              </span>
+            )}
+            {activeStyleObj && (
+              <span className="color-chip is-active">
+                <span>{activeStyleObj.label}</span>
+                <button
+                  type="button"
+                  onClick={() => setSelectedStyle('All')}
+                  aria-label="Clear style filter"
+                  style={{ border: 'none', background: 'none', color: 'inherit', padding: 0, cursor: 'pointer', display: 'inline-flex' }}
+                >
+                  <X size={12} />
+                </button>
+              </span>
+            )}
+            {activeMicroObj && (
+              <span className="color-chip is-active">
+                <span>{activeMicroObj.label}</span>
+                <button
+                  type="button"
+                  onClick={() => setSelectedMicroCat('All')}
+                  aria-label="Clear motif filter"
+                  style={{ border: 'none', background: 'none', color: 'inherit', padding: 0, cursor: 'pointer', display: 'inline-flex' }}
+                >
+                  <X size={12} />
+                </button>
+              </span>
+            )}
+            {activeComboObj && (
+              <span className="color-chip is-active">
+                <Layers size={11} />
+                <span>{activeComboObj.shortLabel}</span>
+                <button
+                  type="button"
+                  onClick={() => setSelectedComboStyle('All')}
+                  aria-label="Clear combination filter"
+                  style={{ border: 'none', background: 'none', color: 'inherit', padding: 0, cursor: 'pointer', display: 'inline-flex' }}
+                >
+                  <X size={12} />
+                </button>
+              </span>
+            )}
+            {selectedDesigner !== 'All' && (
+              <span className="color-chip is-active">
+                <span>{selectedDesigner}</span>
+                <button
+                  type="button"
+                  onClick={() => setSelectedDesigner('All')}
+                  aria-label="Clear designer filter"
+                  style={{ border: 'none', background: 'none', color: 'inherit', padding: 0, cursor: 'pointer', display: 'inline-flex' }}
+                >
+                  <X size={12} />
+                </button>
+              </span>
+            )}
+            {selectedPattern !== 'All' && (
+              <span className="color-chip is-active">
+                <span>{selectedPattern}</span>
+                <button
+                  type="button"
+                  onClick={() => setSelectedPattern('All')}
+                  aria-label="Clear pattern filter"
+                  style={{ border: 'none', background: 'none', color: 'inherit', padding: 0, cursor: 'pointer', display: 'inline-flex' }}
+                >
+                  <X size={12} />
+                </button>
+              </span>
+            )}
+            {showArchived && (
+              <span className="color-chip is-active">
+                <span>Archive</span>
+                <button
+                  type="button"
+                  onClick={() => setShowArchived(false)}
+                  aria-label="Exit archive view"
+                  style={{ border: 'none', background: 'none', color: 'inherit', padding: 0, cursor: 'pointer', display: 'inline-flex' }}
+                >
+                  <X size={12} />
+                </button>
+              </span>
+            )}
+
+            {(activeStyleObj || activeMicroObj || activeComboObj) && onAskStylist && (
+              <button
+                type="button"
+                className="btn btn--sm btn--primary"
+                style={{ padding: '3px 10px', fontSize: 12 }}
+                onClick={() => {
+                  const parts = [
+                    activeComboObj ? activeComboObj.shortLabel.toLowerCase() : '',
+                    activeStyleObj ? activeStyleObj.label.toLowerCase() : '',
+                    activeMicroObj ? `featuring ${activeMicroObj.label.toLowerCase()}` : '',
+                  ].filter(Boolean);
+                  onAskStylist(`Package 2 complete ${parts.join(' ')} outfits from my closet`);
+                }}
+              >
+                <Sparkles size={12} />
+                <span>Build Outfits</span>
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={resetAllFilters}
+              style={{
+                border: 'none',
+                background: 'transparent',
+                color: 'var(--ink-2)',
+                fontSize: 12,
+                fontWeight: 600,
+                cursor: 'pointer',
+                padding: '2px 6px',
+              }}
+            >
+              Reset all
+            </button>
           </div>
         )}
       </div>

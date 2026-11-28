@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Pencil, Settings, Smartphone } from 'lucide-react';
+import { Pencil, Plus, Settings, Smartphone } from 'lucide-react';
 import type { OwnerId, PrimaryView } from '../types';
 import { AppMark } from './AppMark';
 
@@ -12,6 +12,7 @@ interface TopBarProps {
   editMode: boolean;
   onToggleEditMode: () => void;
   onOpenSettings: () => void;
+  onAddClothing?: () => void;
   showInstallButton?: boolean;
   onOpenInstallApp?: () => void;
   savedPulse?: boolean;
@@ -26,6 +27,7 @@ export const TopBar: React.FC<TopBarProps> = ({
   editMode,
   onToggleEditMode,
   onOpenSettings,
+  onAddClothing,
   showInstallButton = false,
   onOpenInstallApp,
   savedPulse = false,
@@ -45,7 +47,7 @@ export const TopBar: React.FC<TopBarProps> = ({
       label: 'Closet',
       badge: activeOwner === 'robbie' && pendingEmailsCount > 0 ? pendingEmailsCount : undefined,
     },
-    { id: 'tryon', label: 'Try-On & Outfits' },
+    { id: 'tryon', label: 'Outfits' },
     { id: 'colors', label: 'Best Colors' },
     { id: 'trips', label: 'Trips' },
   ];
@@ -102,6 +104,18 @@ export const TopBar: React.FC<TopBarProps> = ({
             </div>
 
             <div className="topbar__mobile-actions">
+              {onAddClothing && (
+                <button
+                  id="btn-add-mobile"
+                  type="button"
+                  className={`topbar-icon-btn ${activeView === 'upload' ? 'is-active' : ''}`}
+                  onClick={onAddClothing}
+                  title="Add Clothing"
+                  aria-label="Add Clothing"
+                >
+                  <Plus size={16} />
+                </button>
+              )}
               {showInstallButton && onOpenInstallApp && (
                 <button
                   id="btn-install-mobile"
@@ -163,6 +177,18 @@ export const TopBar: React.FC<TopBarProps> = ({
             </nav>
 
             <div className="topbar__desktop-actions">
+              {onAddClothing && (
+                <button
+                  id="btn-add-desktop"
+                  type="button"
+                  className={`topbar-icon-btn ${activeView === 'upload' ? 'is-active' : ''}`}
+                  onClick={onAddClothing}
+                  title="Add Clothing"
+                  aria-label="Add Clothing"
+                >
+                  <Plus size={16} />
+                </button>
+              )}
               {showInstallButton && onOpenInstallApp && (
                 <button
                   id="btn-install-desktop"

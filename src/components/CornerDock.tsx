@@ -1,9 +1,8 @@
 import React, { useState } from 'react';
-import { Eye, EyeOff, Layers, Moon, Search, Sparkles, StickyNote, Sun, X } from 'lucide-react';
+import { Eye, EyeOff, Layers, Moon, Sparkles, StickyNote, Sun, X } from 'lucide-react';
 
 interface CornerDockProps {
   onOpenGemini: () => void;
-  onFocusSearch: () => void;
   peekOriginals: boolean;
   onTogglePeekOriginals: () => void;
   privacyBlur: boolean;
@@ -16,7 +15,6 @@ interface CornerDockProps {
 
 export const CornerDock: React.FC<CornerDockProps> = ({
   onOpenGemini,
-  onFocusSearch,
   peekOriginals,
   onTogglePeekOriginals,
   privacyBlur,
@@ -73,21 +71,10 @@ export const CornerDock: React.FC<CornerDockProps> = ({
           type="button"
           className="corner-dock__btn is-active"
           onClick={onOpenGemini}
-          title="Ask Gemini Search & Outfit Stylist (⌘K)"
-          aria-label="Ask Gemini Search and Outfit Stylist"
+          title="Search & Ask Gemini Stylist (⌘K or /)"
+          aria-label="Search and Ask Gemini Stylist"
         >
           <Sparkles size={17} />
-        </button>
-
-        <button
-          id="dock-search"
-          type="button"
-          className="corner-dock__btn"
-          onClick={onFocusSearch}
-          title="Search wardrobe (/)"
-          aria-label="Search wardrobe"
-        >
-          <Search size={17} />
         </button>
 
         <button

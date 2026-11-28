@@ -287,13 +287,13 @@ export const App: React.FC = () => {
       }
       if (!inInput && e.key === '/' && !zoomTarget) {
         e.preventDefault();
-        setActiveView('closet');
+        window.scrollTo({ top: 0, behavior: 'smooth' });
         setTimeout(() => searchInputRef.current?.focus(), 20);
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [setActiveView, zoomTarget]);
+  }, [zoomTarget]);
 
   const mergedOwnerItems = useMemo(() => {
     const base = activeOwner === 'robbie' ? store.items : [];
@@ -552,6 +552,7 @@ export const App: React.FC = () => {
         editMode={editMode}
         onToggleEditMode={() => setEditMode((v) => !v)}
         onOpenSettings={() => setSettingsOpen(true)}
+        onAddClothing={() => setActiveView('upload')}
         showInstallButton={!isStandalonePwa}
         onOpenInstallApp={() => setInstallModalOpen(true)}
         savedPulse={savedPulse}
@@ -568,6 +569,9 @@ export const App: React.FC = () => {
               activeSlots={ownerState.activeSlots}
               savedOutfits={ownerState.savedOutfits}
               trips={ownerState.trips}
+              searchQuery={searchQuery}
+              onChangeSearchQuery={setSearchQuery}
+              externalInputRef={searchInputRef}
               openSignal={geminiOpenSignal}
               queuedPrompt={geminiQueuedPrompt}
               onWearOutfitSlots={(nextSlots) =>
@@ -913,10 +917,6 @@ export const App: React.FC = () => {
         onOpenGemini={() => {
           setGeminiOpenSignal((s) => s + 1);
           window.scrollTo({ top: 0, behavior: 'smooth' });
-        }}
-        onFocusSearch={() => {
-          setActiveView('closet');
-          setTimeout(() => searchInputRef.current?.focus(), 20);
         }}
         peekOriginals={peekOriginals}
         onTogglePeekOriginals={() => setPeekOriginals((v) => !v)}
