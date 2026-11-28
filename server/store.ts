@@ -21,14 +21,17 @@ const DEFAULT_STORE: ClosetStoreData = {
 };
 
 let cachedStore: ClosetStoreData | null = null;
+let cachedMtimeMs = -1;
 
 export function readStore(): ClosetStoreData {
   ensureDataDirs();
-  if (cachedStore) return cachedStore;
   if (!fs.existsSync(STORE_FILE)) {
-    cachedStore = structuredClone(DEFAULT_STORE);
+    if (!cachedStore) cachedStore = structuredClone(DEFAULT_STORE);
     return cachedStore;
   }
+  const mtimeMs = fs.statSync(STORE_FILE).mtimeMs;
+  if (cachedStore && mtimeMs === cachedMtimeMs) return cachedStore;
+
   try {
     const raw = JSON.parse(fs.readFileSync(STORE_FILE, 'utf8')) as Partial<ClosetStoreData>;
     cachedStore = {
@@ -40,6 +43,7 @@ export function readStore(): ClosetStoreData {
       lastGmailScanAt: raw.lastGmailScanAt,
       gmailScanSummary: raw.gmailScanSummary,
     };
+    cachedMtimeMs = mtimeMs;
     return cachedStore;
   } catch {
     cachedStore = structuredClone(DEFAULT_STORE);
@@ -53,6 +57,7 @@ export function writeStore(next: ClosetStoreData): ClosetStoreData {
   const tmpFile = `${STORE_FILE}.tmp`;
   fs.writeFileSync(tmpFile, JSON.stringify(next, null, 2), 'utf8');
   fs.renameSync(tmpFile, STORE_FILE);
+  cachedMtimeMs = fs.statSync(STORE_FILE).mtimeMs;
   return next;
 }
 
