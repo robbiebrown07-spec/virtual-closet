@@ -33,6 +33,7 @@ import {
   formatShortForecastDay,
   ownerTempUnit,
 } from '../lib/trip-weather';
+import { DestinationAutocompleteInput } from './DestinationAutocompleteInput';
 import type { LightboxImageTarget } from './ImageLightboxModal';
 
 interface PackingTripsViewProps {
@@ -287,9 +288,17 @@ export const PackingTripsView: React.FC<PackingTripsViewProps> = ({
     }));
   };
 
-  const handleFetchForecast = async () => {
+  const savedTripLocations = useMemo(
+    () =>
+      Array.from(
+        new Set(trips.map((t) => (t.location ?? '').trim()).filter((v) => v.length > 0)),
+      ),
+    [trips],
+  );
+
+  const handleFetchForecast = async (overrideLocation?: string) => {
     if (!activeTrip) return;
-    const loc = (activeTrip.location ?? '').trim();
+    const loc = (overrideLocation ?? activeTrip.location ?? '').trim();
     if (!loc) return;
     const defs = defaultDates();
     const start = activeTrip.startDate || defs.start;
@@ -299,6 +308,7 @@ export const PackingTripsView: React.FC<PackingTripsViewProps> = ({
       const res = await fetchOrEstimateTripWeather(loc, start, end);
       updateActiveTrip((curr) => ({
         ...curr,
+        location: loc,
         startDate: start,
         endDate: end,
         forecast: res.days,
@@ -434,26 +444,18 @@ export const PackingTripsView: React.FC<PackingTripsViewProps> = ({
               }}
             />
           </label>
-          <label style={{ flex: '1 1 170px', minWidth: 0, fontSize: 12, color: 'var(--ink-2)' }}>
-            Location (Optional)
-            <input
-              type="text"
+          <div style={{ flex: '1 1 200px', minWidth: 0, fontSize: 12, color: 'var(--ink-2)' }}>
+            <span>Trip Destination (Optional)</span>
+            <DestinationAutocompleteInput
               value={newTripLocation}
-              onChange={(e) => setNewTripLocation(e.target.value)}
-              placeholder="City or destination"
-              style={{
-                marginTop: 4,
-                width: '100%',
-                height: 38,
-                padding: '0 12px',
-                borderRadius: 12,
-                border: '1px solid var(--line-strong)',
-                background: 'var(--bg)',
-                color: 'var(--ink)',
-                fontSize: 13,
-              }}
+              onChange={setNewTripLocation}
+              savedLocations={savedTripLocations}
+              placeholder="Select or type city…"
+              height={38}
+              borderRadius={12}
+              ariaLabel="New trip destination city"
             />
-          </label>
+          </div>
           <div style={{ display: 'flex', gap: 8 }}>
             <button type="submit" className="btn btn--sm btn--primary" style={{ height: 38 }}>
               Create Trip
@@ -560,36 +562,28 @@ export const PackingTripsView: React.FC<PackingTripsViewProps> = ({
                   minWidth: 0,
                 }}
               >
-                <label style={{ flex: '1 1 170px', minWidth: 0, fontSize: 12, color: 'var(--ink-2)' }}>
+                <div style={{ flex: '1 1 210px', minWidth: 0, fontSize: 12, color: 'var(--ink-2)' }}>
                   <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-                    <MapPin size={12} /> Destination (Optional)
+                    <MapPin size={12} /> Trip Destination
                   </span>
-                  <input
-                    type="text"
+                  <DestinationAutocompleteInput
                     value={activeTrip.location ?? ''}
-                    onChange={(e) =>
-                      updateActiveTrip((curr) => ({ ...curr, location: e.target.value }))
+                    onChange={(nextLoc) =>
+                      updateActiveTrip((curr) => ({ ...curr, location: nextLoc }))
                     }
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter') {
-                        e.preventDefault();
-                        void handleFetchForecast();
-                      }
+                    onSelectCity={(opt) => {
+                      void handleFetchForecast(opt.label);
                     }}
-                    placeholder="City or destination (e.g., Bellport, London, Scottsdale)"
-                    style={{
-                      marginTop: 4,
-                      width: '100%',
-                      height: 36,
-                      padding: '0 12px',
-                      borderRadius: 10,
-                      border: '1px solid var(--line-strong)',
-                      background: 'var(--bg)',
-                      color: 'var(--ink)',
-                      fontSize: 13,
+                    onPressEnter={() => {
+                      void handleFetchForecast();
                     }}
+                    savedLocations={savedTripLocations}
+                    placeholder="Select or type city (e.g., Bellport, London)…"
+                    height={36}
+                    borderRadius={10}
+                    ariaLabel="Trip destination city"
                   />
-                </label>
+                </div>
 
                 <label style={{ width: 138, fontSize: 12, color: 'var(--ink-2)' }}>
                   Start Date
