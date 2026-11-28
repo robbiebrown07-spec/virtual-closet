@@ -36,6 +36,7 @@ export interface OwnerOverlayState {
 
 export interface PersistentAppOverlay {
   schemaVersion: 1;
+  headOnMigratedV8?: boolean;
   activeOwner: OwnerId;
   activeView: PrimaryView;
   privacyBlur: boolean;
@@ -69,6 +70,7 @@ function emptyOwnerOverlay(
 function normalizeOwnerState(
   base: OwnerOverlayState,
   incoming?: Partial<OwnerOverlayState>,
+  migrateOldDefaultSlots?: boolean,
 ): OwnerOverlayState {
   const merged = { ...base, ...(incoming ?? {}) };
   merged.archivedIds = Array.isArray(merged.archivedIds) ? merged.archivedIds : [];
@@ -79,12 +81,21 @@ function normalizeOwnerState(
         occasion: o.occasion ?? 'Weekend',
       }))
     : [];
+  if (migrateOldDefaultSlots) {
+    const s = merged.activeSlots ?? {};
+    const wasOldV4Default = s.top === 'drive-8763' && s.outer === 'drive-9109' && !s.bottom;
+    const wasOldV6Default = s.top === 'drive-8898' && s.bottom === 'drive-8771';
+    if (wasOldV4Default || wasOldV6Default) {
+      merged.activeSlots = { ...base.activeSlots };
+    }
+  }
   return merged;
 }
 
 export function loadSyncOverlay(): PersistentAppOverlay {
   const fallback: PersistentAppOverlay = {
     schemaVersion: 1,
+    headOnMigratedV8: true,
     activeOwner: 'robbie',
     activeView: 'closet',
     privacyBlur: localStorage.getItem('vc_privacy_blur') === '1',
@@ -94,10 +105,14 @@ export function loadSyncOverlay(): PersistentAppOverlay {
       robbie: emptyOwnerOverlay(
         {
           top: 'drive-8763',
-          outer: 'drive-9109',
-          bottom: null,
+          outer: null,
+          bottom: 'drive-8840',
+          shoes: 'drive-9040',
+          eyewear: null,
+          belt: null,
+          watch: 'drive-8772',
           neckwear: null,
-          shoes: null,
+          hat: null,
         },
         [
           {
@@ -131,8 +146,12 @@ export function loadSyncOverlay(): PersistentAppOverlay {
           top: null,
           outer: null,
           bottom: null,
-          neckwear: null,
           shoes: null,
+          eyewear: null,
+          belt: null,
+          watch: null,
+          neckwear: null,
+          hat: null,
         },
         [
           {
@@ -161,13 +180,19 @@ export function loadSyncOverlay(): PersistentAppOverlay {
       parsed.activeView === 'inbox'
         ? parsed.activeView
         : 'closet';
+    const shouldMigrateSlots = !parsed.headOnMigratedV8;
     return {
       ...fallback,
       ...parsed,
+      headOnMigratedV8: true,
       activeView: validView,
       owners: {
-        robbie: normalizeOwnerState(fallback.owners.robbie, parsed.owners?.robbie),
-        briar: normalizeOwnerState(fallback.owners.briar, parsed.owners?.briar),
+        robbie: normalizeOwnerState(
+          fallback.owners.robbie,
+          parsed.owners?.robbie,
+          shouldMigrateSlots,
+        ),
+        briar: normalizeOwnerState(fallback.owners.briar, parsed.owners?.briar, false),
       },
     };
   } catch {

@@ -607,6 +607,7 @@ export const App: React.FC = () => {
               }
               onOpenItem={(it) => setSelectedItemId(it.id)}
               onZoomImage={setZoomTarget}
+              onAddClothing={() => setActiveView('upload')}
             />
           ) : activeView === 'colors' ? (
             <BestColorsView
