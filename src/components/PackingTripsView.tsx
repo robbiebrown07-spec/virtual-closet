@@ -18,15 +18,13 @@ import {
   X,
 } from 'lucide-react';
 import type { ClosetItem, ClothingCategory, OwnerId } from '../types';
+import type { OwnerColorPalette } from '../lib/best-colors';
 import type { PackingTrip, TripDailyForecast, TripPlannedOutfit } from '../lib/persistence';
 import {
-  inferItemMicroCategories,
-  inferItemStyles,
-  MICRO_CATEGORY_DEFINITIONS,
-  MICRO_CATEGORY_GROUPS,
-  STYLE_DEFINITIONS,
-  STYLE_GROUPS,
-} from '../lib/style-taxonomy';
+  EMPTY_UNIFIED_FILTERS,
+  itemMatchesUnifiedFilters,
+  type UnifiedFilterState,
+} from '../lib/unified-filters';
 import {
   convertTempForOwner,
   fetchOrEstimateTripWeather,
@@ -35,10 +33,12 @@ import {
 } from '../lib/trip-weather';
 import { DestinationAutocompleteInput } from './DestinationAutocompleteInput';
 import type { LightboxImageTarget } from './ImageLightboxModal';
+import { UnifiedFilterBar } from './UnifiedFilterBar';
 
 interface PackingTripsViewProps {
   owner: OwnerId;
   items: ClosetItem[];
+  palette: OwnerColorPalette;
   trips: PackingTrip[];
   onChangeTrips: (next: PackingTrip[]) => void;
   onOpenItem: (item: ClosetItem) => void;
@@ -54,17 +54,6 @@ const CATEGORY_BUCKETS: Array<{ label: string; match: ClothingCategory[] }> = [
   { label: 'Bottoms', match: ['Bottoms'] },
   { label: 'Shoes', match: ['Shoes'] },
   { label: 'Accessories', match: ['Accessories'] },
-];
-
-const CLOSET_CATS: Array<'All' | ClothingCategory> = [
-  'All',
-  'Tops',
-  'Sweaters & Knits',
-  'Bottoms',
-  'Outerwear',
-  'Tailoring & Formal',
-  'Shoes',
-  'Accessories',
 ];
 
 function renderWeatherIcon(cond: TripDailyForecast['condition']) {
@@ -97,6 +86,7 @@ function addDaysIso(iso: string, days: number): string {
 export const PackingTripsView: React.FC<PackingTripsViewProps> = ({
   owner,
   items,
+  palette,
   trips,
   onChangeTrips,
   onOpenItem,
@@ -110,14 +100,14 @@ export const PackingTripsView: React.FC<PackingTripsViewProps> = ({
   const [newTripOutfits, setNewTripOutfits] = useState<number>(4);
   const [newTripLocation, setNewTripLocation] = useState<string>('');
 
-  const [selectCat, setSelectCat] = useState<'All' | ClothingCategory>('All');
+  const [tripFilters, setTripFilters] = useState<UnifiedFilterState>(EMPTY_UNIFIED_FILTERS);
   const [selectQuery, setSelectQuery] = useState<string>('');
-  const [selectStyleFilter, setSelectStyleFilter] = useState<string>('All');
-  const [selectMicroFilter, setSelectMicroFilter] = useState<string>('All');
 
   const [pickingForOutfitIdx, setPickingForOutfitIdx] = useState<number | null>(null);
   const [outfitPickerSource, setOutfitPickerSource] = useState<'suitcase' | 'closet'>('suitcase');
   const [outfitPickerQuery, setOutfitPickerQuery] = useState<string>('');
+  const [outfitPickerFilters, setOutfitPickerFilters] =
+    useState<UnifiedFilterState>(EMPTY_UNIFIED_FILTERS);
 
   const [wxLoading, setWxLoading] = useState<boolean>(false);
 
@@ -336,28 +326,26 @@ export const PackingTripsView: React.FC<PackingTripsViewProps> = ({
   const selectCandidates = useMemo(() => {
     const q = selectQuery.trim().toLowerCase();
     return activeItems.filter((it) => {
-      if (selectCat !== 'All' && it.category !== selectCat) return false;
-      if (selectStyleFilter !== 'All' && !inferItemStyles(it).includes(selectStyleFilter)) {
-        return false;
-      }
-      if (selectMicroFilter !== 'All' && !inferItemMicroCategories(it).includes(selectMicroFilter)) {
-        return false;
-      }
+      if (!itemMatchesUnifiedFilters(it, tripFilters, palette)) return false;
       if (!q) return true;
-      return `${it.name} ${it.designer} ${it.color} ${it.subcategory}`
+      return `${it.name} ${it.designer} ${it.color} ${it.subcategory} ${it.material} ${it.pattern} ${it.notes ?? ''}`
         .toLowerCase()
         .includes(q);
     });
-  }, [activeItems, selectCat, selectQuery, selectStyleFilter, selectMicroFilter]);
+  }, [activeItems, tripFilters, palette, selectQuery]);
+
+  const outfitPickerBase = outfitPickerSource === 'suitcase' ? suitcaseItems : activeItems;
 
   const outfitPickerPool = useMemo(() => {
-    const base = outfitPickerSource === 'suitcase' ? suitcaseItems : activeItems;
     const q = outfitPickerQuery.trim().toLowerCase();
-    if (!q) return base;
-    return base.filter((it) =>
-      `${it.name} ${it.designer} ${it.color} ${it.category}`.toLowerCase().includes(q),
-    );
-  }, [outfitPickerSource, suitcaseItems, activeItems, outfitPickerQuery]);
+    return outfitPickerBase.filter((it) => {
+      if (!itemMatchesUnifiedFilters(it, outfitPickerFilters, palette)) return false;
+      if (!q) return true;
+      return `${it.name} ${it.designer} ${it.color} ${it.category} ${it.subcategory} ${it.material}`
+        .toLowerCase()
+        .includes(q);
+    });
+  }, [outfitPickerBase, outfitPickerFilters, palette, outfitPickerQuery]);
 
   const unit = ownerTempUnit(owner);
 
@@ -1144,24 +1132,15 @@ export const PackingTripsView: React.FC<PackingTripsViewProps> = ({
             {/* TAB 2: SELECT CLOTHES FROM CLOSET */}
             {suitcaseTab === 'select' && (
               <div>
-                <div
-                  style={{
-                    display: 'flex',
-                    flexWrap: 'wrap',
-                    alignItems: 'center',
-                    gap: 8,
-                    marginBottom: 10,
-                  }}
-                >
+                <div style={{ display: 'grid', gap: 10, marginBottom: 14, minWidth: 0 }}>
                   <div
                     style={{
                       display: 'flex',
                       alignItems: 'center',
                       gap: 8,
-                      flex: '1 1 220px',
                       minWidth: 0,
                       padding: '0 12px',
-                      height: 38,
+                      height: 36,
                       borderRadius: 999,
                       border: '1px solid var(--line-strong)',
                       background: 'var(--bg)',
@@ -1172,7 +1151,7 @@ export const PackingTripsView: React.FC<PackingTripsViewProps> = ({
                       type="search"
                       value={selectQuery}
                       onChange={(e) => setSelectQuery(e.target.value)}
-                      placeholder="Search shirts, sweaters, pants, shoes..."
+                      placeholder="Search shirts, polos, sweaters, linen, brand..."
                       style={{
                         flex: 1,
                         minWidth: 0,
@@ -1185,64 +1164,14 @@ export const PackingTripsView: React.FC<PackingTripsViewProps> = ({
                     />
                   </div>
 
-                  <select
-                    className="filter-bar__select"
-                    value={selectStyleFilter}
-                    onChange={(e) => setSelectStyleFilter(e.target.value)}
-                    aria-label="Filter closet items by style"
-                  >
-                    <option value="All">Style: All (Preppy, Coastal…)</option>
-                    {STYLE_GROUPS.map((grp) => (
-                      <optgroup key={grp} label={grp}>
-                        {STYLE_DEFINITIONS.filter((s) => s.group === grp).map((s) => (
-                          <option key={s.id} value={s.id}>
-                            {s.label}
-                          </option>
-                        ))}
-                      </optgroup>
-                    ))}
-                  </select>
-
-                  <select
-                    className="filter-bar__select"
-                    value={selectMicroFilter}
-                    onChange={(e) => setSelectMicroFilter(e.target.value)}
-                    aria-label="Filter closet items by motif or fabric"
-                  >
-                    <option value="All">Category / Motif: All (Tartan, Linen…)</option>
-                    {MICRO_CATEGORY_GROUPS.map((grp) => (
-                      <optgroup key={grp} label={grp}>
-                        {MICRO_CATEGORY_DEFINITIONS.filter((m) => m.group === grp).map((m) => (
-                          <option key={m.id} value={m.id}>
-                            {m.label}
-                          </option>
-                        ))}
-                      </optgroup>
-                    ))}
-                  </select>
-                </div>
-
-                <div
-                  style={{
-                    display: 'flex',
-                    gap: 6,
-                    overflowX: 'auto',
-                    paddingBottom: 8,
-                    marginBottom: 14,
-                    maxWidth: '100%',
-                  }}
-                >
-                  {CLOSET_CATS.map((cat) => (
-                    <button
-                      key={cat}
-                      type="button"
-                      className={`btn btn--sm ${selectCat === cat ? 'btn--primary' : ''}`}
-                      style={{ flexShrink: 0, whiteSpace: 'nowrap' }}
-                      onClick={() => setSelectCat(cat)}
-                    >
-                      {cat}
-                    </button>
-                  ))}
+                  <UnifiedFilterBar
+                    items={activeItems}
+                    palette={palette}
+                    filters={tripFilters}
+                    onChange={setTripFilters}
+                    hasExtraActive={Boolean(selectQuery.trim())}
+                    onResetExtra={() => setSelectQuery('')}
+                  />
                 </div>
 
                 <div
@@ -1634,23 +1563,33 @@ export const PackingTripsView: React.FC<PackingTripsViewProps> = ({
                       </div>
                     </div>
 
-                    <input
-                      type="search"
-                      value={outfitPickerQuery}
-                      onChange={(e) => setOutfitPickerQuery(e.target.value)}
-                      placeholder="Filter pieces..."
-                      style={{
-                        width: '100%',
-                        height: 36,
-                        padding: '0 12px',
-                        borderRadius: 999,
-                        border: '1px solid var(--line-strong)',
-                        background: 'var(--surface)',
-                        color: 'var(--ink)',
-                        fontSize: 13,
-                        marginBottom: 12,
-                      }}
-                    />
+                    <div style={{ display: 'grid', gap: 10, marginBottom: 12 }}>
+                      <input
+                        type="search"
+                        value={outfitPickerQuery}
+                        onChange={(e) => setOutfitPickerQuery(e.target.value)}
+                        placeholder="Filter pieces by name, color, fabric, brand..."
+                        style={{
+                          width: '100%',
+                          height: 36,
+                          padding: '0 12px',
+                          borderRadius: 999,
+                          border: '1px solid var(--line-strong)',
+                          background: 'var(--surface)',
+                          color: 'var(--ink)',
+                          fontSize: 13,
+                        }}
+                      />
+
+                      <UnifiedFilterBar
+                        items={outfitPickerBase}
+                        palette={palette}
+                        filters={outfitPickerFilters}
+                        onChange={setOutfitPickerFilters}
+                        hasExtraActive={Boolean(outfitPickerQuery.trim())}
+                        onResetExtra={() => setOutfitPickerQuery('')}
+                      />
+                    </div>
 
                     {outfitPickerPool.length === 0 ? (
                       <div style={{ padding: 16, textAlign: 'center', fontSize: 13, color: 'var(--ink-2)' }}>

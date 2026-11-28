@@ -787,6 +787,7 @@ export const App: React.FC = () => {
             <PackingTripsView
               owner={activeOwner}
               items={displayedItems}
+              palette={activePalette}
               trips={ownerState.trips}
               onChangeTrips={(nextTrips) =>
                 updateOverlay((prev) => ({
