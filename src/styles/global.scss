@@ -115,43 +115,42 @@ mark.kw-hit {
   font-weight: 500;
 }
 
-// iOS 26+ Safari & Home Screen PWA status-bar anchor
+// Subtle top accent hairline tying together the single-color hanger hue
 .ios-top-edge-strip {
   position: fixed;
   top: 0;
   left: 0;
   right: 0;
   width: 100%;
-  height: max(env(safe-area-inset-top, 0px), 10px);
-  background-color: #0f2537;
+  height: max(env(safe-area-inset-top, 0px), 3px);
+  background-color: var(--accent);
   z-index: 45;
   pointer-events: none;
 }
 
-// Sticky Two-Zone TopBar in Deep Tailored Navy (#0f2537)
+// Sticky Two-Zone TopBar — clean editorial surface tied to var(--accent)
 .topbar {
   position: sticky;
   top: 0;
   z-index: 40;
   min-height: var(--topbar-h);
-  padding-top: env(safe-area-inset-top, 0px);
-  background-color: #0f2537;
-  color: #ffffff;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
-  box-shadow: 0 1px 8px rgba(9, 22, 34, 0.14);
+  padding-top: max(env(safe-area-inset-top, 0px), 3px);
+  background-color: var(--surface);
+  color: var(--ink);
+  border-bottom: 1px solid var(--line);
   transition:
     border-color var(--dur-fast) var(--ease-emphasized),
     box-shadow var(--dur-fast) var(--ease-emphasized);
 
   &.is-scrolled {
-    border-bottom-color: rgba(255, 255, 255, 0.18);
-    box-shadow: 0 4px 18px rgba(8, 19, 30, 0.24);
+    border-bottom-color: var(--line-strong);
+    box-shadow: var(--shadow-1);
   }
 
   &__inner {
     min-height: var(--topbar-h);
-    padding-top: 12px;
-    padding-bottom: 12px;
+    padding-top: 10px;
+    padding-bottom: 10px;
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -176,7 +175,7 @@ mark.kw-hit {
   &__brand {
     display: inline-flex;
     align-items: center;
-    gap: 13px;
+    gap: 10px;
     min-width: 0;
     background: none;
     border: none;
@@ -190,13 +189,13 @@ mark.kw-hit {
     font-size: 19px;
     font-weight: 600;
     letter-spacing: -0.02em;
-    color: #ffffff;
+    color: var(--ink);
     line-height: 1.2;
   }
 
   &__subtitle {
     font-size: 12.5px;
-    color: rgba(255, 255, 255, 0.68);
+    color: var(--ink-2);
     line-height: 1.25;
     margin-top: 1px;
   }
@@ -232,10 +231,10 @@ mark.kw-hit {
 .segmented-tabs {
   display: inline-flex;
   align-items: center;
-  background: rgba(255, 255, 255, 0.08);
-  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: var(--surface-subtle);
+  border: 1px solid var(--line);
   border-radius: var(--radius-pill);
-  padding: 4px;
+  padding: 3px;
   gap: 2px;
   overflow-x: auto;
   scrollbar-width: none;
@@ -252,8 +251,8 @@ mark.kw-hit {
   &__tab {
     border: none;
     background: transparent;
-    color: rgba(255, 255, 255, 0.78);
-    font-size: 13.5px;
+    color: var(--ink-2);
+    font-size: 13px;
     font-weight: 500;
     padding: 7px 14px;
     min-height: 36px;
@@ -270,20 +269,20 @@ mark.kw-hit {
     @media (max-width: 760px) {
       flex: 1;
       padding: 8px 10px;
-      min-height: 40px;
-      font-size: 13px;
+      min-height: 38px;
+      font-size: 12.5px;
     }
 
     &:hover {
-      color: #ffffff;
-      background: rgba(255, 255, 255, 0.08);
+      color: var(--ink);
+      background: rgba(60, 64, 67, 0.06);
     }
 
     &.is-active {
-      background: #ffffff;
-      color: #0f2537;
+      background: var(--accent-soft);
+      color: var(--accent);
       font-weight: 600;
-      box-shadow: 0 1px 4px rgba(0, 0, 0, 0.18);
+      box-shadow: inset 0 0 0 1px rgba(26, 115, 232, 0.22);
     }
   }
 
@@ -297,8 +296,8 @@ mark.kw-hit {
     border-radius: var(--radius-pill);
     font-size: 11px;
     font-weight: 700;
-    background: var(--g-yellow);
-    color: var(--grey-900);
+    background: var(--accent);
+    color: #ffffff;
   }
 }
 
@@ -308,19 +307,20 @@ mark.kw-hit {
   min-width: 38px;
   min-height: 38px;
   border-radius: var(--radius-pill);
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  background: rgba(255, 255, 255, 0.08);
-  color: rgba(255, 255, 255, 0.88);
+  border: 1px solid var(--line);
+  background: var(--surface-subtle);
+  color: var(--ink-2);
   display: inline-flex;
   align-items: center;
   justify-content: center;
   padding: 0;
-  transition: background var(--dur-fast) var(--ease-emphasized);
+  transition: all var(--dur-fast) var(--ease-emphasized);
 
   &:hover,
   &.is-active {
-    background: rgba(255, 255, 255, 0.2);
-    color: #ffffff;
+    background: var(--accent-soft);
+    border-color: rgba(26, 115, 232, 0.28);
+    color: var(--accent);
   }
 }
 

@@ -1,9 +1,11 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
+  Archive,
   Camera,
   ChevronLeft,
   ChevronRight,
   Heart,
+  Maximize2,
   RefreshCw,
   Tag,
   Trash2,
@@ -11,6 +13,7 @@ import {
 } from 'lucide-react';
 import type { ClosetItem, ClothingCategory, ClothingPattern } from '../types';
 import { fileToOptimizedDataUrl } from '../lib/api';
+import type { LightboxImageTarget } from './ImageLightboxModal';
 import { GarmentFlatLaySvg } from './GarmentFlatLaySvg';
 
 const CATEGORIES: ClothingCategory[] = [
@@ -38,6 +41,9 @@ const PATTERNS: ClothingPattern[] = [
 
 interface ItemDetailDrawerProps {
   item: ClosetItem;
+  isArchived: boolean;
+  onToggleArchive: (id: string) => void;
+  onZoomImage: (target: LightboxImageTarget) => void;
   onClose: () => void;
   onPrev?: () => void;
   onNext?: () => void;
@@ -51,6 +57,9 @@ interface ItemDetailDrawerProps {
 
 export const ItemDetailDrawer: React.FC<ItemDetailDrawerProps> = ({
   item,
+  isArchived,
+  onToggleArchive,
+  onZoomImage,
   onClose,
   onPrev,
   onNext,
@@ -143,6 +152,17 @@ export const ItemDetailDrawer: React.FC<ItemDetailDrawerProps> = ({
         ? item.labelPhotoUrl
         : item.flatLayUrl;
 
+  const openZoom = () => {
+    if (!activeImgUrl || imgBroken) return;
+    const modeLabel =
+      stageMode === 'original' ? 'Original Photo' : stageMode === 'label' ? 'Label Tag' : 'Studio Flat-Lay';
+    onZoomImage({
+      src: activeImgUrl,
+      title: name || item.name,
+      subtitle: `${designer !== 'Unknown' ? `${designer} · ` : ''}${color} · ${modeLabel}`,
+    });
+  };
+
   return (
     <div
       className="sheet-backdrop"
@@ -176,7 +196,13 @@ export const ItemDetailDrawer: React.FC<ItemDetailDrawerProps> = ({
               <ChevronRight size={16} />
             </button>
             <span style={{ fontSize: 12.5, color: 'var(--ink-2)', marginLeft: 4 }}>
-              {item.isSample ? 'Showcase Sample' : item.source === 'gmail-approved' ? 'Gmail Verified' : 'Studio Item'}
+              {isArchived
+                ? 'Archived / Donate'
+                : item.isSample
+                  ? 'Sample'
+                  : item.source === 'gmail-approved'
+                    ? 'Gmail Verified'
+                    : 'Closet Item'}
             </span>
           </div>
 
@@ -207,13 +233,35 @@ export const ItemDetailDrawer: React.FC<ItemDetailDrawerProps> = ({
           </div>
         </div>
 
-        <div className="detail-sheet__stage">
+        <div className="detail-sheet__stage" style={{ position: 'relative' }}>
           {activeImgUrl && !imgBroken ? (
-            <img
-              src={activeImgUrl}
-              alt={`${item.name} — ${stageMode} view`}
-              onError={() => setImgBroken(true)}
-            />
+            <>
+              <img
+                src={activeImgUrl}
+                alt={`${item.name} — ${stageMode} view`}
+                onClick={openZoom}
+                style={{ cursor: 'zoom-in' }}
+                title="Tap to expand & zoom"
+                onError={() => setImgBroken(true)}
+              />
+              <button
+                type="button"
+                onClick={openZoom}
+                className="btn btn--sm"
+                style={{
+                  position: 'absolute',
+                  top: 12,
+                  right: 12,
+                  background: 'rgba(255,255,255,0.94)',
+                  color: '#202124',
+                  borderColor: '#dadce0',
+                  boxShadow: '0 2px 6px rgba(0,0,0,0.08)',
+                }}
+              >
+                <Maximize2 size={13} />
+                <span>Expand &amp; Zoom</span>
+              </button>
+            </>
           ) : (
             <div style={{ width: 220, height: 220 }}>
               <GarmentFlatLaySvg
@@ -485,23 +533,34 @@ export const ItemDetailDrawer: React.FC<ItemDetailDrawerProps> = ({
           )}
 
           <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap', paddingTop: 6 }}>
-            {item.originalPhotoUrl && (
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
               <button
                 type="button"
                 className="btn btn--sm"
-                onClick={async () => {
-                  setBusyMsg('Re-pressing studio flat-lay...');
-                  try {
-                    await onRegenerate(item.id);
-                  } finally {
-                    setBusyMsg(null);
-                  }
-                }}
+                onClick={() => onToggleArchive(item.id)}
               >
-                <RefreshCw size={14} />
-                Re-Press Flat-Lay
+                <Archive size={14} />
+                {isArchived ? 'Restore to Closet' : 'Archive / Donate'}
               </button>
-            )}
+
+              {item.originalPhotoUrl && (
+                <button
+                  type="button"
+                  className="btn btn--sm"
+                  onClick={async () => {
+                    setBusyMsg('Re-pressing studio flat-lay...');
+                    try {
+                      await onRegenerate(item.id);
+                    } finally {
+                      setBusyMsg(null);
+                    }
+                  }}
+                >
+                  <RefreshCw size={14} />
+                  Re-Press Flat-Lay
+                </button>
+              )}
+            </div>
 
             {!item.isSample && (
               <button
@@ -513,7 +572,7 @@ export const ItemDetailDrawer: React.FC<ItemDetailDrawerProps> = ({
                 }}
               >
                 <Trash2 size={14} />
-                Remove from Closet
+                Remove
               </button>
             )}
           </div>

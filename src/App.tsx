@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ArrowLeft } from 'lucide-react';
 import type {
   ApiHealthStatus,
   ClosetItem,
@@ -28,6 +29,7 @@ import {
   mergeItemsWithOverlay,
   saveOwnerAddedItems,
   saveSyncOverlay,
+  type OutfitOccasion,
   type PersistentAppOverlay,
 } from './lib/persistence';
 import { LoadingMark } from './components/AppMark';
@@ -35,12 +37,13 @@ import { TopBar } from './components/TopBar';
 import { ClosetCatalogView } from './components/ClosetCatalogView';
 import { UploadStudioView } from './components/UploadStudioView';
 import { EmailApprovalsView } from './components/EmailApprovalsView';
-import { WardrobeBreakdownView } from './components/WardrobeBreakdownView';
+import { PackingTripsView } from './components/PackingTripsView';
 import { ItemDetailDrawer } from './components/ItemDetailDrawer';
 import { CornerDock } from './components/CornerDock';
 import { SettingsDrawer } from './components/SettingsDrawer';
 import { TryOn3DView } from './components/TryOn3DView';
 import { BestColorsView } from './components/BestColorsView';
+import { ImageLightboxModal, type LightboxImageTarget } from './components/ImageLightboxModal';
 
 const BRIAR_SAMPLE_ITEMS: ClosetItem[] = [
   {
@@ -95,7 +98,12 @@ function readUrlState(fallbackOverlay: PersistentAppOverlay): {
   const owner: OwnerId = o === 'briar' || o === 'robbie' ? o : fallbackOverlay.activeOwner;
   const v = params.get('view');
   const view: PrimaryView =
-    v === 'tryon' || v === 'colors' || v === 'upload' || v === 'inbox' || v === 'insights' || v === 'closet'
+    v === 'tryon' ||
+    v === 'colors' ||
+    v === 'trips' ||
+    v === 'upload' ||
+    v === 'inbox' ||
+    v === 'closet'
       ? v
       : fallbackOverlay.activeView;
   const category = (params.get('cat') as 'All' | ClothingCategory | null) ?? 'All';
@@ -135,6 +143,7 @@ export const App: React.FC = () => {
   );
   const [searchQuery, setSearchQuery] = useState(initialUrl.q);
   const [selectedItemId, setSelectedItemId] = useState<string | null>(initialUrl.itemId);
+  const [zoomTarget, setZoomTarget] = useState<LightboxImageTarget | null>(null);
 
   const [editMode, setEditMode] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -162,7 +171,6 @@ export const App: React.FC = () => {
     [triggerSavedIndicator],
   );
 
-  // Bootstrap server state + IndexedDB owner items in parallel
   useEffect(() => {
     void Promise.all([
       fetchBootstrap().catch(() => null),
@@ -239,7 +247,7 @@ export const App: React.FC = () => {
         setTimeout(() => searchInputRef.current?.focus(), 20);
         return;
       }
-      if (!inInput && e.key === '/') {
+      if (!inInput && e.key === '/' && !zoomTarget) {
         e.preventDefault();
         setActiveView('closet');
         setTimeout(() => searchInputRef.current?.focus(), 20);
@@ -247,7 +255,7 @@ export const App: React.FC = () => {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [setActiveView]);
+  }, [setActiveView, zoomTarget]);
 
   const mergedOwnerItems = useMemo(() => {
     const base = activeOwner === 'robbie' ? store.items : [];
@@ -258,10 +266,15 @@ export const App: React.FC = () => {
 
   const displayedItems = useMemo(() => {
     const samples = activeOwner === 'briar' ? BRIAR_SAMPLE_ITEMS : seedItems;
-    if (mergedOwnerItems.length === 0) return samples;
-    if (showSamplesWhenNonEmpty) return [...mergedOwnerItems, ...samples];
-    return mergedOwnerItems;
-  }, [activeOwner, mergedOwnerItems, seedItems, showSamplesWhenNonEmpty]);
+    const raw =
+      mergedOwnerItems.length === 0
+        ? samples
+        : showSamplesWhenNonEmpty
+          ? [...mergedOwnerItems, ...samples]
+          : mergedOwnerItems;
+    const archSet = new Set(ownerState.archivedIds);
+    return raw.map((it) => (archSet.has(it.id) ? { ...it, archived: true } : it));
+  }, [activeOwner, mergedOwnerItems, seedItems, showSamplesWhenNonEmpty, ownerState.archivedIds]);
 
   const activePalette: OwnerColorPalette = useMemo(
     () => ownerState.paletteOverride ?? getDefaultPalette(activeOwner),
@@ -332,7 +345,6 @@ export const App: React.FC = () => {
       id: string,
       patch: Partial<ClosetItem> & { newPhotoDataUrl?: string; newLabelPhotoDataUrl?: string },
     ) => {
-      // Persist durable patch in localStorage/IDB immediately so edits survive reloads & updates
       updateOverlay((prev) => ({
         ...prev,
         owners: {
@@ -364,6 +376,26 @@ export const App: React.FC = () => {
           // local overlay already persisted
         }
       }
+    },
+    [activeOwner, updateOverlay],
+  );
+
+  const handleToggleArchive = useCallback(
+    (id: string) => {
+      updateOverlay((prev) => {
+        const curr = prev.owners[activeOwner].archivedIds;
+        const nextArch = curr.includes(id) ? curr.filter((x) => x !== id) : [...curr, id];
+        return {
+          ...prev,
+          owners: {
+            ...prev.owners,
+            [activeOwner]: {
+              ...prev.owners[activeOwner],
+              archivedIds: nextArch,
+            },
+          },
+        };
+      });
     },
     [activeOwner, updateOverlay],
   );
@@ -494,6 +526,8 @@ export const App: React.FC = () => {
           ) : activeView === 'closet' ? (
             <ClosetCatalogView
               items={displayedItems}
+              palette={activePalette}
+              archivedIds={ownerState.archivedIds}
               pendingEmailsCount={activeOwner === 'robbie' ? pendingEmails.length : 0}
               flaggedReturnsCount={activeOwner === 'robbie' ? flaggedReturnsCount : 0}
               searchQuery={searchQuery}
@@ -506,6 +540,7 @@ export const App: React.FC = () => {
               copyOverrides={store.copyOverrides}
               onSaveCopyOverride={handleSaveCopyOverride}
               onOpenItem={(it) => setSelectedItemId(it.id)}
+              onZoomImage={setZoomTarget}
               onGoUpload={() => setActiveView('upload')}
               onGoInbox={() => setActiveView('inbox')}
               onQuickAddManual={() => void handleQuickAddManual()}
@@ -536,7 +571,7 @@ export const App: React.FC = () => {
                   },
                 }))
               }
-              onSaveOutfit={(name) =>
+              onSaveOutfit={(name: string, occasion: OutfitOccasion) =>
                 updateOverlay((prev) => ({
                   ...prev,
                   owners: {
@@ -547,6 +582,7 @@ export const App: React.FC = () => {
                         {
                           id: `outfit-${Date.now()}`,
                           name,
+                          occasion,
                           slots: prev.owners[activeOwner].activeSlots,
                           fit: prev.owners[activeOwner].fit,
                           createdAt: new Date().toISOString(),
@@ -557,7 +593,20 @@ export const App: React.FC = () => {
                   },
                 }))
               }
+              onDeleteOutfit={(id: string) =>
+                updateOverlay((prev) => ({
+                  ...prev,
+                  owners: {
+                    ...prev.owners,
+                    [activeOwner]: {
+                      ...prev.owners[activeOwner],
+                      savedOutfits: prev.owners[activeOwner].savedOutfits.filter((o) => o.id !== id),
+                    },
+                  },
+                }))
+              }
               onOpenItem={(it) => setSelectedItemId(it.id)}
+              onZoomImage={setZoomTarget}
             />
           ) : activeView === 'colors' ? (
             <BestColorsView
@@ -575,66 +624,96 @@ export const App: React.FC = () => {
               }
               onOpenItem={(it) => setSelectedItemId(it.id)}
               onTryOnItem={handleTryOnItem}
+              onZoomImage={setZoomTarget}
             />
-          ) : activeView === 'upload' ? (
-            <UploadStudioView
-              pendingEmails={activeOwner === 'robbie' ? pendingEmails : []}
-              onItemCreated={handleItemCreated}
+          ) : activeView === 'trips' ? (
+            <PackingTripsView
+              items={displayedItems}
+              trips={ownerState.trips}
+              onChangeTrips={(nextTrips) =>
+                updateOverlay((prev) => ({
+                  ...prev,
+                  owners: {
+                    ...prev.owners,
+                    [activeOwner]: { ...prev.owners[activeOwner], trips: nextTrips },
+                  },
+                }))
+              }
               onOpenItem={(it) => setSelectedItemId(it.id)}
             />
-          ) : activeView === 'inbox' ? (
-            <EmailApprovalsView
-              candidates={activeOwner === 'robbie' ? effectiveEmails : []}
-              closetItems={mergedOwnerItems}
-              gmailConnected={Boolean(health?.gmailConnected)}
-              lastScanSummary={store.gmailScanSummary}
-              onScanGmail={async () => {
-                const res = await triggerGmailScan(65);
-                setStore(res.store);
-              }}
-              onApprove={async (ids, mergeIntoItemId) => {
-                updateOverlay((prev) => {
-                  const nextMap = { ...prev.owners[activeOwner].emailStatuses };
-                  for (const id of ids) nextMap[id] = 'approved';
-                  return {
-                    ...prev,
-                    owners: {
-                      ...prev.owners,
-                      [activeOwner]: { ...prev.owners[activeOwner], emailStatuses: nextMap },
-                    },
-                  };
-                });
-                const res = await approveEmailCandidates(ids, mergeIntoItemId);
-                setStore(res.store);
-              }}
-              onSetStatus={async (ids, status) => {
-                updateOverlay((prev) => {
-                  const nextMap = { ...prev.owners[activeOwner].emailStatuses };
-                  for (const id of ids) nextMap[id] = status;
-                  return {
-                    ...prev,
-                    owners: {
-                      ...prev.owners,
-                      [activeOwner]: { ...prev.owners[activeOwner], emailStatuses: nextMap },
-                    },
-                  };
-                });
-                const res = await setEmailCandidatesStatus(ids, status);
-                setStore(res.store);
-              }}
-              onParseForwarded={async (rawText) => {
-                const res = await parseForwardedEmailText(rawText);
-                setStore(res.store);
-              }}
-            />
+          ) : activeView === 'upload' ? (
+            <div>
+              <button
+                type="button"
+                className="btn btn--sm"
+                style={{ marginBottom: 16 }}
+                onClick={() => setActiveView('closet')}
+              >
+                <ArrowLeft size={14} />
+                <span>Back to Closet</span>
+              </button>
+              <UploadStudioView
+                pendingEmails={activeOwner === 'robbie' ? pendingEmails : []}
+                onItemCreated={handleItemCreated}
+                onOpenItem={(it) => setSelectedItemId(it.id)}
+              />
+            </div>
           ) : (
-            <WardrobeBreakdownView
-              items={displayedItems}
-              onFilterCategory={(cat) => {
-                setActiveCategory(cat);
-                setActiveView('closet');
-              }}
-            />
+            <div>
+              <button
+                type="button"
+                className="btn btn--sm"
+                style={{ marginBottom: 16 }}
+                onClick={() => setActiveView('closet')}
+              >
+                <ArrowLeft size={14} />
+                <span>Back to Closet</span>
+              </button>
+              <EmailApprovalsView
+                candidates={activeOwner === 'robbie' ? effectiveEmails : []}
+                closetItems={mergedOwnerItems}
+                gmailConnected={Boolean(health?.gmailConnected)}
+                lastScanSummary={store.gmailScanSummary}
+                onScanGmail={async () => {
+                  const res = await triggerGmailScan(65);
+                  setStore(res.store);
+                }}
+                onApprove={async (ids, mergeIntoItemId) => {
+                  updateOverlay((prev) => {
+                    const nextMap = { ...prev.owners[activeOwner].emailStatuses };
+                    for (const id of ids) nextMap[id] = 'approved';
+                    return {
+                      ...prev,
+                      owners: {
+                        ...prev.owners,
+                        [activeOwner]: { ...prev.owners[activeOwner], emailStatuses: nextMap },
+                      },
+                    };
+                  });
+                  const res = await approveEmailCandidates(ids, mergeIntoItemId);
+                  setStore(res.store);
+                }}
+                onSetStatus={async (ids, status) => {
+                  updateOverlay((prev) => {
+                    const nextMap = { ...prev.owners[activeOwner].emailStatuses };
+                    for (const id of ids) nextMap[id] = status;
+                    return {
+                      ...prev,
+                      owners: {
+                        ...prev.owners,
+                        [activeOwner]: { ...prev.owners[activeOwner], emailStatuses: nextMap },
+                      },
+                    };
+                  });
+                  const res = await setEmailCandidatesStatus(ids, status);
+                  setStore(res.store);
+                }}
+                onParseForwarded={async (rawText) => {
+                  const res = await parseForwardedEmailText(rawText);
+                  setStore(res.store);
+                }}
+              />
+            </div>
           )}
         </div>
       </main>
@@ -679,6 +758,11 @@ export const App: React.FC = () => {
         <ItemDetailDrawer
           key={`${selectedItem.id}-${selectedItem.updatedAt}`}
           item={selectedItem}
+          isArchived={
+            ownerState.archivedIds.includes(selectedItem.id) || Boolean(selectedItem.archived)
+          }
+          onToggleArchive={handleToggleArchive}
+          onZoomImage={setZoomTarget}
           onClose={() => setSelectedItemId(null)}
           onPrev={
             selectedIdx > 0
@@ -712,6 +796,10 @@ export const App: React.FC = () => {
           }}
           onClose={() => setSettingsOpen(false)}
         />
+      )}
+
+      {zoomTarget && (
+        <ImageLightboxModal target={zoomTarget} onClose={() => setZoomTarget(null)} />
       )}
     </>
   );

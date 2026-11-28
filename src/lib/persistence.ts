@@ -1,19 +1,33 @@
 import type { ClosetItem, EmailApprovalStatus, OwnerId, PrimaryView } from '../types';
 import type { OwnerColorPalette } from './best-colors';
 
+export type OutfitOccasion = 'Work' | 'Weekend' | 'Golf' | 'Date Night' | 'Bellport';
+
 export interface SavedOutfit {
   id: string;
   name: string;
+  occasion: OutfitOccasion;
   slots: Record<string, string | null>;
   fit: 'slim' | 'tailored' | 'relaxed';
+  createdAt: string;
+}
+
+export interface PackingTrip {
+  id: string;
+  name: string;
+  nights: number;
+  itemIds: string[];
+  packedIds: string[];
   createdAt: string;
 }
 
 export interface OwnerOverlayState {
   itemPatches: Record<string, Partial<ClosetItem>>;
   deletedIds: string[];
+  archivedIds: string[];
   emailStatuses: Record<string, EmailApprovalStatus>;
   savedOutfits: SavedOutfit[];
+  trips: PackingTrip[];
   paletteOverride: OwnerColorPalette | null;
   activeSlots: Record<string, string | null>;
   fit: 'slim' | 'tailored' | 'relaxed';
@@ -34,17 +48,38 @@ const LS_KEY = 'vc_persistent_overlay_v1';
 const IDB_NAME = 'VirtualClosetUserDB';
 const IDB_STORE = 'owner_media_v1';
 
-function emptyOwnerOverlay(defaultSlots: Record<string, string | null>): OwnerOverlayState {
+function emptyOwnerOverlay(
+  defaultSlots: Record<string, string | null>,
+  defaultTrips: PackingTrip[],
+): OwnerOverlayState {
   return {
     itemPatches: {},
     deletedIds: [],
+    archivedIds: [],
     emailStatuses: {},
     savedOutfits: [],
+    trips: defaultTrips,
     paletteOverride: null,
     activeSlots: defaultSlots,
     fit: 'tailored',
     notes: '',
   };
+}
+
+function normalizeOwnerState(
+  base: OwnerOverlayState,
+  incoming?: Partial<OwnerOverlayState>,
+): OwnerOverlayState {
+  const merged = { ...base, ...(incoming ?? {}) };
+  merged.archivedIds = Array.isArray(merged.archivedIds) ? merged.archivedIds : [];
+  merged.trips = Array.isArray(merged.trips) && merged.trips.length > 0 ? merged.trips : base.trips;
+  merged.savedOutfits = Array.isArray(merged.savedOutfits)
+    ? merged.savedOutfits.map((o) => ({
+        ...o,
+        occasion: o.occasion ?? 'Weekend',
+      }))
+    : [];
+  return merged;
 }
 
 export function loadSyncOverlay(): PersistentAppOverlay {
@@ -56,20 +91,60 @@ export function loadSyncOverlay(): PersistentAppOverlay {
     darkMode: localStorage.getItem('vc_dark_mode') === '1',
     updatedAt: new Date().toISOString(),
     owners: {
-      robbie: emptyOwnerOverlay({
-        top: 'drive-8763',
-        outer: 'drive-9109',
-        bottom: null,
-        neckwear: null,
-        shoes: null,
-      }),
-      briar: emptyOwnerOverlay({
-        top: null,
-        outer: null,
-        bottom: null,
-        neckwear: null,
-        shoes: null,
-      }),
+      robbie: emptyOwnerOverlay(
+        {
+          top: 'drive-8763',
+          outer: 'drive-9109',
+          bottom: null,
+          neckwear: null,
+          shoes: null,
+        },
+        [
+          {
+            id: 'trip-bellport',
+            name: 'Bellport Weekend',
+            nights: 3,
+            itemIds: ['drive-9109', 'drive-8763', 'drive-9112', 'drive-9113'],
+            packedIds: ['drive-9109'],
+            createdAt: '2026-11-28T00:00:00.000Z',
+          },
+          {
+            id: 'trip-golf',
+            name: 'Golf Weekend',
+            nights: 2,
+            itemIds: ['drive-8763', 'drive-9110'],
+            packedIds: [],
+            createdAt: '2026-11-28T00:00:00.000Z',
+          },
+          {
+            id: 'trip-work',
+            name: 'Business Trip',
+            nights: 3,
+            itemIds: ['drive-8877', 'drive-9107', 'drive-9104'],
+            packedIds: [],
+            createdAt: '2026-11-28T00:00:00.000Z',
+          },
+        ],
+      ),
+      briar: emptyOwnerOverlay(
+        {
+          top: null,
+          outer: null,
+          bottom: null,
+          neckwear: null,
+          shoes: null,
+        },
+        [
+          {
+            id: 'briar-trip-bellport',
+            name: 'Bellport Weekend',
+            nights: 3,
+            itemIds: ['briar-sample-1', 'briar-sample-2'],
+            packedIds: [],
+            createdAt: '2026-11-28T00:00:00.000Z',
+          },
+        ],
+      ),
     },
   };
 
@@ -77,12 +152,22 @@ export function loadSyncOverlay(): PersistentAppOverlay {
     const raw = localStorage.getItem(LS_KEY);
     if (!raw) return fallback;
     const parsed = JSON.parse(raw) as Partial<PersistentAppOverlay>;
+    const validView =
+      parsed.activeView === 'closet' ||
+      parsed.activeView === 'tryon' ||
+      parsed.activeView === 'colors' ||
+      parsed.activeView === 'trips' ||
+      parsed.activeView === 'upload' ||
+      parsed.activeView === 'inbox'
+        ? parsed.activeView
+        : 'closet';
     return {
       ...fallback,
       ...parsed,
+      activeView: validView,
       owners: {
-        robbie: { ...fallback.owners.robbie, ...(parsed.owners?.robbie ?? {}) },
-        briar: { ...fallback.owners.briar, ...(parsed.owners?.briar ?? {}) },
+        robbie: normalizeOwnerState(fallback.owners.robbie, parsed.owners?.robbie),
+        briar: normalizeOwnerState(fallback.owners.briar, parsed.owners?.briar),
       },
     };
   } catch {

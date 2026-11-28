@@ -1,5 +1,7 @@
 import type { ClosetItem, OwnerId } from '../types';
 
+export type ColorRating = 'best' | 'avoid' | 'neutral';
+
 export interface PaletteSwatch {
   id: string;
   name: string;
@@ -13,34 +15,125 @@ export interface PaletteGroup {
   swatches: PaletteSwatch[];
 }
 
-export interface OwnerColorPalette {
-  headline: string;
-  pillars: string[];
-  lede: string;
-  bigPictureTitle: string;
-  bigPictureBody: string;
-  bigPictureEmphasis: string;
-  connectNote: string;
-  portraitUrl?: string;
-  groups: PaletteGroup[];
+export interface SpectrumSquare {
+  id: string;
+  name: string;
+  hex: string;
+  family: string;
+  robbie: ColorRating;
+  briar: ColorRating;
 }
 
+export interface OwnerColorPalette {
+  headline: string;
+  lede: string;
+  groups: PaletteGroup[];
+  /** Optional custom overrides keyed by SpectrumSquare.id */
+  spectrumOverrides?: Record<string, ColorRating>;
+}
+
+/**
+ * 72-shade full clothing color spectrum arranged smoothly across color families
+ * from light to deep so the user can view all possible colors as compact squares
+ * with green borders on Best Colors and red borders on Worst / Avoid Colors.
+ */
+export const ALL_SPECTRUM_SQUARES: SpectrumSquare[] = [
+  // Row 1: Whites, Creams & Tans (9)
+  { id: 'stark-white', name: 'Optic Stark White', hex: '#ffffff', family: 'Whites & Neutrals', robbie: 'avoid', briar: 'avoid' },
+  { id: 'ivory', name: 'Soft Ivory', hex: '#f7f4eb', family: 'Whites & Neutrals', robbie: 'neutral', briar: 'best' },
+  { id: 'cream', name: 'Cream', hex: '#f0ece1', family: 'Whites & Neutrals', robbie: 'best', briar: 'best' },
+  { id: 'oatmeal', name: 'Oatmeal', hex: '#dcd2c0', family: 'Whites & Neutrals', robbie: 'best', briar: 'best' },
+  { id: 'sand', name: 'Warm Sand', hex: '#d5c6b0', family: 'Whites & Neutrals', robbie: 'neutral', briar: 'best' },
+  { id: 'khaki', name: 'Khaki', hex: '#c3b091', family: 'Whites & Neutrals', robbie: 'neutral', briar: 'neutral' },
+  { id: 'camel', name: 'Camel', hex: '#a5825d', family: 'Whites & Neutrals', robbie: 'best', briar: 'neutral' },
+  { id: 'taupe', name: 'Taupe', hex: '#867a6c', family: 'Whites & Neutrals', robbie: 'best', briar: 'neutral' },
+  { id: 'espresso', name: 'Espresso Brown', hex: '#433228', family: 'Whites & Neutrals', robbie: 'neutral', briar: 'best' },
+
+  // Row 2: Greys & Blacks (9)
+  { id: 'icy-silver', name: 'Icy Silver', hex: '#e3e8ee', family: 'Greys & Blacks', robbie: 'avoid', briar: 'avoid' },
+  { id: 'light-grey', name: 'Light Heather Grey', hex: '#c8ccd0', family: 'Greys & Blacks', robbie: 'neutral', briar: 'neutral' },
+  { id: 'cool-grey', name: 'Cool Ash Grey', hex: '#9ea5ae', family: 'Greys & Blacks', robbie: 'neutral', briar: 'neutral' },
+  { id: 'warm-gray', name: 'Warm Gray', hex: '#807e77', family: 'Greys & Blacks', robbie: 'best', briar: 'best' },
+  { id: 'pewter', name: 'Pewter', hex: '#64686d', family: 'Greys & Blacks', robbie: 'neutral', briar: 'neutral' },
+  { id: 'slate-grey', name: 'Slate Grey', hex: '#4f565e', family: 'Greys & Blacks', robbie: 'neutral', briar: 'neutral' },
+  { id: 'charcoal', name: 'Charcoal', hex: '#3d3f40', family: 'Greys & Blacks', robbie: 'best', briar: 'best' },
+  { id: 'off-black', name: 'Washed Black', hex: '#26282a', family: 'Greys & Blacks', robbie: 'neutral', briar: 'neutral' },
+  { id: 'jet-black', name: 'Stark Jet Black', hex: '#0d0d0f', family: 'Greys & Blacks', robbie: 'avoid', briar: 'avoid' },
+
+  // Row 3: Greens & Olives (9)
+  { id: 'neon-lime', name: 'Highlighter Lime', hex: '#a8ff1a', family: 'Greens', robbie: 'avoid', briar: 'avoid' },
+  { id: 'electric-green', name: 'Neon Kelly Green', hex: '#18d249', family: 'Greens', robbie: 'avoid', briar: 'avoid' },
+  { id: 'icy-mint', name: 'Icy Pastel Mint', hex: '#c4f5e2', family: 'Greens', robbie: 'avoid', briar: 'neutral' },
+  { id: 'sage', name: 'Sage', hex: '#859982', family: 'Greens', robbie: 'best', briar: 'best' },
+  { id: 'eucalyptus', name: 'Eucalyptus', hex: '#6a877c', family: 'Greens', robbie: 'best', briar: 'best' },
+  { id: 'olive', name: 'Olive', hex: '#5c603d', family: 'Greens', robbie: 'best', briar: 'best' },
+  { id: 'moss', name: 'Moss', hex: '#5b6244', family: 'Greens', robbie: 'best', briar: 'neutral' },
+  { id: 'hunter', name: 'Hunter Green', hex: '#2f523b', family: 'Greens', robbie: 'neutral', briar: 'neutral' },
+  { id: 'forest-green', name: 'Forest Green', hex: '#244232', family: 'Greens', robbie: 'best', briar: 'best' },
+
+  // Row 4: Teals & Light-to-Mid Blues (9)
+  { id: 'electric-cyan', name: 'Electric Cyan', hex: '#00e1ff', family: 'Blues & Teals', robbie: 'avoid', briar: 'avoid' },
+  { id: 'baby-blue', name: 'Pastel Baby Blue', hex: '#bce0fd', family: 'Blues & Teals', robbie: 'avoid', briar: 'neutral' },
+  { id: 'sky-blue', name: 'Oxford Sky Blue', hex: '#8db3d8', family: 'Blues & Teals', robbie: 'neutral', briar: 'best' },
+  { id: 'chambray', name: 'Chambray Blue', hex: '#6c8ead', family: 'Blues & Teals', robbie: 'neutral', briar: 'best' },
+  { id: 'slate-blue', name: 'Slate Blue', hex: '#586978', family: 'Blues & Teals', robbie: 'best', briar: 'best' },
+  { id: 'denim', name: 'Denim Blue', hex: '#3d556e', family: 'Blues & Teals', robbie: 'best', briar: 'neutral' },
+  { id: 'petrol-blue', name: 'Petrol Blue', hex: '#164b60', family: 'Blues & Teals', robbie: 'best', briar: 'best' },
+  { id: 'deep-teal', name: 'Deep Teal', hex: '#133e46', family: 'Blues & Teals', robbie: 'best', briar: 'best' },
+  { id: 'sea-teal', name: 'Coastal Teal', hex: '#2d6e73', family: 'Blues & Teals', robbie: 'neutral', briar: 'best' },
+
+  // Row 5: Deep Blues & Navies (9)
+  { id: 'electric-royal', name: 'Electric Cobalt', hex: '#1442ff', family: 'Blues & Teals', robbie: 'avoid', briar: 'avoid' },
+  { id: 'royal-blue', name: 'Bright Royal Blue', hex: '#2556b8', family: 'Blues & Teals', robbie: 'neutral', briar: 'neutral' },
+  { id: 'french-blue', name: 'French Blue', hex: '#46688f', family: 'Blues & Teals', robbie: 'neutral', briar: 'best' },
+  { id: 'indigo', name: 'Raw Indigo', hex: '#283856', family: 'Blues & Teals', robbie: 'neutral', briar: 'neutral' },
+  { id: 'navy', name: 'Navy', hex: '#1b2a40', family: 'Blues & Teals', robbie: 'best', briar: 'best' },
+  { id: 'midnight', name: 'Midnight Navy', hex: '#141e30', family: 'Blues & Teals', robbie: 'neutral', briar: 'best' },
+  { id: 'steel-navy', name: 'Muted Steel Navy', hex: '#324254', family: 'Blues & Teals', robbie: 'neutral', briar: 'neutral' },
+  { id: 'dusty-blue', name: 'Dusty Blue', hex: '#73899c', family: 'Blues & Teals', robbie: 'neutral', briar: 'best' },
+  { id: 'ice-aqua', name: 'Neon Aqua', hex: '#5affea', family: 'Blues & Teals', robbie: 'avoid', briar: 'avoid' },
+
+  // Row 6: Yellows, Golds & Oranges (9)
+  { id: 'highlighter-yellow', name: 'Neon Yellow', hex: '#f8ff14', family: 'Yellows & Oranges', robbie: 'avoid', briar: 'avoid' },
+  { id: 'canary-yellow', name: 'Bright Canary', hex: '#ffdf2b', family: 'Yellows & Oranges', robbie: 'avoid', briar: 'avoid' },
+  { id: 'pastel-lemon', name: 'Icy Lemon', hex: '#fff7b2', family: 'Yellows & Oranges', robbie: 'avoid', briar: 'neutral' },
+  { id: 'ochre', name: 'Warm Ochre', hex: '#c49133', family: 'Yellows & Oranges', robbie: 'neutral', briar: 'neutral' },
+  { id: 'mustard', name: 'Muted Mustard', hex: '#b58428', family: 'Yellows & Oranges', robbie: 'neutral', briar: 'neutral' },
+  { id: 'amber-brown', name: 'Cognac / Amber', hex: '#9c5b2b', family: 'Yellows & Oranges', robbie: 'neutral', briar: 'neutral' },
+  { id: 'safety-orange', name: 'Safety Neon Orange', hex: '#ff5d00', family: 'Yellows & Oranges', robbie: 'avoid', briar: 'avoid' },
+  { id: 'terracotta', name: 'Terracotta', hex: '#c2613d', family: 'Reds & Oranges', robbie: 'best', briar: 'best' },
+  { id: 'rust', name: 'Rust', hex: '#a94b27', family: 'Reds & Oranges', robbie: 'best', briar: 'neutral' },
+
+  // Row 7: Reds, Corals & Pinks (9)
+  { id: 'neon-coral', name: 'Neon Coral', hex: '#ff5263', family: 'Reds & Oranges', robbie: 'avoid', briar: 'avoid' },
+  { id: 'firetruck-red', name: 'Bright Scarlet Red', hex: '#ef1a1a', family: 'Reds & Oranges', robbie: 'avoid', briar: 'avoid' },
+  { id: 'bubblegum-pink', name: 'Bubblegum Pink', hex: '#ff85c2', family: 'Reds & Oranges', robbie: 'avoid', briar: 'avoid' },
+  { id: 'icy-pink', name: 'Icy Baby Pink', hex: '#ffd6e8', family: 'Reds & Oranges', robbie: 'avoid', briar: 'neutral' },
+  { id: 'dusty-rose', name: 'Dusty Rose', hex: '#b87b7c', family: 'Reds & Oranges', robbie: 'neutral', briar: 'best' },
+  { id: 'salmon-clay', name: 'Muted Clay', hex: '#b86c58', family: 'Reds & Oranges', robbie: 'neutral', briar: 'best' },
+  { id: 'brick', name: 'Brick', hex: '#8d3b27', family: 'Reds & Oranges', robbie: 'best', briar: 'neutral' },
+  { id: 'oxblood', name: 'Oxblood', hex: '#642224', family: 'Reds & Oranges', robbie: 'best', briar: 'best' },
+  { id: 'burgundy', name: 'Burgundy', hex: '#581f22', family: 'Reds & Oranges', robbie: 'best', briar: 'best' },
+
+  // Row 8: Purples, Plums & Berries (9)
+  { id: 'hot-magenta', name: 'Hot Magenta', hex: '#f500a3', family: 'Purples', robbie: 'avoid', briar: 'avoid' },
+  { id: 'bright-violet', name: 'Electric Violet', hex: '#8c1eff', family: 'Purples', robbie: 'avoid', briar: 'avoid' },
+  { id: 'pastel-lavender', name: 'Icy Lavender', hex: '#decbff', family: 'Purples', robbie: 'avoid', briar: 'neutral' },
+  { id: 'mauve', name: 'Muted Mauve', hex: '#967182', family: 'Purples', robbie: 'neutral', briar: 'best' },
+  { id: 'muted-wine', name: 'Muted Wine', hex: '#6b3c4b', family: 'Purples', robbie: 'best', briar: 'best' },
+  { id: 'plum', name: 'Plum', hex: '#5d3549', family: 'Purples', robbie: 'best', briar: 'best' },
+  { id: 'aubergine', name: 'Aubergine', hex: '#472c40', family: 'Purples', robbie: 'best', briar: 'neutral' },
+  { id: 'blackberry', name: 'Deep Blackberry', hex: '#352233', family: 'Purples', robbie: 'neutral', briar: 'neutral' },
+  { id: 'heather-plum', name: 'Heather Fig', hex: '#755365', family: 'Purples', robbie: 'neutral', briar: 'best' },
+];
+
 export const ROBBIE_DEFAULT_PALETTE: OwnerColorPalette = {
-  headline: 'Your Best Colors',
-  pillars: ['Rich', 'Natural', 'Versatile', 'Confident'],
-  lede: 'With dark hair, a well-defined beard, and blue-green eyes, you look best in rich, muted, earthy colors. These shades bring out your eyes, complement your complexion, and feel natural and effortless.',
-  bigPictureTitle: 'The big picture',
-  bigPictureBody:
-    'Think earthy, complex colors with depth. These shades are mostly warm and muted, and they all work well together — making it easy to build a versatile wardrobe.',
-  bigPictureEmphasis: 'Less about bright and loud. More about rich and real.',
-  connectNote:
-    'These colors share a warm, earthy, muted quality. They’re rich rather than bright, and all work harmoniously together — so you can mix and match with confidence.',
-  portraitUrl: '/tryon/robbie_palette_portrait.jpg',
+  headline: 'Best Colors',
+  lede: 'Rich, muted earth and coastal tones highlighted in green; overly bright, icy, or stark shades marked in red.',
   groups: [
     {
       id: 'greens',
       title: 'Greens',
-      subtitle: 'A Great Strength',
       swatches: [
         { id: 'olive', name: 'Olive', hex: '#5c603d' },
         { id: 'moss', name: 'Moss', hex: '#5b6244' },
@@ -74,7 +167,6 @@ export const ROBBIE_DEFAULT_PALETTE: OwnerColorPalette = {
     {
       id: 'neutrals',
       title: 'Neutrals',
-      subtitle: 'Foundation Pieces',
       swatches: [
         { id: 'charcoal', name: 'Charcoal', hex: '#3d3f40' },
         { id: 'warm-gray', name: 'Warm Gray', hex: '#807e77' },
@@ -98,43 +190,36 @@ export const ROBBIE_DEFAULT_PALETTE: OwnerColorPalette = {
 
 export const BRIAR_DEFAULT_PALETTE: OwnerColorPalette = {
   headline: 'Briar’s Best Colors',
-  pillars: ['Luminous', 'Refined', 'Effortless', 'Cohesive'],
-  lede: 'Customize Briar’s personal palette below or choose a seasonal preset — every swatch automatically links to matching garments as Briar’s closet grows.',
-  bigPictureTitle: 'Personalize anytime',
-  bigPictureBody:
-    'Tap any swatch to edit its shade or add new favorites. Every color update saves automatically across reloads and updates.',
-  bigPictureEmphasis: 'Built to mix, layer, and travel effortlessly.',
-  connectNote:
-    'Once Briar’s wardrobe photos are uploaded, each piece is automatically matched against these signature tones.',
+  lede: 'Soft botanicals, coastal blues, and warm neutrals in green; stark neons in red. Tap Edit Borders anytime to customize.',
   groups: [
     {
       id: 'neutrals',
-      title: 'Core Neutrals',
-      subtitle: 'Foundation',
+      title: 'Neutrals',
       swatches: [
-        { id: 'ivory', name: 'Soft Ivory', hex: '#f5f1e8' },
-        { id: 'sand', name: 'Warm Sand', hex: '#d8cbb8' },
-        { id: 'espresso', name: 'Espresso', hex: '#3e3028' },
-        { id: 'ink-navy', name: 'Midnight Navy', hex: '#1d293d' },
+        { id: 'ivory', name: 'Soft Ivory', hex: '#f7f4eb' },
+        { id: 'cream', name: 'Cream', hex: '#f0ece1' },
+        { id: 'sand', name: 'Warm Sand', hex: '#d5c6b0' },
+        { id: 'charcoal', name: 'Charcoal', hex: '#3d3f40' },
+        { id: 'navy', name: 'Navy', hex: '#1b2a40' },
       ],
     },
     {
       id: 'greens-blues',
-      title: 'Botanicals & Coastal Blues',
+      title: 'Greens & Blues',
       swatches: [
-        { id: 'celadon', name: 'Celadon Sage', hex: '#8fa696' },
-        { id: 'olive-silk', name: 'Olive Silk', hex: '#616a46' },
-        { id: 'french-blue', name: 'French Blue', hex: '#5d7b9d' },
-        { id: 'aegean', name: 'Aegean Teal', hex: '#285864' },
+        { id: 'sage', name: 'Sage', hex: '#859982' },
+        { id: 'olive', name: 'Olive', hex: '#5c603d' },
+        { id: 'french-blue', name: 'French Blue', hex: '#46688f' },
+        { id: 'petrol-blue', name: 'Petrol Blue', hex: '#164b60' },
       ],
     },
     {
       id: 'warm-accents',
-      title: 'Warm Rose & Berry Accents',
+      title: 'Rose & Berry',
       swatches: [
-        { id: 'dusty-rose', name: 'Dusty Rose', hex: '#b97c7e' },
-        { id: 'terracotta-blush', name: 'Terracotta Blush', hex: '#c16f57' },
-        { id: 'merlot', name: 'Deep Berry', hex: '#68293c' },
+        { id: 'dusty-rose', name: 'Dusty Rose', hex: '#b87b7c' },
+        { id: 'terracotta', name: 'Terracotta', hex: '#c2613d' },
+        { id: 'plum', name: 'Plum', hex: '#5d3549' },
       ],
     },
   ],
@@ -144,7 +229,17 @@ export function getDefaultPalette(owner: OwnerId): OwnerColorPalette {
   return owner === 'briar' ? BRIAR_DEFAULT_PALETTE : ROBBIE_DEFAULT_PALETTE;
 }
 
-function hexToLab(hex: string): [number, number, number] {
+export function getSquareRating(
+  sq: SpectrumSquare,
+  owner: OwnerId,
+  palette: OwnerColorPalette,
+): ColorRating {
+  const override = palette.spectrumOverrides?.[sq.id];
+  if (override) return override;
+  return owner === 'briar' ? sq.briar : sq.robbie;
+}
+
+export function hexToLab(hex: string): [number, number, number] {
   const clean = /^#[0-9a-fA-F]{6}$/.test(hex) ? hex : '#556070';
   let r = parseInt(clean.slice(1, 3), 16) / 255;
   let g = parseInt(clean.slice(3, 5), 16) / 255;
@@ -172,39 +267,42 @@ export interface SwatchMatchResult {
   isStrongMatch: boolean;
 }
 
-/**
- * Matches a garment to the closest swatch in the owner's Best Colors palette
- * using perceptual CIE LAB Delta-E + keyword affinity.
- */
+export function matchItemToHex(item: ClosetItem, targetHex: string, targetName: string): number {
+  const itemLab = hexToLab(item.colorHex);
+  const sLab = hexToLab(targetHex);
+  const dL = itemLab[0] - sLab[0];
+  const dA = itemLab[1] - sLab[1];
+  const dB = itemLab[2] - sLab[2];
+  let dist = Math.sqrt(dL * dL * 0.75 + dA * dA + dB * dB);
+  const colorLower = `${item.color} ${item.name}`.toLowerCase();
+  const swLower = targetName.toLowerCase();
+  if (colorLower.includes(swLower)) dist *= 0.55;
+  return dist;
+}
+
 export function matchItemToPalette(
   item: ClosetItem,
   palette: OwnerColorPalette,
 ): SwatchMatchResult | null {
+  const bestSquares = ALL_SPECTRUM_SQUARES.filter(
+    (sq) => (palette.spectrumOverrides?.[sq.id] ?? sq.robbie) === 'best',
+  );
   const allSwatches: Array<{ swatch: PaletteSwatch; groupTitle: string }> = [];
   for (const g of palette.groups) {
     for (const s of g.swatches) {
       allSwatches.push({ swatch: s, groupTitle: g.title });
     }
   }
+  for (const bsq of bestSquares) {
+    if (!allSwatches.some((x) => x.swatch.id === bsq.id)) {
+      allSwatches.push({ swatch: { id: bsq.id, name: bsq.name, hex: bsq.hex }, groupTitle: bsq.family });
+    }
+  }
   if (allSwatches.length === 0) return null;
-
-  const itemLab = hexToLab(item.colorHex);
-  const colorLower = `${item.color} ${item.name}`.toLowerCase();
 
   let best: SwatchMatchResult | null = null;
   for (const entry of allSwatches) {
-    const sLab = hexToLab(entry.swatch.hex);
-    const dL = itemLab[0] - sLab[0];
-    const dA = itemLab[1] - sLab[1];
-    const dB = itemLab[2] - sLab[2];
-    let dist = Math.sqrt(dL * dL * 0.75 + dA * dA + dB * dB);
-
-    // Semantic boost when the garment explicitly names the palette shade (e.g. "Olive", "Sage", "Navy", "Oatmeal")
-    const swLower = entry.swatch.name.toLowerCase();
-    if (colorLower.includes(swLower)) {
-      dist *= 0.55;
-    }
-
+    const dist = matchItemToHex(item, entry.swatch.hex, entry.swatch.name);
     if (!best || dist < best.distance) {
       best = {
         swatch: entry.swatch,
@@ -217,13 +315,49 @@ export function matchItemToPalette(
   return best;
 }
 
-export type TryOnSlotKey = 'top' | 'outer' | 'bottom' | 'neckwear' | 'shoes';
+export type TryOnSlotKey =
+  | 'top'
+  | 'outer'
+  | 'bottom'
+  | 'shoes'
+  | 'eyewear'
+  | 'belt'
+  | 'watch'
+  | 'neckwear'
+  | 'hat';
 
 export function classifyTryOnSlot(item: ClosetItem): TryOnSlotKey | null {
   const sub = `${item.subcategory} ${item.name}`.toLowerCase();
   if (item.category === 'Shoes') return 'shoes';
-  if (item.category === 'Bottoms') return 'bottom';
-  if (sub.includes('tie') || sub.includes('bow')) return 'neckwear';
+  if (
+    sub.includes('sunglass') ||
+    sub.includes('eyeglass') ||
+    sub.includes('optical') ||
+    sub.includes('glasses') ||
+    sub.includes('wayfarer')
+  ) {
+    return 'eyewear';
+  }
+  if (sub.includes('watch') || sub.includes('bracelet') || sub.includes('cuff')) {
+    return 'watch';
+  }
+  if (sub.includes('belt') || sub.includes('suspender')) {
+    return 'belt';
+  }
+  if (sub.includes('cap') || sub.includes('hat') || sub.includes('beanie') || sub.includes('visor')) {
+    return 'hat';
+  }
+  if (
+    sub.includes('tie') ||
+    sub.includes('bow') ||
+    sub.includes('pocket square') ||
+    sub.includes('scarf')
+  ) {
+    return 'neckwear';
+  }
+  if (item.category === 'Bottoms' || sub.includes('short') || sub.includes('swim') || sub.includes('trunk')) {
+    return 'bottom';
+  }
   if (item.category === 'Accessories') return null;
   if (
     item.category === 'Sweaters & Knits' ||
@@ -234,7 +368,9 @@ export function classifyTryOnSlot(item: ClosetItem): TryOnSlotKey | null {
     sub.includes('jacket') ||
     sub.includes('coat') ||
     sub.includes('vest') ||
-    sub.includes('cardigan')
+    sub.includes('cardigan') ||
+    sub.includes('hoodie') ||
+    sub.includes('quarter-zip')
   ) {
     return 'outer';
   }

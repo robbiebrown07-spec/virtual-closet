@@ -36,15 +36,14 @@ export const TopBar: React.FC<TopBarProps> = ({
   }, []);
 
   const navItems: Array<{ id: PrimaryView; label: string; badge?: number }> = [
-    { id: 'closet', label: 'Closet' },
-    { id: 'tryon', label: 'Try-On' },
-    { id: 'colors', label: 'Best Colors' },
     {
-      id: 'inbox',
-      label: 'Inbox',
+      id: 'closet',
+      label: 'Closet',
       badge: activeOwner === 'robbie' && pendingEmailsCount > 0 ? pendingEmailsCount : undefined,
     },
-    { id: 'insights', label: 'Breakdown' },
+    { id: 'tryon', label: 'Try-On & Outfits' },
+    { id: 'colors', label: 'Best Colors' },
+    { id: 'trips', label: 'Trips' },
   ];
 
   return (
@@ -125,7 +124,9 @@ export const TopBar: React.FC<TopBarProps> = ({
           <div className="topbar__right">
             <nav className="segmented-tabs" role="tablist" aria-label="Primary navigation">
               {navItems.map((item) => {
-                const active = activeView === item.id;
+                const active =
+                  activeView === item.id ||
+                  (item.id === 'closet' && (activeView === 'upload' || activeView === 'inbox'));
                 return (
                   <button
                     key={item.id}
