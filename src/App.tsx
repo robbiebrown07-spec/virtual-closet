@@ -29,6 +29,7 @@ import { WardrobeBreakdownView } from './components/WardrobeBreakdownView';
 import { ItemDetailDrawer } from './components/ItemDetailDrawer';
 import { CornerDock } from './components/CornerDock';
 import { SettingsDrawer } from './components/SettingsDrawer';
+import { TryOn3DView } from './components/TryOn3DView';
 
 function readUrlState(): {
   view: PrimaryView;
@@ -39,7 +40,7 @@ function readUrlState(): {
   const params = new URLSearchParams(window.location.search);
   const v = params.get('view');
   const view: PrimaryView =
-    v === 'upload' || v === 'inbox' || v === 'insights' ? v : 'closet';
+    v === 'tryon' || v === 'upload' || v === 'inbox' || v === 'insights' ? v : 'closet';
   const category = (params.get('cat') as 'All' | ClothingCategory | null) ?? 'All';
   const q = params.get('q') ?? '';
   const itemId = params.get('item');
@@ -273,6 +274,11 @@ export const App: React.FC = () => {
               onGoUpload={() => setActiveView('upload')}
               onGoInbox={() => setActiveView('inbox')}
               onQuickAddManual={() => void handleQuickAddManual()}
+            />
+          ) : activeView === 'tryon' ? (
+            <TryOn3DView
+              items={displayedItems}
+              onOpenItem={(it) => setSelectedItemId(it.id)}
             />
           ) : activeView === 'upload' ? (
             <UploadStudioView

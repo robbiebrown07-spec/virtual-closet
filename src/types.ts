@@ -1,4 +1,4 @@
-export type PrimaryView = 'closet' | 'upload' | 'inbox' | 'insights';
+export type PrimaryView = 'closet' | 'tryon' | 'upload' | 'inbox' | 'insights';
 
 export type ClothingCategory =
   | 'Tops'

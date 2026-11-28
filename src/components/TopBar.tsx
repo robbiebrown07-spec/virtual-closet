@@ -31,6 +31,7 @@ export const TopBar: React.FC<TopBarProps> = ({
 
   const navItems: Array<{ id: PrimaryView; label: string; badge?: number }> = [
     { id: 'closet', label: 'Closet' },
+    { id: 'tryon', label: '3D Try-On' },
     { id: 'upload', label: 'Upload' },
     { id: 'inbox', label: 'Emails', badge: pendingEmailsCount > 0 ? pendingEmailsCount : undefined },
     { id: 'insights', label: 'Breakdown' },

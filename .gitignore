@@ -11,6 +11,7 @@ dist-ssr
 
 # Private wardrobe storage, uploaded photos, generated studio images & Gmail cache
 .data/
+public/tryon/
 
 # Editor / OS
 .DS_Store
