@@ -7,6 +7,7 @@ import type {
   BootstrapResponse,
   ClosetItem,
   ClosetStoreData,
+  StylistQueryPayload,
 } from '../src/types.ts';
 import { getGeminiApiKey, loadServerEnv, setRuntimeGeminiApiKey } from './env.ts';
 import { SEED_SAMPLE_ITEMS } from './seed-data.ts';
@@ -21,6 +22,7 @@ import {
 import {
   VISION_MODELS,
   analyzeGarmentPhotos,
+  askGeminiWardrobeStylist,
   downloadRemoteProductPhoto,
   generateStudioFlatLay,
   getImageStudioAvailability,
@@ -584,6 +586,27 @@ export async function handleApiRequest(
       setRuntimeGeminiApiKey(body.apiKey ?? '');
       const health = await buildHealthStatus();
       sendJson(res, 200, { health });
+      return true;
+    }
+
+    // POST /api/ai/stylist — Live Gemini natural-language wardrobe search & multi-outfit packager
+    if (method === 'POST' && pathname === '/api/ai/stylist') {
+      const body = await readJsonBody<StylistQueryPayload>(req, 4 * 1024 * 1024);
+      if (!body.query || !body.query.trim()) {
+        sendJson(res, 400, { error: 'query is required' });
+        return true;
+      }
+      const aiResult = await askGeminiWardrobeStylist({
+        ...body,
+        query: body.query.trim().slice(0, 600),
+        catalog: Array.isArray(body.catalog) ? body.catalog.slice(0, 500) : [],
+        anchorIds: Array.isArray(body.anchorIds) ? body.anchorIds.slice(0, 12) : [],
+      });
+      if (!aiResult) {
+        sendJson(res, 503, { error: 'Gemini temporarily unavailable; using local stylist fallback' });
+        return true;
+      }
+      sendJson(res, 200, aiResult);
       return true;
     }
 

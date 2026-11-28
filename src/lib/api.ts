@@ -5,6 +5,7 @@ import type {
   ClosetStoreData,
   EmailPurchaseCandidate,
 } from '../types';
+import { ALL_SPECTRUM_SQUARES, type OwnerColorPalette } from './best-colors';
 
 async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
   const resp = await fetch(url, {
@@ -156,6 +157,98 @@ export async function saveGeminiApiKey(apiKey: string): Promise<{ health: ApiHea
     method: 'POST',
     body: JSON.stringify({ apiKey }),
   });
+}
+
+export async function queryGeminiStylist(params: {
+  query: string;
+  owner: import('../types').OwnerId;
+  activeTab: import('../types').PrimaryView;
+  includePreselected: boolean;
+  anchorIds: string[];
+  items: ClosetItem[];
+  palette: OwnerColorPalette;
+  tripContext?: import('../types').StylistTripContext;
+}): Promise<import('./nl-stylist').StylistSearchResponse> {
+  const {
+    buildCatalogSummary,
+    normalizeAndRepairOutfits,
+    resolveEffectiveAnchorIds,
+    runLocalStylistSearch,
+  } = await import('./nl-stylist');
+
+  const overrides = params.palette.spectrumOverrides ?? {};
+  const bestColorNames = ALL_SPECTRUM_SQUARES.filter(
+    (sq) => (overrides[sq.id] ?? sq[params.owner]) === 'best',
+  ).map((sq) => sq.name);
+  const avoidColorNames = ALL_SPECTRUM_SQUARES.filter(
+    (sq) => (overrides[sq.id] ?? sq[params.owner]) === 'avoid',
+  ).map((sq) => sq.name);
+  const catalog = buildCatalogSummary(params.items, params.palette);
+
+  const payload: import('../types').StylistQueryPayload = {
+    query: params.query,
+    owner: params.owner,
+    activeTab: params.activeTab,
+    includePreselected: params.includePreselected,
+    anchorIds: params.anchorIds,
+    bestColorNames,
+    avoidColorNames,
+    tripContext: params.tripContext,
+    catalog,
+  };
+
+  try {
+    const raw = await requestJson<{
+      answer?: string;
+      modelUsed?: string;
+      outfits?: Array<{
+        title?: string;
+        occasion?: string;
+        weather?: string;
+        formality?: string;
+        rationale?: string;
+        slots?: Partial<Record<string, string | null>>;
+        itemIds?: string[];
+      }>;
+      matchedItemIds?: string[];
+      followUpSuggestions?: string[];
+    }>('/api/ai/stylist', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+
+    if (raw && raw.answer) {
+      const effectiveAnchors = resolveEffectiveAnchorIds(
+        params.query,
+        params.includePreselected,
+        params.anchorIds,
+        params.items,
+      );
+      const validSet = new Set(params.items.filter((i) => !i.archived).map((i) => i.id));
+      const matchedItemIds = Array.isArray(raw.matchedItemIds)
+        ? raw.matchedItemIds.filter((id) => validSet.has(id)).slice(0, 24)
+        : [];
+      const repairedOutfits = Array.isArray(raw.outfits)
+        ? normalizeAndRepairOutfits(raw.outfits, params.items, effectiveAnchors, params.palette)
+        : [];
+
+      return {
+        answer: raw.answer,
+        mode: 'gemini',
+        modelUsed: raw.modelUsed,
+        outfits: repairedOutfits,
+        matchedItemIds,
+        followUpSuggestions:
+          Array.isArray(raw.followUpSuggestions) && raw.followUpSuggestions.length > 0
+            ? raw.followUpSuggestions.slice(0, 3)
+            : [],
+      };
+    }
+  } catch {
+    // Graceful Tier-3 fallback (offline PWA, missing key, or network unavailable)
+  }
+
+  return runLocalStylistSearch(payload, params.items, params.palette);
 }
 
 /**

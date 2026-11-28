@@ -2,10 +2,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
+import { GoogleGenAI } from '@google/genai';
 import type {
   ClothingCategory,
   ClothingPattern,
   FlatLayMode,
+  StylistQueryPayload,
 } from '../src/types.ts';
 import { getGeminiApiKey, getStudioPythonBin } from './env.ts';
 import { FLATLAYS_DIR, UPLOADS_DIR, ensureDataDirs } from './store.ts';
@@ -413,3 +415,144 @@ export async function downloadRemoteProductPhoto(
     return null;
   }
 }
+
+const STYLIST_MODELS = ['gemini-3.5-flash-lite', 'gemini-3.1-flash-lite'];
+let stylistCooldownUntil = 0;
+
+export interface RawGeminiStylistOutput {
+  answer: string;
+  modelUsed: string;
+  outfits: Array<{
+    title: string;
+    occasion: string;
+    weather: string;
+    formality: string;
+    rationale: string;
+    slots: Partial<Record<string, string | null>>;
+  }>;
+  matchedItemIds: string[];
+  followUpSuggestions: string[];
+}
+
+export async function askGeminiWardrobeStylist(
+  payload: StylistQueryPayload,
+): Promise<RawGeminiStylistOutput | null> {
+  const key = getGeminiApiKey();
+  if (!key || Date.now() < stylistCooldownUntil) return null;
+
+  const ai = new GoogleGenAI({ apiKey: key });
+
+  const catalogById = new Map(payload.catalog.map((c) => [c.id, c]));
+  const anchorItems = payload.anchorIds
+    .map((id) => catalogById.get(id))
+    .filter((x): x is NonNullable<typeof x> => Boolean(x));
+
+  const compactCatalogLines = payload.catalog
+    .map(
+      (c) =>
+        `${c.id} | slot=${c.slot ?? 'none'} | ${c.name} | ${c.category}/${c.subcategory} | ${c.color} (${c.pattern}) | ${c.designer} | ${c.material}${c.bestColor ? ' | BEST_COLOR:' + c.bestColor : ''}`,
+    )
+    .join('\n');
+
+  const anchorDirective =
+    payload.includePreselected && anchorItems.length > 0
+      ? `PRE-SELECTED ANCHOR ITEMS (ENABLED — lock these exact item IDs into their slots in every packaged outfit unless the user explicitly asks to swap one or start from scratch):
+${anchorItems.map((a) => `- id="${a.id}" slot="${a.slot}" (${a.name}, ${a.color})`).join('\n')}`
+      : `PRE-SELECTED ANCHOR ITEMS: NONE (Build complete outfits freely from the catalog unless the user's question names a specific item to build around).`;
+
+  const tripDirective = payload.tripContext
+    ? `ACTIVE TRIP CONTEXT: "${payload.tripContext.name}"${payload.tripContext.location ? ` in ${payload.tripContext.location}` : ''}, target outfits=${payload.tripContext.outfitsNeeded}${payload.tripContext.forecastSummary ? `, forecast=${payload.tripContext.forecastSummary}` : ''}.`
+    : '';
+
+  const prompt = `You are the personal wardrobe stylist and natural-language search engine for ${
+    payload.owner === 'briar' ? 'Briar (temperatures in °C)' : 'Robbie (temperatures in °F)'
+  } inside "Virtual Closet".
+Current tab: "${payload.activeTab}".
+Flattering Best Colors: ${payload.bestColorNames.join(', ')}.
+Colors to Skip: ${payload.avoidColorNames.join(', ')}.
+${tripDirective}
+${anchorDirective}
+
+USER QUESTION / REQUEST:
+"""
+${payload.query}
+"""
+
+STYLING & SEARCH RULES:
+1. Answer complex wardrobe questions directly, concisely, and editorially in "answer" (2-4 crisp sentences max). Cite specific garment names and explain why colors, fabrics, and layers work together.
+2. ONLY use exact item IDs from the CATALOG below. Never invent item IDs.
+3. Package 1 to 4 complete head-to-toe outfits in "outfits" whenever the user asks for outfits, styling, layering, packing, occasions, weather, or "what goes with...", OR 1 outfit if a visual example helps answer their question (return [] only for pure inventory count/list questions where outfits make no sense).
+4. Valid outfit slot keys inside each outfit's "slots" object: "top" (shirt/polo/tee), "outer" (sweater/quarter-zip/jacket/coat/blazer/suit), "bottom" (pants/jeans/chinos/shorts), "shoes", "belt", "watch" (watch/bracelet), "eyewear" (sunglasses/eyeglasses), "neckwear" (tie/scarf), "hat".
+5. MULTI-LAYERING: You can and SHOULD populate BOTH "top" AND "outer" simultaneously when layering (e.g. an Oxford shirt or tee in "top" worn under an open jacket, blazer, quarter-zip, or crewneck sweater in "outer")!
+6. MENSWEAR / STYLING HARMONY:
+   - Never clash black dress leather with brown/tan leather across "shoes", "belt", and "watch".
+   - Never pair tailored suits/blazers/ties with shorts, athletic wear, hoodies, or pool slides.
+   - Strictly honor negative constraints (e.g., "without black", "no shorts", "not white", "avoiding jeans").
+   - When packing multiple outfits for a trip, you may smartly reuse versatile shoes, pants, or outerwear across outfits while varying tops/knits.
+7. Populate "matchedItemIds" (up to 16 exact item IDs) with individual closet pieces that best match the user's search criteria or question.
+8. Return ONLY valid JSON with this exact structure:
+{
+  "answer": "Concise grounded stylist response...",
+  "outfits": [
+    {
+      "title": "Short editorial look title",
+      "occasion": "Work | Weekend | Golf | Date Night | Bellport",
+      "weather": "Warm | Mild | Cold",
+      "formality": "Casual | Smart Casual | Formal",
+      "rationale": "1-sentence explanation of why these pieces work together",
+      "slots": {
+        "top": "item-id-or-null",
+        "outer": "item-id-or-null",
+        "bottom": "item-id-or-null",
+        "shoes": "item-id-or-null",
+        "eyewear": "item-id-or-null",
+        "belt": "item-id-or-null",
+        "watch": "item-id-or-null",
+        "neckwear": null,
+        "hat": null
+      }
+    }
+  ],
+  "matchedItemIds": ["id1", "id2"],
+  "followUpSuggestions": ["Short follow-up prompt 1", "Short follow-up prompt 2", "Short follow-up prompt 3"]
+}
+
+CATALOG (${payload.catalog.length} items):
+${compactCatalogLines}`;
+
+  for (const model of STYLIST_MODELS) {
+    try {
+      const resp = await ai.models.generateContent({
+        model,
+        contents: prompt,
+        config: {
+          temperature: 0.25,
+          responseMimeType: 'application/json',
+        },
+      });
+      const text = (resp.text ?? '').trim();
+      if (!text) continue;
+      const parsed = JSON.parse(text) as Partial<RawGeminiStylistOutput>;
+      if (!parsed.answer) continue;
+      return {
+        answer: parsed.answer,
+        modelUsed: model,
+        outfits: Array.isArray(parsed.outfits) ? parsed.outfits : [],
+        matchedItemIds: Array.isArray(parsed.matchedItemIds) ? parsed.matchedItemIds : [],
+        followUpSuggestions: Array.isArray(parsed.followUpSuggestions)
+          ? parsed.followUpSuggestions
+          : [],
+      };
+    } catch (err: unknown) {
+      const status = (err as { status?: number })?.status;
+      if (status === 429) {
+        stylistCooldownUntil = Date.now() + 60_000;
+        break;
+      }
+      continue;
+    }
+  }
+
+  return null;
+}
+

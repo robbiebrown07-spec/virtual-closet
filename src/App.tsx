@@ -45,6 +45,7 @@ import { TryOn3DView } from './components/TryOn3DView';
 import { BestColorsView } from './components/BestColorsView';
 import { ImageLightboxModal, type LightboxImageTarget } from './components/ImageLightboxModal';
 import { InstallAppModal, type BeforeInstallPromptEvent } from './components/InstallAppModal';
+import { GeminiStylistBar } from './components/GeminiStylistBar';
 
 const BRIAR_SAMPLE_ITEMS: ClosetItem[] = [
   {
@@ -164,6 +165,7 @@ export const App: React.FC = () => {
   });
   const [peekOriginals, setPeekOriginals] = useState(false);
   const [showSamplesWhenNonEmpty, setShowSamplesWhenNonEmpty] = useState(false);
+  const [geminiOpenSignal, setGeminiOpenSignal] = useState(0);
 
   useEffect(() => {
     const onBeforeInstall = (e: Event) => {
@@ -276,8 +278,8 @@ export const App: React.FC = () => {
 
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
-        setActiveView('closet');
-        setTimeout(() => searchInputRef.current?.focus(), 20);
+        setGeminiOpenSignal((s) => s + 1);
+        window.scrollTo({ top: 0, behavior: 'smooth' });
         return;
       }
       if (!inInput && e.key === '/' && !zoomTarget) {
@@ -554,6 +556,104 @@ export const App: React.FC = () => {
 
       <main className="main-content">
         <div className="container">
+          {!loading && (
+            <GeminiStylistBar
+              owner={activeOwner}
+              activeTab={activeView}
+              items={displayedItems}
+              palette={activePalette}
+              activeSlots={ownerState.activeSlots}
+              savedOutfits={ownerState.savedOutfits}
+              trips={ownerState.trips}
+              openSignal={geminiOpenSignal}
+              onWearOutfitSlots={(nextSlots) =>
+                updateOverlay((prev) => ({
+                  ...prev,
+                  activeView: 'tryon',
+                  owners: {
+                    ...prev.owners,
+                    [activeOwner]: { ...prev.owners[activeOwner], activeSlots: { ...nextSlots } },
+                  },
+                }))
+              }
+              onSaveOutfitPackage={(name, occasion, slots) =>
+                updateOverlay((prev) => ({
+                  ...prev,
+                  owners: {
+                    ...prev.owners,
+                    [activeOwner]: {
+                      ...prev.owners[activeOwner],
+                      savedOutfits: [
+                        {
+                          id: `outfit-${Date.now()}`,
+                          name,
+                          occasion,
+                          slots: { ...slots },
+                          fit: prev.owners[activeOwner].fit,
+                          createdAt: new Date().toISOString(),
+                        },
+                        ...prev.owners[activeOwner].savedOutfits,
+                      ],
+                    },
+                  },
+                }))
+              }
+              onAddOutfitToSuitcase={(title, itemIds) =>
+                updateOverlay((prev) => {
+                  const curTrips = prev.owners[activeOwner].trips;
+                  const first = curTrips[0] ?? {
+                    id: `suitcase-${Date.now()}`,
+                    name: 'My Suitcase',
+                    nights: 3,
+                    outfitsNeeded: 4,
+                    location: '',
+                    outfits: [],
+                    itemIds: [],
+                    packedIds: [],
+                  };
+                  const mergedIds = Array.from(new Set([...first.itemIds, ...itemIds]));
+                  const existingOutfits = Array.isArray(first.outfits) ? [...first.outfits] : [];
+                  const emptyIdx = existingOutfits.findIndex((o) => o.itemIds.length === 0);
+                  if (emptyIdx >= 0) {
+                    existingOutfits[emptyIdx] = {
+                      ...existingOutfits[emptyIdx],
+                      label: title,
+                      itemIds,
+                    };
+                  } else {
+                    existingOutfits.push({
+                      id: `to-${Date.now()}`,
+                      label: title,
+                      itemIds,
+                    });
+                  }
+                  const nextOutfitsNeeded = Math.max(
+                    first.outfitsNeeded ?? 4,
+                    existingOutfits.length,
+                  );
+                  const updatedFirst = {
+                    ...first,
+                    itemIds: mergedIds,
+                    outfits: existingOutfits,
+                    outfitsNeeded: nextOutfitsNeeded,
+                  };
+                  return {
+                    ...prev,
+                    owners: {
+                      ...prev.owners,
+                      [activeOwner]: {
+                        ...prev.owners[activeOwner],
+                        trips: [updatedFirst, ...curTrips.slice(1)],
+                      },
+                    },
+                  };
+                })
+              }
+              onTryOnSingleItem={handleTryOnItem}
+              onOpenItem={(it) => setSelectedItemId(it.id)}
+            />
+          )}
+
           {loading ? (
             <div style={{ display: 'flex', justifyContent: 'center', padding: '64px 0' }}>
               <LoadingMark />
@@ -799,6 +899,10 @@ export const App: React.FC = () => {
       )}
 
       <CornerDock
+        onOpenGemini={() => {
+          setGeminiOpenSignal((s) => s + 1);
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+        }}
         onFocusSearch={() => {
           setActiveView('closet');
           setTimeout(() => searchInputRef.current?.focus(), 20);

@@ -126,3 +126,38 @@ export interface BootstrapResponse {
   seedItems: ClosetItem[];
   health: ApiHealthStatus;
 }
+
+export interface StylistCatalogItemSummary {
+  id: string;
+  name: string;
+  category: string;
+  subcategory: string;
+  slot: string | null;
+  color: string;
+  colorFamily: string;
+  pattern: string;
+  designer: string;
+  material: string;
+  season?: string;
+  formality?: string;
+  bestColor?: string;
+}
+
+export interface StylistTripContext {
+  name: string;
+  location?: string;
+  outfitsNeeded: number;
+  forecastSummary?: string;
+}
+
+export interface StylistQueryPayload {
+  query: string;
+  owner: OwnerId;
+  activeTab: PrimaryView;
+  includePreselected: boolean;
+  anchorIds: string[];
+  bestColorNames: string[];
+  avoidColorNames: string[];
+  tripContext?: StylistTripContext;
+  catalog: StylistCatalogItemSummary[];
+}
