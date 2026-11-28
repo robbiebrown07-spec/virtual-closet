@@ -1,0 +1,524 @@
+import React, { useEffect, useRef, useState } from 'react';
+import {
+  Camera,
+  ChevronLeft,
+  ChevronRight,
+  Heart,
+  RefreshCw,
+  Tag,
+  Trash2,
+  X,
+} from 'lucide-react';
+import type { ClosetItem, ClothingCategory, ClothingPattern } from '../types';
+import { fileToOptimizedDataUrl } from '../lib/api';
+import { GarmentFlatLaySvg } from './GarmentFlatLaySvg';
+
+const CATEGORIES: ClothingCategory[] = [
+  'Tops',
+  'Sweaters & Knits',
+  'Bottoms',
+  'Outerwear',
+  'Golf & Athletic',
+  'Tailoring & Formal',
+  'Shoes',
+  'Accessories',
+];
+
+const PATTERNS: ClothingPattern[] = [
+  'Solid',
+  'Stripe',
+  'Plaid / Check',
+  'Heathered / Donegal',
+  'Herringbone',
+  'Waffle / Textured',
+  'Micro-Print',
+  'Graphic',
+  'Colorblock',
+];
+
+interface ItemDetailDrawerProps {
+  item: ClosetItem;
+  onClose: () => void;
+  onPrev?: () => void;
+  onNext?: () => void;
+  onUpdate: (
+    id: string,
+    patch: Partial<ClosetItem> & { newPhotoDataUrl?: string; newLabelPhotoDataUrl?: string },
+  ) => Promise<void>;
+  onRegenerate: (id: string) => Promise<void>;
+  onDelete: (id: string) => Promise<void>;
+}
+
+export const ItemDetailDrawer: React.FC<ItemDetailDrawerProps> = ({
+  item,
+  onClose,
+  onPrev,
+  onNext,
+  onUpdate,
+  onRegenerate,
+  onDelete,
+}) => {
+  const [stageMode, setStageMode] = useState<'flatlay' | 'original' | 'label'>('flatlay');
+  const [busyMsg, setBusyMsg] = useState<string | null>(null);
+  const [imgBroken, setImgBroken] = useState(false);
+
+  const [name, setName] = useState(item.name);
+  const [category, setCategory] = useState<ClothingCategory>(item.category);
+  const [subcategory, setSubcategory] = useState(item.subcategory);
+  const [color, setColor] = useState(item.color);
+  const [colorHex, setColorHex] = useState(item.colorHex);
+  const [pattern, setPattern] = useState<ClothingPattern>(item.pattern);
+  const [designer, setDesigner] = useState(item.designer);
+  const [size, setSize] = useState(item.size);
+  const [material, setMaterial] = useState(item.material);
+  const [careNotes, setCareNotes] = useState(item.careNotes ?? '');
+  const [notes, setNotes] = useState(item.notes ?? '');
+
+  const photoInputRef = useRef<HTMLInputElement>(null);
+  const labelInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (e.key === 'Escape') {
+        onClose();
+        return;
+      }
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      if (e.key === 'ArrowLeft' && onPrev) onPrev();
+      if (e.key === 'ArrowRight' && onNext) onNext();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose, onPrev, onNext]);
+
+  const handleSaveFields = async () => {
+    setBusyMsg('Saving...');
+    try {
+      await onUpdate(item.id, {
+        name,
+        category,
+        subcategory,
+        color,
+        colorHex,
+        pattern,
+        designer,
+        size,
+        material,
+        careNotes: careNotes || undefined,
+        notes: notes || undefined,
+      });
+    } finally {
+      setBusyMsg(null);
+    }
+  };
+
+  const handleReplacePhoto = async (file: File) => {
+    setBusyMsg('Generating wrinkle-free #FFFFFF flat-lay...');
+    try {
+      const dataUrl = await fileToOptimizedDataUrl(file);
+      await onUpdate(item.id, { newPhotoDataUrl: dataUrl });
+      setStageMode('flatlay');
+      setImgBroken(false);
+    } finally {
+      setBusyMsg(null);
+    }
+  };
+
+  const handleAddLabelPhoto = async (file: File) => {
+    setBusyMsg('Reading neck/care label for Designer, Size & Material...');
+    try {
+      const dataUrl = await fileToOptimizedDataUrl(file);
+      await onUpdate(item.id, { newLabelPhotoDataUrl: dataUrl });
+      setStageMode('label');
+    } finally {
+      setBusyMsg(null);
+    }
+  };
+
+  const activeImgUrl =
+    stageMode === 'original' && item.originalPhotoUrl
+      ? item.originalPhotoUrl
+      : stageMode === 'label' && item.labelPhotoUrl
+        ? item.labelPhotoUrl
+        : item.flatLayUrl;
+
+  return (
+    <div
+      className="sheet-backdrop"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      <aside className="detail-sheet" role="dialog" aria-modal="true" aria-label={item.name}>
+        <div className="detail-sheet__header">
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+            <button
+              type="button"
+              className="btn btn--sm"
+              style={{ width: 34, padding: 0 }}
+              onClick={onPrev}
+              disabled={!onPrev}
+              title="Previous item (←)"
+              aria-label="Previous item"
+            >
+              <ChevronLeft size={16} />
+            </button>
+            <button
+              type="button"
+              className="btn btn--sm"
+              style={{ width: 34, padding: 0 }}
+              onClick={onNext}
+              disabled={!onNext}
+              title="Next item (→)"
+              aria-label="Next item"
+            >
+              <ChevronRight size={16} />
+            </button>
+            <span style={{ fontSize: 12.5, color: 'var(--ink-2)', marginLeft: 4 }}>
+              {item.isSample ? 'Showcase Sample' : item.source === 'gmail-approved' ? 'Gmail Verified' : 'Studio Item'}
+            </span>
+          </div>
+
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <button
+              type="button"
+              className="btn btn--sm"
+              onClick={() => void onUpdate(item.id, { favorite: !item.favorite })}
+              title="Favorite item"
+              aria-label="Favorite item"
+            >
+              <Heart
+                size={15}
+                fill={item.favorite ? '#ea4335' : 'none'}
+                color={item.favorite ? '#ea4335' : 'currentColor'}
+              />
+            </button>
+            <button
+              id="btn-close-detail"
+              type="button"
+              className="btn btn--sm"
+              style={{ width: 34, padding: 0 }}
+              onClick={onClose}
+              aria-label="Close detail sheet"
+            >
+              <X size={16} />
+            </button>
+          </div>
+        </div>
+
+        <div className="detail-sheet__stage">
+          {activeImgUrl && !imgBroken ? (
+            <img
+              src={activeImgUrl}
+              alt={`${item.name} — ${stageMode} view`}
+              onError={() => setImgBroken(true)}
+            />
+          ) : (
+            <div style={{ width: 220, height: 220 }}>
+              <GarmentFlatLaySvg
+                category={category}
+                subcategory={subcategory}
+                colorHex={colorHex}
+                pattern={pattern}
+              />
+            </div>
+          )}
+
+          <div className="detail-sheet__stage-controls">
+            <div style={{ display: 'inline-flex', gap: 6, flexWrap: 'wrap' }}>
+              <button
+                type="button"
+                className={`btn btn--sm ${stageMode === 'flatlay' ? 'btn--primary' : ''}`}
+                onClick={() => {
+                  setImgBroken(false);
+                  setStageMode('flatlay');
+                }}
+              >
+                Flat-Lay
+              </button>
+              {item.originalPhotoUrl && (
+                <button
+                  type="button"
+                  className={`btn btn--sm ${stageMode === 'original' ? 'btn--primary' : ''}`}
+                  onClick={() => {
+                    setImgBroken(false);
+                    setStageMode('original');
+                  }}
+                >
+                  Original Photo
+                </button>
+              )}
+              {item.labelPhotoUrl && (
+                <button
+                  type="button"
+                  className={`btn btn--sm ${stageMode === 'label' ? 'btn--primary' : ''}`}
+                  onClick={() => {
+                    setImgBroken(false);
+                    setStageMode('label');
+                  }}
+                >
+                  Label Tag
+                </button>
+              )}
+            </div>
+
+            <div style={{ display: 'inline-flex', gap: 6 }}>
+              <input
+                ref={photoInputRef}
+                type="file"
+                accept="image/*"
+                hidden
+                onChange={(e) => {
+                  const f = e.target.files?.[0];
+                  if (f) void handleReplacePhoto(f);
+                  e.currentTarget.value = '';
+                }}
+              />
+              <button
+                type="button"
+                className="btn btn--sm"
+                onClick={() => photoInputRef.current?.click()}
+                title="Upload or shoot garment photo for #FFFFFF flat-lay"
+              >
+                <Camera size={14} />
+                {item.flatLayUrl ? 'New Photo' : 'Add Photo'}
+              </button>
+
+              <input
+                ref={labelInputRef}
+                type="file"
+                accept="image/*"
+                hidden
+                onChange={(e) => {
+                  const f = e.target.files?.[0];
+                  if (f) void handleAddLabelPhoto(f);
+                  e.currentTarget.value = '';
+                }}
+              />
+              <button
+                type="button"
+                className="btn btn--sm"
+                onClick={() => labelInputRef.current?.click()}
+                title="Snap neck/care tag to auto-fill Designer, Size & Material"
+              >
+                <Tag size={14} />
+                Scan Tag
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <div className="detail-sheet__body">
+          {busyMsg && (
+            <div className="notice-banner" style={{ marginBottom: 0 }}>
+              <span className="notice-banner__text">
+                <RefreshCw size={15} />
+                {busyMsg}
+              </span>
+            </div>
+          )}
+
+          <div className="form-field">
+            <label htmlFor="edit-name">Item Title</label>
+            <input
+              id="edit-name"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              onBlur={() => void handleSaveFields()}
+            />
+          </div>
+
+          <div className="field-grid">
+            <div className="form-field">
+              <label htmlFor="edit-category">Clothing Category</label>
+              <select
+                id="edit-category"
+                value={category}
+                onChange={(e) => {
+                  const next = e.target.value as ClothingCategory;
+                  setCategory(next);
+                  void onUpdate(item.id, { category: next });
+                }}
+              >
+                {CATEGORIES.map((c) => (
+                  <option key={c} value={c}>
+                    {c}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="form-field">
+              <label htmlFor="edit-subcat">Specific Type</label>
+              <input
+                id="edit-subcat"
+                value={subcategory}
+                placeholder="e.g. Oxford Shirt, Golf Polo, Chino"
+                onChange={(e) => setSubcategory(e.target.value)}
+                onBlur={() => void handleSaveFields()}
+              />
+            </div>
+
+            <div className="form-field">
+              <label htmlFor="edit-color">Color &amp; Swatch</label>
+              <div style={{ display: 'flex', gap: 8 }}>
+                <input
+                  type="color"
+                  aria-label="Swatch hex color"
+                  value={/^#[0-9a-fA-F]{6}$/.test(colorHex) ? colorHex : '#2a4365'}
+                  onChange={(e) => setColorHex(e.target.value)}
+                  onBlur={() => void handleSaveFields()}
+                  style={{ width: 44, padding: 3, cursor: 'pointer' }}
+                />
+                <input
+                  id="edit-color"
+                  style={{ flex: 1 }}
+                  value={color}
+                  onChange={(e) => setColor(e.target.value)}
+                  onBlur={() => void handleSaveFields()}
+                />
+              </div>
+            </div>
+
+            <div className="form-field">
+              <label htmlFor="edit-pattern">Pattern</label>
+              <select
+                id="edit-pattern"
+                value={pattern}
+                onChange={(e) => {
+                  const next = e.target.value as ClothingPattern;
+                  setPattern(next);
+                  void onUpdate(item.id, { pattern: next });
+                }}
+              >
+                {PATTERNS.map((p) => (
+                  <option key={p} value={p}>
+                    {p}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="form-field">
+              <label htmlFor="edit-designer">Designer / Brand</label>
+              <input
+                id="edit-designer"
+                value={designer}
+                placeholder="Unknown"
+                onChange={(e) => setDesigner(e.target.value)}
+                onBlur={() => void handleSaveFields()}
+              />
+            </div>
+
+            <div className="form-field">
+              <label htmlFor="edit-size">Size</label>
+              <input
+                id="edit-size"
+                value={size}
+                placeholder="e.g. M, L, 32x32, 10.5"
+                onChange={(e) => setSize(e.target.value)}
+                onBlur={() => void handleSaveFields()}
+              />
+            </div>
+          </div>
+
+          <div className="field-grid">
+            <div className="form-field">
+              <label htmlFor="edit-material">Material / Fabric</label>
+              <input
+                id="edit-material"
+                value={material}
+                placeholder="e.g. 100% Supima Cotton, Merino Wool"
+                onChange={(e) => setMaterial(e.target.value)}
+                onBlur={() => void handleSaveFields()}
+              />
+            </div>
+
+            <div className="form-field">
+              <label htmlFor="edit-care">Care / Wash Tag</label>
+              <input
+                id="edit-care"
+                value={careNotes}
+                placeholder="e.g. Machine wash cold, Dry clean"
+                onChange={(e) => setCareNotes(e.target.value)}
+                onBlur={() => void handleSaveFields()}
+              />
+            </div>
+          </div>
+
+          <div className="form-field">
+            <label htmlFor="edit-notes">Styling &amp; Fit Notes</label>
+            <textarea
+              id="edit-notes"
+              rows={2}
+              value={notes}
+              placeholder="Fit notes, tailoring, or future outfit pairing ideas..."
+              onChange={(e) => setNotes(e.target.value)}
+              onBlur={() => void handleSaveFields()}
+            />
+          </div>
+
+          {(item.retailer || item.orderNumber || item.purchasePrice !== undefined) && (
+            <div
+              style={{
+                padding: '12px 14px',
+                borderRadius: 14,
+                background: 'var(--surface-subtle)',
+                border: '1px solid var(--line)',
+                fontSize: 13,
+                display: 'flex',
+                justifyContent: 'space-between',
+                flexWrap: 'wrap',
+                gap: 8,
+              }}
+            >
+              <div>
+                <strong>Purchase Receipt:</strong> {item.retailer ?? item.designer}
+                {item.orderNumber ? ` · Order #${item.orderNumber}` : ''}
+                {item.purchaseDate ? ` · ${item.purchaseDate}` : ''}
+              </div>
+              {item.purchasePrice !== undefined && (
+                <strong className="priv-val">${item.purchasePrice.toFixed(2)}</strong>
+              )}
+            </div>
+          )}
+
+          <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap', paddingTop: 6 }}>
+            {item.originalPhotoUrl && (
+              <button
+                type="button"
+                className="btn btn--sm"
+                onClick={async () => {
+                  setBusyMsg('Re-pressing studio flat-lay...');
+                  try {
+                    await onRegenerate(item.id);
+                  } finally {
+                    setBusyMsg(null);
+                  }
+                }}
+              >
+                <RefreshCw size={14} />
+                Re-Press Flat-Lay
+              </button>
+            )}
+
+            {!item.isSample && (
+              <button
+                type="button"
+                className="btn btn--sm btn--danger-soft"
+                onClick={async () => {
+                  await onDelete(item.id);
+                  onClose();
+                }}
+              >
+                <Trash2 size={14} />
+                Remove from Closet
+              </button>
+            )}
+          </div>
+        </div>
+      </aside>
+    </div>
+  );
+};

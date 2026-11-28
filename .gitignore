@@ -1,0 +1,29 @@
+# Dependencies & builds
+node_modules
+dist
+dist-ssr
+*.local
+
+# Secrets & environment variables — NEVER commit .env or .env.local
+.env
+.env.*
+!.env.example
+
+# Private wardrobe storage, uploaded photos, generated studio images & Gmail cache
+.data/
+
+# Editor / OS
+.DS_Store
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+.vscode/*
+!.vscode/extensions.json
+.idea
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?
