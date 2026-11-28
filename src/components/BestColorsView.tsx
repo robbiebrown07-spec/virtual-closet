@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { ArrowRight, Maximize2, Pencil, RotateCcw } from 'lucide-react';
+import { ArrowRight, ChevronDown, ChevronUp, Maximize2, Pencil, RotateCcw, X } from 'lucide-react';
 import type { ClosetItem, OwnerId } from '../types';
 import {
   ALL_SPECTRUM_SQUARES,
@@ -10,8 +10,6 @@ import {
   type SpectrumSquare,
 } from '../lib/best-colors';
 import type { LightboxImageTarget } from './ImageLightboxModal';
-import { useCountUp } from './useCountUp';
-import { useScrollReveal } from './useScrollReveal';
 
 interface BestColorsViewProps {
   owner: OwnerId;
@@ -23,7 +21,49 @@ interface BestColorsViewProps {
   onZoomImage: (target: LightboxImageTarget) => void;
 }
 
-type GridFilter = 'all' | 'best' | 'avoid';
+const BEST_FAMILY_ORDER: Array<{ key: string; label: string; families: string[] }> = [
+  {
+    key: 'neutrals',
+    label: 'Warm Neutrals & Greys',
+    families: ['Whites & Neutrals', 'Greys & Blacks'],
+  },
+  {
+    key: 'greens',
+    label: 'Greens & Olives',
+    families: ['Greens'],
+  },
+  {
+    key: 'blues',
+    label: 'Blues & Teals',
+    families: ['Blues & Teals'],
+  },
+  {
+    key: 'earth',
+    label: 'Earth, Rust & Burgundy',
+    families: ['Reds & Oranges', 'Yellows & Oranges'],
+  },
+  {
+    key: 'plums',
+    label: 'Plums & Wine',
+    families: ['Purples'],
+  },
+];
+
+function classifyAvoidGroup(sq: SpectrumSquare): 'stark' | 'pastel' | 'bright' {
+  const id = sq.id;
+  if (id === 'stark-white' || id === 'jet-black' || id === 'icy-silver') {
+    return 'stark';
+  }
+  if (
+    id.includes('icy') ||
+    id.includes('pastel') ||
+    id.includes('baby') ||
+    id === 'stark-ivory'
+  ) {
+    return 'pastel';
+  }
+  return 'bright';
+}
 
 export const BestColorsView: React.FC<BestColorsViewProps> = ({
   owner,
@@ -34,15 +74,13 @@ export const BestColorsView: React.FC<BestColorsViewProps> = ({
   onTryOnItem,
   onZoomImage,
 }) => {
-  const [filterMode, setFilterMode] = useState<GridFilter>('all');
   const [selectedSquareId, setSelectedSquareId] = useState<string | null>(null);
-  const [editBorders, setEditBorders] = useState<boolean>(false);
-
-  useScrollReveal(`${owner}-${filterMode}-${items.length}`);
+  const [customizing, setCustomizing] = useState<boolean>(false);
+  const [showNeutrals, setShowNeutrals] = useState<boolean>(false);
 
   const activeItems = useMemo(() => items.filter((i) => !i.archived), [items]);
 
-  // Assign each closet item to its single closest square in the 72-color spectrum
+  // Assign each closet item to its single closest shade in the 72-color spectrum
   const itemsBySquare = useMemo(() => {
     const map = new Map<string, ClosetItem[]>();
     for (const sq of ALL_SPECTRUM_SQUARES) map.set(sq.id, []);
@@ -71,37 +109,36 @@ export const BestColorsView: React.FC<BestColorsViewProps> = ({
     return m;
   }, [owner, palette]);
 
-  const bestCountRaw = useMemo(
-    () => ALL_SPECTRUM_SQUARES.filter((s) => ratingsMap.get(s.id) === 'best').length,
+  const bestSquares = useMemo(
+    () => ALL_SPECTRUM_SQUARES.filter((s) => ratingsMap.get(s.id) === 'best'),
     [ratingsMap],
   );
-  const avoidCountRaw = useMemo(
-    () => ALL_SPECTRUM_SQUARES.filter((s) => ratingsMap.get(s.id) === 'avoid').length,
+  const avoidSquares = useMemo(
+    () => ALL_SPECTRUM_SQUARES.filter((s) => ratingsMap.get(s.id) === 'avoid'),
     [ratingsMap],
   );
-  const ownedBestCountRaw = useMemo(
-    () =>
-      ALL_SPECTRUM_SQUARES.reduce(
-        (sum, s) =>
-          ratingsMap.get(s.id) === 'best' ? sum + (itemsBySquare.get(s.id)?.length ?? 0) : sum,
-        0,
-      ),
-    [ratingsMap, itemsBySquare],
+  const neutralSquares = useMemo(
+    () => ALL_SPECTRUM_SQUARES.filter((s) => ratingsMap.get(s.id) === 'neutral'),
+    [ratingsMap],
   );
 
-  const countBest = useCountUp(bestCountRaw);
-  const countOwnedBest = useCountUp(ownedBestCountRaw);
-  const countAvoid = useCountUp(avoidCountRaw);
+  const bestByFamily = useMemo(() => {
+    return BEST_FAMILY_ORDER.map((group) => ({
+      ...group,
+      swatches: bestSquares.filter((sq) => group.families.includes(sq.family)),
+    })).filter((g) => g.swatches.length > 0);
+  }, [bestSquares]);
 
-  const visibleSquares = useMemo(() => {
-    if (filterMode === 'best') {
-      return ALL_SPECTRUM_SQUARES.filter((s) => ratingsMap.get(s.id) === 'best');
-    }
-    if (filterMode === 'avoid') {
-      return ALL_SPECTRUM_SQUARES.filter((s) => ratingsMap.get(s.id) === 'avoid');
-    }
-    return ALL_SPECTRUM_SQUARES;
-  }, [filterMode, ratingsMap]);
+  const avoidGroups = useMemo(() => {
+    const stark = avoidSquares.filter((s) => classifyAvoidGroup(s) === 'stark');
+    const pastel = avoidSquares.filter((s) => classifyAvoidGroup(s) === 'pastel');
+    const bright = avoidSquares.filter((s) => classifyAvoidGroup(s) === 'bright');
+    return [
+      { key: 'stark', label: 'Stark Contrasts', swatches: stark },
+      { key: 'pastel', label: 'Icy Pastels', swatches: pastel },
+      { key: 'bright', label: 'Neons & High-Chroma Brights', swatches: bright },
+    ].filter((g) => g.swatches.length > 0);
+  }, [avoidSquares]);
 
   const selectedSquare: SpectrumSquare | null = useMemo(
     () => ALL_SPECTRUM_SQUARES.find((s) => s.id === selectedSquareId) ?? null,
@@ -110,35 +147,219 @@ export const BestColorsView: React.FC<BestColorsViewProps> = ({
 
   const matchingSelectedItems = useMemo(() => {
     if (!selectedSquare) return [];
-    // Include items within close perceptual Delta-E of the tapped square
     return activeItems.filter(
       (it) => matchItemToHex(it, selectedSquare.hex, selectedSquare.name) <= 18.5,
     );
   }, [activeItems, selectedSquare]);
 
-  const handleSquareClick = (sq: SpectrumSquare) => {
-    if (editBorders) {
-      const curr = ratingsMap.get(sq.id) ?? 'neutral';
-      const nextRating: ColorRating =
-        curr === 'best' ? 'avoid' : curr === 'avoid' ? 'neutral' : 'best';
-      const nextOverrides = { ...(palette.spectrumOverrides ?? {}), [sq.id]: nextRating };
-      onUpdatePalette({ ...palette, spectrumOverrides: nextOverrides });
+  const handleCycleRating = (sq: SpectrumSquare) => {
+    const curr = ratingsMap.get(sq.id) ?? 'neutral';
+    const nextRating: ColorRating =
+      curr === 'best' ? 'neutral' : curr === 'neutral' ? 'avoid' : 'best';
+    const nextOverrides = { ...(palette.spectrumOverrides ?? {}), [sq.id]: nextRating };
+    onUpdatePalette({ ...palette, spectrumOverrides: nextOverrides });
+  };
+
+  const handleSwatchClick = (sq: SpectrumSquare) => {
+    if (customizing) {
+      handleCycleRating(sq);
       return;
     }
     setSelectedSquareId((prev) => (prev === sq.id ? null : sq.id));
   };
 
+  const renderClosetMatchesDrawer = () => {
+    if (!selectedSquare || customizing) return null;
+    const rating = ratingsMap.get(selectedSquare.id) ?? 'neutral';
+    const sectionLabel =
+      rating === 'best'
+        ? 'Best Color'
+        : rating === 'avoid'
+          ? 'Color to Skip'
+          : 'Everyday Neutral';
+
+    return (
+      <div
+        style={{
+          background: 'var(--surface)',
+          border: '1px solid var(--line)',
+          borderRadius: 'var(--radius)',
+          padding: '20px 22px',
+          boxShadow: 'var(--shadow-1)',
+          marginBottom: 28,
+        }}
+      >
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 12,
+            marginBottom: matchingSelectedItems.length > 0 ? 16 : 4,
+            flexWrap: 'wrap',
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+            <span
+              style={{
+                width: 34,
+                height: 34,
+                borderRadius: 10,
+                background: selectedSquare.hex,
+                border: '1px solid rgba(15, 23, 42, 0.12)',
+                flexShrink: 0,
+              }}
+            />
+            <div>
+              <div style={{ fontSize: 15, fontWeight: 600, color: 'var(--ink)' }}>
+                {selectedSquare.name}
+              </div>
+              <div style={{ fontSize: 12.5, color: 'var(--ink-2)' }}>
+                {sectionLabel} · {matchingSelectedItems.length}{' '}
+                {matchingSelectedItems.length === 1 ? 'piece' : 'pieces'} in closet
+              </div>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            className="btn btn--sm"
+            onClick={() => setSelectedSquareId(null)}
+          >
+            <X size={13} />
+            <span>Close</span>
+          </button>
+        </div>
+
+        {matchingSelectedItems.length === 0 ? (
+          <p style={{ margin: '8px 0 0', fontSize: 13, color: 'var(--ink-2)' }}>
+            No pieces in this shade are currently in your closet.
+          </p>
+        ) : (
+          <div
+            style={{
+              display: 'grid',
+              gridTemplateColumns: 'repeat(auto-fill, minmax(148px, 1fr))',
+              gap: 12,
+            }}
+          >
+            {matchingSelectedItems.map((it) => (
+              <div
+                key={it.id}
+                style={{
+                  background: 'var(--bg)',
+                  border: '1px solid var(--line)',
+                  borderRadius: 16,
+                  padding: 10,
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 6,
+                }}
+              >
+                <div
+                  style={{
+                    aspectRatio: '1 / 1',
+                    background: '#ffffff',
+                    borderRadius: 12,
+                    overflow: 'hidden',
+                    position: 'relative',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                  }}
+                >
+                  <button
+                    type="button"
+                    onClick={() => onOpenItem(it)}
+                    style={{
+                      width: '100%',
+                      height: '100%',
+                      padding: 8,
+                      border: 'none',
+                      background: 'none',
+                      cursor: 'pointer',
+                    }}
+                  >
+                    <img
+                      src={it.flatLayUrl}
+                      alt={it.name}
+                      loading="lazy"
+                      style={{ width: '100%', height: '100%', objectFit: 'contain' }}
+                    />
+                  </button>
+                  {it.flatLayUrl && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onZoomImage({
+                          src: it.flatLayUrl,
+                          title: it.name,
+                          subtitle: `${it.designer} · ${it.color}`,
+                        })
+                      }
+                      aria-label={`Zoom ${it.name}`}
+                      style={{
+                        position: 'absolute',
+                        bottom: 6,
+                        right: 6,
+                        width: 26,
+                        height: 26,
+                        borderRadius: '50%',
+                        border: '1px solid #dadce0',
+                        background: 'rgba(255,255,255,0.94)',
+                        color: '#3c4043',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        cursor: 'pointer',
+                      }}
+                    >
+                      <Maximize2 size={12} />
+                    </button>
+                  )}
+                </div>
+
+                <div
+                  style={{
+                    fontSize: 12,
+                    fontWeight: 600,
+                    color: 'var(--ink)',
+                    overflow: 'hidden',
+                    textOverflow: 'ellipsis',
+                    whiteSpace: 'nowrap',
+                  }}
+                >
+                  {it.name}
+                </div>
+
+                <button
+                  type="button"
+                  className="btn btn--sm"
+                  style={{ justifyContent: 'center', width: '100%', marginTop: 'auto' }}
+                  onClick={() => onTryOnItem(it)}
+                >
+                  <span>Try On</span>
+                  <ArrowRight size={12} />
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+    );
+  };
+
   return (
-    <section aria-labelledby="palette-heading" style={{ paddingBottom: 56 }}>
-      {/* Clean Site-Consistent Header */}
+    <section aria-labelledby="palette-heading" style={{ paddingBottom: 64 }}>
+      {/* Calm Editorial Header */}
       <div
         style={{
           display: 'flex',
           flexWrap: 'wrap',
-          alignItems: 'center',
+          alignItems: 'flex-end',
           justifyContent: 'space-between',
           gap: 16,
-          marginBottom: 18,
+          marginBottom: 24,
         }}
       >
         <div>
@@ -155,405 +376,402 @@ export const BestColorsView: React.FC<BestColorsViewProps> = ({
           >
             {owner === 'briar' ? 'Briar’s Colors' : 'Best Colors'}
           </h1>
+          <p
+            style={{
+              margin: '6px 0 0',
+              fontSize: 14,
+              color: 'var(--ink-2)',
+              maxWidth: 540,
+            }}
+          >
+            {owner === 'briar'
+              ? 'Soft botanicals, coastal blues, and warm neutrals — tap any shade to view matching closet pieces.'
+              : 'Muted earth, forest, and coastal tones that flatter you — tap any shade to view matching closet pieces.'}
+          </p>
         </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: 18, flexWrap: 'wrap' }}>
-          <div style={{ display: 'flex', alignItems: 'baseline', gap: 6 }}>
-            <span style={{ fontFamily: 'var(--font-display)', fontSize: 22, fontWeight: 600, color: '#1e8e3e' }}>
-              {countBest}
-            </span>
-            <span style={{ fontSize: 12, color: 'var(--ink-2)' }}>Best</span>
-          </div>
-          <div style={{ display: 'flex', alignItems: 'baseline', gap: 6 }}>
-            <span style={{ fontFamily: 'var(--font-display)', fontSize: 22, fontWeight: 600, color: 'var(--accent)' }}>
-              {countOwnedBest}
-            </span>
-            <span style={{ fontSize: 12, color: 'var(--ink-2)' }}>In Closet</span>
-          </div>
-          <div style={{ display: 'flex', alignItems: 'baseline', gap: 6 }}>
-            <span style={{ fontFamily: 'var(--font-display)', fontSize: 22, fontWeight: 600, color: '#d93025' }}>
-              {countAvoid}
-            </span>
-            <span style={{ fontSize: 12, color: 'var(--ink-2)' }}>Worst</span>
-          </div>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+          <button
+            type="button"
+            className={`btn btn--sm ${customizing ? 'btn--primary' : ''}`}
+            onClick={() => {
+              setCustomizing((v) => !v);
+              if (!customizing) setShowNeutrals(true);
+            }}
+          >
+            <Pencil size={13} />
+            <span>{customizing ? 'Done' : 'Customize'}</span>
+          </button>
+          {palette.spectrumOverrides && Object.keys(palette.spectrumOverrides).length > 0 && (
+            <button
+              type="button"
+              className="btn btn--sm"
+              onClick={() => onUpdatePalette(null)}
+              title="Reset palette to defaults"
+            >
+              <RotateCcw size={13} />
+              <span>Reset</span>
+            </button>
+          )}
         </div>
       </div>
 
-      {/* Main Color Squares Card — Consistent Surface & Fonts */}
+      {customizing && (
+        <div
+          style={{
+            fontSize: 13,
+            color: 'var(--accent)',
+            background: 'var(--accent-soft)',
+            padding: '10px 14px',
+            borderRadius: 14,
+            marginBottom: 20,
+          }}
+        >
+          Tap any shade to move it between <strong>Best Colors</strong> → <strong>Everyday Neutrals</strong> →{' '}
+          <strong>Colors to Skip</strong>.
+        </div>
+      )}
+
+      {/* Selected Shade Closet Matches Drawer */}
+      {renderClosetMatchesDrawer()}
+
+      {/* =====================================================================
+          SECTION 1: COLORS THAT FLATTER YOU (Spacious Paint-Deck Families)
+         ===================================================================== */}
       <div
         style={{
           background: 'var(--surface)',
           border: '1px solid var(--line)',
           borderRadius: 'var(--radius)',
-          padding: 'clamp(16px, 2.5vw, 24px)',
+          padding: 'clamp(20px, 3vw, 30px)',
           boxShadow: 'var(--shadow-1)',
-          marginBottom: 24,
+          marginBottom: 28,
         }}
       >
-        {/* Filter + Legend Toolbar */}
         <div
           style={{
             display: 'flex',
-            flexWrap: 'wrap',
-            alignItems: 'center',
+            alignItems: 'baseline',
             justifyContent: 'space-between',
             gap: 12,
-            marginBottom: 18,
+            marginBottom: 22,
+            paddingBottom: 14,
+            borderBottom: '1px solid var(--line)',
+            flexWrap: 'wrap',
           }}
         >
-          <div className="segmented-tabs" role="tablist" aria-label="Color filter">
-            <button
-              type="button"
-              role="tab"
-              aria-selected={filterMode === 'all'}
-              className={`segmented-tabs__tab ${filterMode === 'all' ? 'is-active' : ''}`}
-              onClick={() => setFilterMode('all')}
+          <div>
+            <h2
+              style={{
+                fontFamily: 'var(--font-display)',
+                fontSize: 19,
+                fontWeight: 500,
+                letterSpacing: '-0.01em',
+                margin: 0,
+                color: 'var(--ink)',
+              }}
             >
-              All Colors
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={filterMode === 'best'}
-              className={`segmented-tabs__tab ${filterMode === 'best' ? 'is-active' : ''}`}
-              onClick={() => setFilterMode('best')}
-            >
-              Best Only
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={filterMode === 'avoid'}
-              className={`segmented-tabs__tab ${filterMode === 'avoid' ? 'is-active' : ''}`}
-              onClick={() => setFilterMode('avoid')}
-            >
-              Worst Only
-            </button>
+              Colors That Flatter You
+            </h2>
           </div>
-
-          <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
-            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12, color: 'var(--ink-2)' }}>
-              <span
-                style={{
-                  width: 14,
-                  height: 14,
-                  borderRadius: 4,
-                  background: '#244232',
-                  border: '2.5px solid #1e8e3e',
-                  display: 'inline-block',
-                }}
-              />
-              Best
-            </span>
-            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12, color: 'var(--ink-2)' }}>
-              <span
-                style={{
-                  width: 14,
-                  height: 14,
-                  borderRadius: 4,
-                  background: '#a8ff1a',
-                  border: '2.5px solid #d93025',
-                  display: 'inline-block',
-                }}
-              />
-              Worst
-            </span>
-            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12, color: 'var(--ink-2)' }}>
-              <span
-                style={{
-                  width: 14,
-                  height: 14,
-                  borderRadius: 4,
-                  background: '#9ea5ae',
-                  border: '1px solid var(--line-strong)',
-                  display: 'inline-block',
-                }}
-              />
-              Neutral
-            </span>
-
-            <button
-              type="button"
-              className={`btn btn--sm ${editBorders ? 'btn--primary' : ''}`}
-              onClick={() => setEditBorders((v) => !v)}
-            >
-              <Pencil size={13} />
-              <span>{editBorders ? 'Done' : 'Edit'}</span>
-            </button>
-            {palette.spectrumOverrides && Object.keys(palette.spectrumOverrides).length > 0 && (
-              <button
-                type="button"
-                className="btn btn--sm"
-                onClick={() => onUpdatePalette(null)}
-                title="Reset custom borders"
-              >
-                <RotateCcw size={13} />
-              </button>
-            )}
-          </div>
+          <span style={{ fontSize: 12.5, color: 'var(--ink-2)' }}>
+            {bestSquares.length} shades
+          </span>
         </div>
 
-        {editBorders && (
-          <div
-            style={{
-              fontSize: 12.5,
-              color: 'var(--accent)',
-              background: 'var(--accent-soft)',
-              padding: '8px 12px',
-              borderRadius: 10,
-              marginBottom: 14,
-            }}
-          >
-            Tap any square to cycle its border: <strong>Green (Best)</strong> → <strong>Red (Worst)</strong> → <strong>Neutral</strong>.
-          </div>
-        )}
-
-        {/* Compact Little-Squares Spectrum Grid */}
-        <div
-          style={{
-            display: 'grid',
-            gridTemplateColumns: 'repeat(auto-fill, minmax(64px, 1fr))',
-            gap: 10,
-          }}
-        >
-          {visibleSquares.map((sq) => {
-            const rating = ratingsMap.get(sq.id) ?? 'neutral';
-            const closetCount = itemsBySquare.get(sq.id)?.length ?? 0;
-            const isSelected = selectedSquareId === sq.id;
-
-            const borderStyle =
-              rating === 'best'
-                ? '3px solid #1e8e3e'
-                : rating === 'avoid'
-                  ? '3px solid #d93025'
-                  : '1px solid var(--line-strong)';
-
-            const ringShadow = isSelected
-              ? '0 0 0 3px var(--accent)'
-              : rating === 'best'
-                ? '0 2px 6px rgba(30, 142, 62, 0.18)'
-                : rating === 'avoid'
-                  ? '0 2px 6px rgba(217, 48, 37, 0.15)'
-                  : 'none';
-
-            return (
-              <button
-                key={sq.id}
-                type="button"
-                onClick={() => handleSquareClick(sq)}
-                title={`${sq.name} (${rating === 'best' ? 'Best color' : rating === 'avoid' ? 'Worst / avoid' : 'Neutral'})`}
+        <div style={{ display: 'grid', gap: 26 }}>
+          {bestByFamily.map((group) => (
+            <div key={group.key}>
+              <div
                 style={{
-                  display: 'flex',
-                  flexDirection: 'column',
-                  alignItems: 'center',
-                  background: 'none',
-                  border: 'none',
-                  padding: 0,
-                  cursor: 'pointer',
+                  fontSize: 12,
+                  fontWeight: 600,
+                  letterSpacing: '0.06em',
+                  textTransform: 'uppercase',
+                  color: 'var(--ink-2)',
+                  marginBottom: 12,
                 }}
               >
-                <div
-                  style={{
-                    width: '100%',
-                    aspectRatio: '1 / 1',
-                    borderRadius: 10,
-                    background: sq.hex,
-                    border: borderStyle,
-                    boxShadow: ringShadow,
-                    position: 'relative',
-                    transition: 'transform 140ms ease',
-                    transform: isSelected ? 'scale(1.05)' : 'none',
-                  }}
-                >
-                  {closetCount > 0 && (
-                    <span
-                      style={{
-                        position: 'absolute',
-                        bottom: 4,
-                        right: 4,
-                        padding: '0 5px',
-                        minWidth: 18,
-                        height: 18,
-                        borderRadius: 999,
-                        fontSize: 11,
-                        fontFamily: 'var(--font-mono)',
-                        fontWeight: 700,
-                        background: 'rgba(255, 255, 255, 0.92)',
-                        color: '#202124',
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                      }}
-                    >
-                      {closetCount}
-                    </span>
-                  )}
-                </div>
-                <span
-                  style={{
-                    fontSize: 11.5,
-                    color: rating === 'best' ? 'var(--ink)' : 'var(--ink-2)',
-                    fontWeight: rating === 'best' ? 600 : 400,
-                    marginTop: 4,
-                    lineHeight: 1.15,
-                    textAlign: 'center',
-                    maxWidth: '100%',
-                    overflow: 'hidden',
-                    textOverflow: 'ellipsis',
-                    whiteSpace: 'nowrap',
-                  }}
-                >
-                  {sq.name}
-                </span>
-              </button>
-            );
-          })}
-        </div>
-      </div>
-
-      {/* Selected Color Closet Drawer */}
-      {selectedSquare && (
-        <div
-          className="reveal-module is-visible"
-          style={{
-            background: 'var(--surface)',
-            border: '1px solid var(--line)',
-            borderRadius: 'var(--radius)',
-            padding: 20,
-          }}
-        >
-          <div
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              gap: 12,
-              marginBottom: 14,
-              flexWrap: 'wrap',
-            }}
-          >
-            <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-              <span
-                style={{
-                  width: 28,
-                  height: 28,
-                  borderRadius: 8,
-                  background: selectedSquare.hex,
-                  border:
-                    ratingsMap.get(selectedSquare.id) === 'best'
-                      ? '3px solid #1e8e3e'
-                      : ratingsMap.get(selectedSquare.id) === 'avoid'
-                        ? '3px solid #d93025'
-                        : '1px solid var(--line-strong)',
-                }}
-              />
-              <div>
-                <h2 style={{ fontFamily: 'var(--font-display)', fontSize: 18, fontWeight: 600, margin: 0 }}>
-                  {selectedSquare.name}
-                </h2>
-                <div style={{ fontSize: 12, color: 'var(--ink-2)' }}>
-                  {ratingsMap.get(selectedSquare.id) === 'best'
-                    ? 'Best color for you'
-                    : ratingsMap.get(selectedSquare.id) === 'avoid'
-                      ? 'Avoid / overpowering shade'
-                      : 'Everyday neutral shade'}{' '}
-                  · {matchingSelectedItems.length} in closet
-                </div>
+                {group.label}
               </div>
-            </div>
 
-            <button type="button" className="btn btn--sm" onClick={() => setSelectedSquareId(null)}>
-              Close
-            </button>
-          </div>
-
-          {matchingSelectedItems.length === 0 ? (
-            <p style={{ fontSize: 13.5, color: 'var(--ink-2)', margin: 0 }}>
-              No pieces in this shade currently in your closet.
-            </p>
-          ) : (
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(148px, 1fr))', gap: 12 }}>
-              {matchingSelectedItems.map((it) => (
-                <div
-                  key={it.id}
-                  style={{
-                    border: '1px solid var(--line)',
-                    borderRadius: 16,
-                    background: 'var(--bg)',
-                    overflow: 'hidden',
-                    display: 'flex',
-                    flexDirection: 'column',
-                  }}
-                >
-                  <div style={{ position: 'relative', background: '#ffffff', aspectRatio: '1 / 1' }}>
+              <div
+                style={{
+                  display: 'grid',
+                  gridTemplateColumns: 'repeat(auto-fill, minmax(108px, 1fr))',
+                  gap: 14,
+                }}
+              >
+                {group.swatches.map((sq) => {
+                  const count = itemsBySquare.get(sq.id)?.length ?? 0;
+                  const isSelected = selectedSquareId === sq.id && !customizing;
+                  return (
                     <button
+                      key={sq.id}
                       type="button"
-                      onClick={() => onOpenItem(it)}
+                      onClick={() => handleSwatchClick(sq)}
                       style={{
-                        width: '100%',
-                        height: '100%',
-                        padding: 10,
-                        background: 'transparent',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        alignItems: 'flex-start',
+                        background: 'none',
                         border: 'none',
+                        padding: 0,
+                        textAlign: 'left',
                         cursor: 'pointer',
                       }}
                     >
-                      <img src={it.flatLayUrl} alt={it.name} style={{ width: '100%', height: '100%', objectFit: 'contain' }} />
-                    </button>
-                    {it.flatLayUrl && (
-                      <button
-                        type="button"
-                        onClick={() =>
-                          onZoomImage({
-                            src: it.flatLayUrl,
-                            title: it.name,
-                            subtitle: `${it.designer} · ${it.color}`,
-                          })
-                        }
-                        aria-label={`Zoom ${it.name}`}
+                      <div
                         style={{
-                          position: 'absolute',
-                          right: 6,
-                          bottom: 6,
-                          width: 26,
-                          height: 26,
-                          borderRadius: 999,
-                          border: '1px solid rgba(0,0,0,0.12)',
-                          background: 'rgba(255,255,255,0.92)',
-                          color: '#3c4043',
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                          cursor: 'pointer',
+                          width: '100%',
+                          height: 64,
+                          borderRadius: 14,
+                          background: sq.hex,
+                          border: '1px solid rgba(15, 23, 42, 0.09)',
+                          boxShadow: isSelected
+                            ? '0 0 0 2px var(--surface), 0 0 0 4px var(--accent)'
+                            : '0 1px 2px rgba(15, 23, 42, 0.04)',
+                          transition: 'transform 150ms ease, box-shadow 150ms ease',
+                          transform: isSelected ? 'translateY(-1px)' : 'none',
+                        }}
+                      />
+                      <div
+                        style={{
+                          fontSize: 13,
+                          fontWeight: 500,
+                          color: 'var(--ink)',
+                          marginTop: 7,
+                          lineHeight: 1.25,
                         }}
                       >
-                        <Maximize2 size={12} />
-                      </button>
-                    )}
-                  </div>
-                  <div style={{ padding: '8px 10px 10px', display: 'flex', flexDirection: 'column', gap: 4, flex: 1 }}>
-                    <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--accent)', textTransform: 'uppercase', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                      {it.designer}
-                    </div>
-                    <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--ink)', lineHeight: 1.25 }}>
-                      {it.name}
-                    </div>
-                    <button
-                      type="button"
-                      className="btn btn--sm"
-                      style={{ marginTop: 'auto', width: '100%' }}
-                      onClick={() => onTryOnItem(it)}
-                    >
-                      <span>Try On</span>
-                      <ArrowRight size={13} />
+                        {sq.name}
+                      </div>
+                      <div
+                        style={{
+                          fontSize: 12,
+                          color: 'var(--ink-2)',
+                          marginTop: 1,
+                        }}
+                      >
+                        {count > 0 ? `${count} in closet` : '\u00A0'}
+                      </div>
                     </button>
-                  </div>
-                </div>
-              ))}
+                  );
+                })}
+              </div>
             </div>
-          )}
+          ))}
         </div>
-      )}
+      </div>
+
+      {/* =====================================================================
+          SECTION 2: COLORS TO SKIP (Calm, Understated Swatch Pills — No Red!)
+         ===================================================================== */}
+      <div
+        style={{
+          background: 'var(--bg-band)',
+          border: '1px solid var(--line)',
+          borderRadius: 'var(--radius)',
+          padding: 'clamp(20px, 3vw, 28px)',
+          marginBottom: 20,
+        }}
+      >
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'baseline',
+            justifyContent: 'space-between',
+            gap: 12,
+            marginBottom: 18,
+            paddingBottom: 12,
+            borderBottom: '1px solid var(--line)',
+            flexWrap: 'wrap',
+          }}
+        >
+          <div>
+            <h2
+              style={{
+                fontFamily: 'var(--font-display)',
+                fontSize: 18,
+                fontWeight: 500,
+                letterSpacing: '-0.01em',
+                margin: 0,
+                color: 'var(--ink)',
+              }}
+            >
+              Colors to Skip
+            </h2>
+            <p style={{ margin: '4px 0 0', fontSize: 13, color: 'var(--ink-2)' }}>
+              Stark, icy, or neon shades that tend to overpower or wash you out.
+            </p>
+          </div>
+          <span style={{ fontSize: 12.5, color: 'var(--ink-2)' }}>
+            {avoidSquares.length} shades
+          </span>
+        </div>
+
+        <div style={{ display: 'grid', gap: 18 }}>
+          {avoidGroups.map((group) => (
+            <div key={group.key}>
+              <div
+                style={{
+                  fontSize: 12,
+                  fontWeight: 600,
+                  letterSpacing: '0.06em',
+                  textTransform: 'uppercase',
+                  color: 'var(--ink-2)',
+                  marginBottom: 9,
+                }}
+              >
+                {group.label}
+              </div>
+
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+                {group.swatches.map((sq) => {
+                  const count = itemsBySquare.get(sq.id)?.length ?? 0;
+                  const isSelected = selectedSquareId === sq.id && !customizing;
+                  return (
+                    <button
+                      key={sq.id}
+                      type="button"
+                      onClick={() => handleSwatchClick(sq)}
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: 8,
+                        padding: '6px 12px 6px 8px',
+                        borderRadius: 999,
+                        background: 'var(--surface)',
+                        border: isSelected
+                          ? '1.5px solid var(--accent)'
+                          : '1px solid var(--line)',
+                        color: 'var(--ink)',
+                        fontSize: 12.5,
+                        cursor: 'pointer',
+                      }}
+                    >
+                      <span
+                        style={{
+                          width: 18,
+                          height: 18,
+                          borderRadius: '50%',
+                          background: sq.hex,
+                          border: '1px solid rgba(15, 23, 42, 0.14)',
+                          flexShrink: 0,
+                        }}
+                      />
+                      <span>{sq.name}</span>
+                      {count > 0 && (
+                        <span style={{ fontSize: 12, color: 'var(--ink-2)' }}>· {count}</span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {/* =====================================================================
+          OPTIONAL QUIET DISCLOSURE: WEARABLE EVERYDAY NEUTRALS
+         ===================================================================== */}
+      <div
+        style={{
+          background: 'var(--surface)',
+          border: '1px solid var(--line)',
+          borderRadius: 'var(--radius)',
+          overflow: 'hidden',
+        }}
+      >
+        <button
+          type="button"
+          onClick={() => setShowNeutrals((v) => !v)}
+          style={{
+            width: '100%',
+            padding: '16px 22px',
+            background: 'none',
+            border: 'none',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 12,
+            cursor: 'pointer',
+            textAlign: 'left',
+          }}
+        >
+          <div>
+            <span style={{ fontSize: 14, fontWeight: 500, color: 'var(--ink)' }}>
+              Everyday Wearable Neutrals
+            </span>
+            <span style={{ fontSize: 12.5, color: 'var(--ink-2)', marginLeft: 8 }}>
+              ({neutralSquares.length} easy pairing shades like Chambray, Sky Blue &amp; Khaki)
+            </span>
+          </div>
+          {showNeutrals ? (
+            <ChevronUp size={16} style={{ color: 'var(--ink-2)', flexShrink: 0 }} />
+          ) : (
+            <ChevronDown size={16} style={{ color: 'var(--ink-2)', flexShrink: 0 }} />
+          )}
+        </button>
+
+        {showNeutrals && (
+          <div
+            style={{
+              padding: '4px 22px 22px',
+              borderTop: '1px solid var(--line)',
+            }}
+          >
+            <div
+              style={{
+                display: 'flex',
+                flexWrap: 'wrap',
+                gap: 8,
+                paddingTop: 14,
+              }}
+            >
+              {neutralSquares.map((sq) => {
+                const count = itemsBySquare.get(sq.id)?.length ?? 0;
+                const isSelected = selectedSquareId === sq.id && !customizing;
+                return (
+                  <button
+                    key={sq.id}
+                    type="button"
+                    onClick={() => handleSwatchClick(sq)}
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: 8,
+                      padding: '6px 12px 6px 8px',
+                      borderRadius: 999,
+                      background: 'var(--bg)',
+                      border: isSelected ? '1.5px solid var(--accent)' : '1px solid var(--line)',
+                      color: 'var(--ink)',
+                      fontSize: 12.5,
+                      cursor: 'pointer',
+                    }}
+                  >
+                    <span
+                      style={{
+                        width: 18,
+                        height: 18,
+                        borderRadius: '50%',
+                        background: sq.hex,
+                        border: '1px solid rgba(15, 23, 42, 0.14)',
+                        flexShrink: 0,
+                      }}
+                    />
+                    <span>{sq.name}</span>
+                    {count > 0 && (
+                      <span style={{ fontSize: 12, color: 'var(--ink-2)' }}>· {count}</span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
+      </div>
     </section>
   );
 };

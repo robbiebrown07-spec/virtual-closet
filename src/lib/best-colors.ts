@@ -129,7 +129,7 @@ export const ALL_SPECTRUM_SQUARES: SpectrumSquare[] = [
 
 export const ROBBIE_DEFAULT_PALETTE: OwnerColorPalette = {
   headline: 'Best Colors',
-  lede: 'Rich, muted earth and coastal tones highlighted in green; overly bright, icy, or stark shades marked in red.',
+  lede: 'Muted earth, forest, and coastal tones that flatter your natural coloring.',
   groups: [
     {
       id: 'greens',
@@ -189,8 +189,8 @@ export const ROBBIE_DEFAULT_PALETTE: OwnerColorPalette = {
 };
 
 export const BRIAR_DEFAULT_PALETTE: OwnerColorPalette = {
-  headline: 'Briar’s Best Colors',
-  lede: 'Soft botanicals, coastal blues, and warm neutrals in green; stark neons in red. Tap Edit Borders anytime to customize.',
+  headline: 'Briar’s Colors',
+  lede: 'Soft botanicals, coastal blues, and warm neutrals.',
   groups: [
     {
       id: 'neutrals',
