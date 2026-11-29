@@ -2,6 +2,7 @@ import type { ClosetItem } from '../types';
 import {
   classifyTryOnSlot,
   getOutfitSubcategoryLabel,
+  matchCanonicalSubcategory,
   matchItemToPalette,
   type OwnerColorPalette,
   type TryOnSlotKey,
@@ -170,11 +171,36 @@ export const ITEM_FAMILY_DEFS: ItemFamilyDef[] = [
   },
 ];
 
+export function familyAndSubToClothingCategory(
+  familyId: string,
+  subLabel: string,
+): ClosetItem['category'] {
+  const canonical = matchCanonicalSubcategory(subLabel);
+  if (canonical) return canonical.clothingCategory;
+  if (familyId === 'shirts') return 'Tops';
+  if (familyId === 'knits') return 'Sweaters & Knits';
+  if (familyId === 'jackets-tailoring') {
+    const low = subLabel.toLowerCase();
+    return low.includes('blazer') || low.includes('suit') ? 'Tailoring & Formal' : 'Outerwear';
+  }
+  if (familyId === 'bottoms') return 'Bottoms';
+  if (familyId === 'shoes') return 'Shoes';
+  return 'Accessories';
+}
+
 export function classifyItemFamilyAndSub(item: ClosetItem): {
   familyId: string;
   subcategoryLabel: string;
   slot: TryOnSlotKey | null;
 } {
+  const canonical = matchCanonicalSubcategory(item.subcategory);
+  if (canonical) {
+    return {
+      familyId: canonical.familyId,
+      subcategoryLabel: canonical.subcategoryLabel,
+      slot: canonical.slot,
+    };
+  }
   const slot = classifyTryOnSlot(item);
   if (slot === 'top') {
     return {

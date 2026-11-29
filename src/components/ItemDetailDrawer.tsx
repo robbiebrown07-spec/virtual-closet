@@ -14,6 +14,11 @@ import {
 import type { ClosetItem, ClothingCategory, ClothingPattern } from '../types';
 import { fileToOptimizedDataUrl } from '../lib/api';
 import {
+  classifyItemFamilyAndSub,
+  familyAndSubToClothingCategory,
+  ITEM_FAMILY_DEFS,
+} from '../lib/unified-filters';
+import {
   inferItemMicroCategories,
   inferItemStyles,
   MICRO_CATEGORY_DEFINITIONS,
@@ -22,15 +27,7 @@ import {
 import type { LightboxImageTarget } from './ImageLightboxModal';
 import { GarmentFlatLaySvg } from './GarmentFlatLaySvg';
 
-const CATEGORIES: ClothingCategory[] = [
-  'Tops',
-  'Sweaters & Knits',
-  'Bottoms',
-  'Outerwear',
-  'Tailoring & Formal',
-  'Shoes',
-  'Accessories',
-];
+const CUSTOM_SUBCATEGORY_VALUE = '__custom__';
 
 const PATTERNS: ClothingPattern[] = [
   'Solid',
@@ -77,9 +74,18 @@ export const ItemDetailDrawer: React.FC<ItemDetailDrawerProps> = ({
   const [busyMsg, setBusyMsg] = useState<string | null>(null);
   const [imgBroken, setImgBroken] = useState(false);
 
+  const initialClass = classifyItemFamilyAndSub(item);
+  const initialFamily =
+    ITEM_FAMILY_DEFS.find((f) => f.id === initialClass.familyId) ?? ITEM_FAMILY_DEFS[0];
+  const initialIsPreset = initialFamily.subcategories.includes(initialClass.subcategoryLabel);
+
   const [name, setName] = useState(item.name);
+  const [familyId, setFamilyId] = useState<string>(initialFamily.id);
   const [category, setCategory] = useState<ClothingCategory>(item.category);
-  const [subcategory, setSubcategory] = useState(item.subcategory);
+  const [subcategory, setSubcategory] = useState<string>(
+    initialIsPreset ? initialClass.subcategoryLabel : item.subcategory,
+  );
+  const [customSubMode, setCustomSubMode] = useState<boolean>(!initialIsPreset);
   const [color, setColor] = useState(item.color);
   const [colorHex, setColorHex] = useState(item.colorHex);
   const [pattern, setPattern] = useState<ClothingPattern>(item.pattern);
@@ -390,35 +396,88 @@ export const ItemDetailDrawer: React.FC<ItemDetailDrawerProps> = ({
           </div>
 
           <div className="field-grid">
-            <div className="form-field">
-              <label htmlFor="edit-category">Clothing Category</label>
-              <select
-                id="edit-category"
-                value={category}
-                onChange={(e) => {
-                  const next = e.target.value as ClothingCategory;
-                  setCategory(next);
-                  void onUpdate(item.id, { category: next });
-                }}
-              >
-                {CATEGORIES.map((c) => (
-                  <option key={c} value={c}>
-                    {c}
-                  </option>
-                ))}
-              </select>
-            </div>
+            {(() => {
+              const activeFamily =
+                ITEM_FAMILY_DEFS.find((f) => f.id === familyId) ?? ITEM_FAMILY_DEFS[0];
+              const subSelectValue =
+                !customSubMode && activeFamily.subcategories.includes(subcategory)
+                  ? subcategory
+                  : CUSTOM_SUBCATEGORY_VALUE;
+              return (
+                <>
+                  <div className="form-field">
+                    <label htmlFor="edit-category">Category</label>
+                    <select
+                      id="edit-category"
+                      value={activeFamily.id}
+                      onChange={(e) => {
+                        const nextFam =
+                          ITEM_FAMILY_DEFS.find((f) => f.id === e.target.value) ??
+                          ITEM_FAMILY_DEFS[0];
+                        const nextSub = nextFam.subcategories.includes(subcategory)
+                          ? subcategory
+                          : nextFam.subcategories[0];
+                        const nextCat = familyAndSubToClothingCategory(nextFam.id, nextSub);
+                        setFamilyId(nextFam.id);
+                        setSubcategory(nextSub);
+                        setCustomSubMode(false);
+                        setCategory(nextCat);
+                        void onUpdate(item.id, { category: nextCat, subcategory: nextSub });
+                      }}
+                    >
+                      {ITEM_FAMILY_DEFS.map((fam) => (
+                        <option key={fam.id} value={fam.id}>
+                          {fam.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
 
-            <div className="form-field">
-              <label htmlFor="edit-subcat">Specific Type</label>
-              <input
-                id="edit-subcat"
-                value={subcategory}
-                placeholder="e.g. Oxford Shirt, Polo Shirt, Chino"
-                onChange={(e) => setSubcategory(e.target.value)}
-                onBlur={() => void handleSaveFields()}
-              />
-            </div>
+                  <div className="form-field">
+                    <label htmlFor="edit-subcat">Subcategory</label>
+                    <select
+                      id="edit-subcat"
+                      value={subSelectValue}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        if (val === CUSTOM_SUBCATEGORY_VALUE) {
+                          setCustomSubMode(true);
+                          return;
+                        }
+                        const nextCat = familyAndSubToClothingCategory(activeFamily.id, val);
+                        setCustomSubMode(false);
+                        setSubcategory(val);
+                        setCategory(nextCat);
+                        void onUpdate(item.id, { category: nextCat, subcategory: val });
+                      }}
+                    >
+                      {activeFamily.subcategories.map((subOpt) => (
+                        <option key={subOpt} value={subOpt}>
+                          {subOpt}
+                        </option>
+                      ))}
+                      <option value={CUSTOM_SUBCATEGORY_VALUE}>Custom…</option>
+                    </select>
+                    {customSubMode && (
+                      <input
+                        id="edit-subcat-custom"
+                        style={{ marginTop: 6 }}
+                        value={subcategory}
+                        placeholder="Type custom subcategory"
+                        onChange={(e) => setSubcategory(e.target.value)}
+                        onBlur={() => {
+                          const trimmed = subcategory.trim();
+                          if (!trimmed) return;
+                          const nextCat = familyAndSubToClothingCategory(activeFamily.id, trimmed);
+                          setCategory(nextCat);
+                          void onUpdate(item.id, { category: nextCat, subcategory: trimmed });
+                        }}
+                      />
+                    )}
+                  </div>
+                </>
+              );
+            })()}
 
             <div className="form-field">
               <label htmlFor="edit-color">Color &amp; Swatch</label>

@@ -953,7 +953,7 @@ export const App: React.FC = () => {
 
       {selectedItem && (
         <ItemDetailDrawer
-          key={`${selectedItem.id}-${selectedItem.updatedAt}`}
+          key={selectedItem.id}
           item={selectedItem}
           isArchived={
             ownerState.archivedIds.includes(selectedItem.id) || Boolean(selectedItem.archived)

@@ -1,4 +1,4 @@
-const CACHE_NAME = 'virtual-closet-pwa-v28';
+const CACHE_NAME = 'virtual-closet-pwa-v29';
 const CORE_SHELL = [
   './',
   './index.html',

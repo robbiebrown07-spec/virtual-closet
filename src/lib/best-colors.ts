@@ -459,7 +459,71 @@ export type TryOnSlotKey =
   | 'neckwear'
   | 'hat';
 
+export interface CanonicalSubcategoryMatch {
+  familyId: 'shirts' | 'knits' | 'jackets-tailoring' | 'bottoms' | 'shoes' | 'accessories';
+  subcategoryLabel: string;
+  slot: TryOnSlotKey | null;
+  clothingCategory: ClosetItem['category'];
+}
+
+const CANONICAL_SUBCATEGORY_ENTRIES: CanonicalSubcategoryMatch[] = [
+  // Shirts
+  { familyId: 'shirts', subcategoryLabel: 'Polos', slot: 'top', clothingCategory: 'Tops' },
+  { familyId: 'shirts', subcategoryLabel: 'T-Shirts', slot: 'top', clothingCategory: 'Tops' },
+  { familyId: 'shirts', subcategoryLabel: 'Oxfords', slot: 'top', clothingCategory: 'Tops' },
+  { familyId: 'shirts', subcategoryLabel: 'Dress Shirts', slot: 'top', clothingCategory: 'Tops' },
+  { familyId: 'shirts', subcategoryLabel: 'Short-Sleeve Shirts', slot: 'top', clothingCategory: 'Tops' },
+  { familyId: 'shirts', subcategoryLabel: 'Casual Shirts', slot: 'top', clothingCategory: 'Tops' },
+  // Sweaters & Knits
+  { familyId: 'knits', subcategoryLabel: 'Sweaters', slot: 'outer', clothingCategory: 'Sweaters & Knits' },
+  { familyId: 'knits', subcategoryLabel: 'Quarter-Zips', slot: 'outer', clothingCategory: 'Sweaters & Knits' },
+  { familyId: 'knits', subcategoryLabel: 'Hoodies', slot: 'outer', clothingCategory: 'Sweaters & Knits' },
+  // Jackets & Tailoring
+  { familyId: 'jackets-tailoring', subcategoryLabel: 'Blazers', slot: 'outer', clothingCategory: 'Tailoring & Formal' },
+  { familyId: 'jackets-tailoring', subcategoryLabel: 'Jackets', slot: 'outer', clothingCategory: 'Outerwear' },
+  { familyId: 'jackets-tailoring', subcategoryLabel: 'Coats', slot: 'outer', clothingCategory: 'Outerwear' },
+  { familyId: 'jackets-tailoring', subcategoryLabel: 'Suits', slot: 'outer', clothingCategory: 'Tailoring & Formal' },
+  // Pants & Shorts
+  { familyId: 'bottoms', subcategoryLabel: 'Chinos', slot: 'bottom', clothingCategory: 'Bottoms' },
+  { familyId: 'bottoms', subcategoryLabel: 'Jeans', slot: 'bottom', clothingCategory: 'Bottoms' },
+  { familyId: 'bottoms', subcategoryLabel: 'Shorts', slot: 'bottom', clothingCategory: 'Bottoms' },
+  { familyId: 'bottoms', subcategoryLabel: 'Swim Trunks', slot: 'bottom', clothingCategory: 'Bottoms' },
+  { familyId: 'bottoms', subcategoryLabel: 'Trousers', slot: 'bottom', clothingCategory: 'Bottoms' },
+  // Shoes
+  { familyId: 'shoes', subcategoryLabel: 'Sneakers', slot: 'shoes', clothingCategory: 'Shoes' },
+  { familyId: 'shoes', subcategoryLabel: 'Loafers', slot: 'shoes', clothingCategory: 'Shoes' },
+  { familyId: 'shoes', subcategoryLabel: 'Dress Shoes', slot: 'shoes', clothingCategory: 'Shoes' },
+  { familyId: 'shoes', subcategoryLabel: 'Boots', slot: 'shoes', clothingCategory: 'Shoes' },
+  { familyId: 'shoes', subcategoryLabel: 'Sandals & Slides', slot: 'shoes', clothingCategory: 'Shoes' },
+  // Accessories
+  { familyId: 'accessories', subcategoryLabel: 'Neckties', slot: 'neckwear', clothingCategory: 'Accessories' },
+  { familyId: 'accessories', subcategoryLabel: 'Bow Ties', slot: 'neckwear', clothingCategory: 'Accessories' },
+  { familyId: 'accessories', subcategoryLabel: 'Pocket Squares', slot: 'neckwear', clothingCategory: 'Accessories' },
+  { familyId: 'accessories', subcategoryLabel: 'Scarves', slot: 'neckwear', clothingCategory: 'Accessories' },
+  { familyId: 'accessories', subcategoryLabel: 'Caps', slot: 'hat', clothingCategory: 'Accessories' },
+  { familyId: 'accessories', subcategoryLabel: 'Beanies', slot: 'hat', clothingCategory: 'Accessories' },
+  { familyId: 'accessories', subcategoryLabel: 'Watches', slot: 'watch', clothingCategory: 'Accessories' },
+  { familyId: 'accessories', subcategoryLabel: 'Bracelets', slot: 'watch', clothingCategory: 'Accessories' },
+  { familyId: 'accessories', subcategoryLabel: 'Belts', slot: 'belt', clothingCategory: 'Accessories' },
+  { familyId: 'accessories', subcategoryLabel: 'Suspenders', slot: 'belt', clothingCategory: 'Accessories' },
+  { familyId: 'accessories', subcategoryLabel: 'Sunglasses', slot: 'eyewear', clothingCategory: 'Accessories' },
+  { familyId: 'accessories', subcategoryLabel: 'Eyeglasses', slot: 'eyewear', clothingCategory: 'Accessories' },
+  { familyId: 'accessories', subcategoryLabel: 'Gloves', slot: null, clothingCategory: 'Accessories' },
+];
+
+const CANONICAL_SUBCATEGORY_BY_LOWER = new Map<string, CanonicalSubcategoryMatch>(
+  CANONICAL_SUBCATEGORY_ENTRIES.map((entry) => [entry.subcategoryLabel.toLowerCase(), entry]),
+);
+
+export function matchCanonicalSubcategory(subcategory: string): CanonicalSubcategoryMatch | null {
+  const key = subcategory.trim().toLowerCase();
+  if (!key) return null;
+  return CANONICAL_SUBCATEGORY_BY_LOWER.get(key) ?? null;
+}
+
 export function classifyTryOnSlot(item: ClosetItem): TryOnSlotKey | null {
+  const canonical = matchCanonicalSubcategory(item.subcategory);
+  if (canonical) return canonical.slot;
   const sub = `${item.subcategory} ${item.name}`.toLowerCase();
   const subOnly = item.subcategory.toLowerCase();
   if (item.category === 'Shoes') return 'shoes';
@@ -560,6 +624,8 @@ export function classifyTryOnSlot(item: ClosetItem): TryOnSlotKey | null {
 }
 
 export function getOutfitSubcategoryLabel(item: ClosetItem, slot: TryOnSlotKey): string {
+  const canonical = matchCanonicalSubcategory(item.subcategory);
+  if (canonical) return canonical.subcategoryLabel;
   const sub = `${item.subcategory} ${item.name}`.toLowerCase();
   const subOnly = item.subcategory.toLowerCase();
 
