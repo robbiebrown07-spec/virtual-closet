@@ -117,7 +117,7 @@ const GARMENT_CUE_OPTIONS: Array<{ id: BuilderGarmentCue; label: string }> = [
 
 function tryonUrl(file: string): string {
   const base = import.meta.env.BASE_URL || '/';
-  return `${base.endsWith('/') ? base : `${base}/`}tryon/${file}?v=32`;
+  return `${base.endsWith('/') ? base : `${base}/`}tryon/${file}?v=33`;
 }
 
 const HERO_UPPER_URLS: Record<string, string> = {
@@ -1125,7 +1125,7 @@ export const TryOn3DView: React.FC<TryOn3DViewProps> = ({
                 const a = d[ti + 3] / 255;
                 const pres = d[ti + 2] / 255;
                 const di = (rowDst + wx) * 4;
-                if (pres < 0.05) {
+                if (meta.isOpen && pres < 0.05) {
                   const csh = d[bi + 3] / 255;
                   if (csh > 0.01) {
                     const k = 1 - csh * 0.28;
