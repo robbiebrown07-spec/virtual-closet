@@ -107,7 +107,7 @@ const GARMENT_CUE_OPTIONS: Array<{ id: BuilderGarmentCue; label: string }> = [
 
 function tryonUrl(file: string): string {
   const base = import.meta.env.BASE_URL || '/';
-  return `${base.endsWith('/') ? base : `${base}/`}tryon/${file}?v=27`;
+  return `${base.endsWith('/') ? base : `${base}/`}tryon/${file}?v=28`;
 }
 
 const HERO_UPPER_URLS: Record<string, string> = {
@@ -1064,6 +1064,7 @@ export const TryOn3DView: React.FC<TryOn3DViewProps> = ({
       let watchSprite: ImageData;
       let bracSprite: ImageData;
       let slidesSprite: ImageData;
+      let detailAtlas: ImageData;
 
       try {
         [
@@ -1081,6 +1082,7 @@ export const TryOn3DView: React.FC<TryOn3DViewProps> = ({
           watchSprite,
           bracSprite,
           slidesSprite,
+          detailAtlas,
         ] = await Promise.all([
           getTemplateImageData(tryonUrl('base_000_nat.jpg'), W2, H2),
           getTemplateImageData(tryonUrl('oxf_000_nat.jpg'), W2, H2),
@@ -1096,6 +1098,7 @@ export const TryOn3DView: React.FC<TryOn3DViewProps> = ({
           getNativeSpriteData(tryonUrl('acc_watch_2x.png')),
           getNativeSpriteData(tryonUrl('acc_bracelet_2x.png')),
           getNativeSpriteData(tryonUrl('acc_slides.png')),
+          getTemplateImageData(tryonUrl('detail_atlas_2x.webp'), W2, H2 * 3),
         ]);
       } catch {
         return;
@@ -1107,7 +1110,22 @@ export const TryOn3DView: React.FC<TryOn3DViewProps> = ({
       const bPx = baseData.data;
       const mAt = masksAtlas.data;
       const sAt = shadesAtlas.data;
+      const dAt = detailAtlas.data;
       const BAND = W2 * H2 * 4;
+
+      // Native 2x fabric micro-texture (knit / weave / twill) lifted from the hi-res studio photos.
+      // Strength follows the garment's fabric so smooth jersey stays smooth and knits read as knits.
+      const fabricDetailStrength = (it: ClosetItem | null | undefined): number => {
+        if (!it) return 0.7;
+        const t = `${it.name} ${it.subcategory} ${it.material} ${it.pattern}`.toLowerCase();
+        if (/puffer|down |rain|shell|nylon|parka|packable|anorak|windbreaker/.test(t)) return 0.25;
+        if (/knit|waffle|textured|cable|sweater|cashmere|merino|wool|donegal|fair ?isle|ribbed|crochet|boucle|fleece|corduroy|cord /.test(t)) return 1.15;
+        if (/oxford|linen|chambray|flannel|seersucker|tweed|twill|denim|jean|chino|cord/.test(t)) return 0.9;
+        if (/pique|piqué|jersey|performance|tech|stretch|dri|poly/.test(t)) return 0.5;
+        return 0.7;
+      };
+      const detailAt = (off: number, strength: number): number =>
+        strength > 0 ? ((dAt[off] - 128) * strength) / 180 : 0;
 
       // Helper: classify any `topItem` accurately into short-sleeve vs long-sleeve and crewneck vs collared!
       const classifyTopSilhouette = (it: ClosetItem) => {
@@ -1208,7 +1226,88 @@ export const TryOn3DView: React.FC<TryOn3DViewProps> = ({
       if (cancelled) return;
 
       // 0. STUDIO SILHOUETTE PREP AT 2X RETINA
-      if (topItem || outerItem) {
+      // Single top, no outer layer: start from the hi-res studio photo whose garment silhouette
+      // matches the selected top (polo / oxford / crew sweater / hero photo). Its arms, collar
+      // opening and background are exactly right around that silhouette, so the recolored garment
+      // lands with no white gaps, beige fringes or skin hacks.
+      const topNoOuter = Boolean(topItem && topSil && !outerItem);
+      const topNeedsTeeHemFill = topNoOuter && Boolean(topSil && (topSil.hasCollar || topSil.longSleeve));
+      const TEE_HEM_FILL_Y0 = 428;
+      let underlayPx: Uint8ClampedArray | null = null;
+      let underlayArmMaxY = 431;
+      if (topNoOuter && topItem && topSil) {
+        const heroUrl0 = HERO_UPPER_URLS[topItem.id];
+        let uTpl: ImageData | null = null;
+        let uMaxY = 431;
+        let uArmMaxY = 431;
+        if (heroUrl0) {
+          uTpl = await getTemplateImageData(heroUrl0, W2, H2);
+          if (cancelled) return;
+          if (topSil.longSleeve) uArmMaxY = 470;
+        } else if (topSil.longSleeve) {
+          if (topSil.crewneckLongSleeve) {
+            uTpl = qncData;
+            uArmMaxY = 470;
+          } else {
+            uTpl = oxfData;
+            uMaxY = 490;
+            uArmMaxY = 490;
+          }
+        } else if (topSil.hasCollar) {
+          uTpl = polData;
+        }
+        if (uTpl) {
+          const uPx = uTpl.data;
+          if (!heroUrl0) {
+            underlayPx = uPx;
+            underlayArmMaxY = uArmMaxY;
+          }
+          const yEnd2 = Math.max(uMaxY, uArmMaxY) * 2;
+          for (let y2 = 154 * 2; y2 < yEnd2; y2++) {
+            const y = y2 * 0.5;
+            for (let x2 = 148 * 2; x2 < 492 * 2; x2++) {
+              const x = x2 * 0.5;
+              if (y >= uMaxY && x >= 234 && x <= 404) continue;
+              const idx = (y2 * W2 + x2) * 4;
+              const d = Math.max(
+                Math.abs(uPx[idx] - bPx[idx]),
+                Math.abs(uPx[idx + 1] - bPx[idx + 1]),
+                Math.abs(uPx[idx + 2] - bPx[idx + 2]),
+              );
+              if (d <= 3) continue;
+              const w = d >= 12 ? 1 : (d - 3) / 9;
+              px[idx] = Math.round(px[idx] * (1 - w) + uPx[idx] * w);
+              px[idx + 1] = Math.round(px[idx + 1] * (1 - w) + uPx[idx + 1] * w);
+              px[idx + 2] = Math.round(px[idx + 2] * (1 - w) + uPx[idx + 2] * w);
+            }
+          }
+        }
+        // Base photo's grey tee hem peeks below shorter tops: mirror the trouser fabric just below
+        // the hem upward so the waistband reads as trousers, never as a white/grey sliver.
+        if (topNeedsTeeHemFill) {
+          const hemSrc = wearingShorts ? polData.data : bPx;
+          for (let x2 = 234 * 2; x2 < 404 * 2; x2++) {
+            let yTeeEnd2 = -1;
+            for (let y2 = 452 * 2; y2 >= TEE_HEM_FILL_Y0 * 2; y2--) {
+              if (mAt[(y2 * W2 + x2) * 4] > 6) {
+                yTeeEnd2 = y2;
+                break;
+              }
+            }
+            if (yTeeEnd2 < 0) continue;
+            for (let y2 = TEE_HEM_FILL_Y0 * 2; y2 <= yTeeEnd2; y2++) {
+              const idx = (y2 * W2 + x2) * 4;
+              const teeA = mAt[idx] / 255;
+              if (teeA < 0.02) continue;
+              const sy2 = Math.min(H2 - 1, yTeeEnd2 + 3 + (yTeeEnd2 - y2));
+              const sIdx = (sy2 * W2 + x2) * 4;
+              px[idx] = Math.round(px[idx] * (1 - teeA) + hemSrc[sIdx] * teeA);
+              px[idx + 1] = Math.round(px[idx + 1] * (1 - teeA) + hemSrc[sIdx + 1] * teeA);
+              px[idx + 2] = Math.round(px[idx + 2] * (1 - teeA) + hemSrc[sIdx + 2] * teeA);
+            }
+          }
+        }
+      } else if (topItem || outerItem) {
         const pPx0 = polData.data;
         const oPx0 = oxfData.data;
         for (let y2 = 154 * 2; y2 < 445 * 2; y2++) {
@@ -1376,7 +1475,7 @@ export const TryOn3DView: React.FC<TryOn3DViewProps> = ({
               const idx = (y2 * W2 + x2) * 4;
               const snkA = mAt[2 * BAND + idx + 1] / 255;
               if (snkA < 0.004) continue;
-              const shade = sAt[2 * BAND + idx] / 180;
+              const shade = sAt[2 * BAND + idx] / 180 + detailAt(2 * BAND + idx, 0.8);
               const nr = Math.min(255, Math.round(effShoeR * shade));
               const ng = Math.min(255, Math.round(effShoeG * shade));
               const nb = Math.min(255, Math.round(effShoeB * shade));
@@ -1402,9 +1501,11 @@ export const TryOn3DView: React.FC<TryOn3DViewProps> = ({
         }
         for (let y2 = 426 * 2; y2 < 578 * 2; y2++) {
           const shRowY2 = beltItem && !wearingOpenBlazer && y2 < 441 * 2 ? 441 * 2 : y2;
+          const inHemFillS = topNeedsTeeHemFill && y2 >= TEE_HEM_FILL_Y0 * 2 && y2 < 453 * 2;
           for (let x2 = 220 * 2; x2 < 420 * 2; x2++) {
             const idx = (y2 * W2 + x2) * 4;
-            const shA = mAt[2 * BAND + idx] / 255;
+            let shA = mAt[2 * BAND + idx] / 255;
+            if (inHemFillS && x2 >= 234 * 2 && x2 < 404 * 2) shA = Math.max(shA, mAt[idx] / 255);
             if (shA < 0.004) continue;
             const shade = sAt[BAND + (shRowY2 * W2 + x2) * 4 + 2] / 180;
             let tr = bottomSwatch.rgb[0];
@@ -1506,13 +1607,17 @@ export const TryOn3DView: React.FC<TryOn3DViewProps> = ({
 
         if (bottomItem && bottomSwatch) {
           // Full-Length Trousers / Jeans via 2x Retina `alpha_pants` + `sh_pants` (including curved cuff down to y=787!)
+          const pantsDetail = fabricDetailStrength(bottomItem);
           for (let y2 = 424 * 2; y2 < 788 * 2; y2++) {
             const shRowY2 = beltItem && !wearingOpenBlazer && y2 < 441 * 2 ? 441 * 2 : y2;
+            const inHemFill = topNeedsTeeHemFill && y2 >= TEE_HEM_FILL_Y0 * 2 && y2 < 453 * 2;
             for (let x2 = 215 * 2; x2 < 426 * 2; x2++) {
               const idx = (y2 * W2 + x2) * 4;
-              const pntA = mAt[BAND + idx + 2] / 255;
+              let pntA = mAt[BAND + idx + 2] / 255;
+              if (inHemFill && x2 >= 234 * 2 && x2 < 404 * 2) pntA = Math.max(pntA, mAt[idx] / 255);
               if (pntA < 0.004) continue;
-              const shade = sAt[BAND + (shRowY2 * W2 + x2) * 4 + 1] / 180;
+              const sIdxP = BAND + (shRowY2 * W2 + x2) * 4 + 1;
+              const shade = sAt[sIdxP] / 180 + detailAt(BAND + idx + 1, pantsDetail);
               let tr = bottomSwatch.rgb[0];
               let tg = bottomSwatch.rgb[1];
               let tb = bottomSwatch.rgb[2];
@@ -1683,6 +1788,7 @@ export const TryOn3DView: React.FC<TryOn3DViewProps> = ({
             maxUpperY = 440;
           }
 
+          const topDetail = fabricDetailStrength(topItem);
           for (let y2 = 152 * 2; y2 < maxUpperY * 2; y2++) {
             const y = y2 * 0.5;
             for (let x2 = 148 * 2; x2 < 492 * 2; x2++) {
@@ -1700,8 +1806,94 @@ export const TryOn3DView: React.FC<TryOn3DViewProps> = ({
               }
 
               const idx = (y2 * W2 + x2) * 4;
-              let uAlpha = mAt[mBandOff + idx + mChan] / 255;
+              const maskA0 = mAt[mBandOff + idx + mChan] / 255;
+              let uAlpha = maskA0;
+              // Underlay photo garment coverage: any pixel that is garment in the matching studio photo
+              // (sleeve hem bands, collar undersides) is recolored too, so it never fringes through.
+              let tplShade = 1;
+              let forceTpl = false;
+              const inArmCols = x < 244 || x > 396;
+              if (
+                underlayPx &&
+                maskA0 < 0.999 &&
+                (y < 431 || (underlayArmMaxY > 431 && y < underlayArmMaxY && inArmCols))
+              ) {
+                const mOff = mBandOff + mChan;
+                const nearMask = Math.max(
+                  x2 >= 8 ? mAt[mOff + idx - 32] : 0,
+                  x2 < W2 - 8 ? mAt[mOff + idx + 32] : 0,
+                  mAt[mOff + idx - 8 * W2 * 4],
+                  y2 < H2 - 8 ? mAt[mOff + idx + 8 * W2 * 4] : 0,
+                );
+                const ur = underlayPx[idx];
+                const ug = underlayPx[idx + 1];
+                const ub = underlayPx[idx + 2];
+                const uDiff = Math.max(255 - ur, 255 - ug, 255 - ub);
+                const uLuma = 0.299 * ur + 0.587 * ug + 0.114 * ub;
+                // Nearest solid garment pixel on each side of this row (for slits + shading reference).
+                let kL = 0;
+                let kR = 0;
+                for (let k = 1; k <= 32 && !(kL && kR); k++) {
+                  if (!kL && x2 - k >= 0 && mAt[mOff + idx - k * 4] > 200) kL = k;
+                  if (!kR && x2 + k < W2 && mAt[mOff + idx + k * 4] > 200) kR = k;
+                }
+                // Below the cuffs/hem corners there may be no garment in this row: look straight up.
+                let kU = 0;
+                if (!kL && !kR) {
+                  for (let k = 1; k <= 24 && y2 - k >= 0; k++) {
+                    if (mAt[mOff + idx - k * W2 * 4] > 200) {
+                      kU = k;
+                      break;
+                    }
+                  }
+                }
+                // Light neutral fabric in the matching photo (e.g. the cream oxford's side seams and
+                // cuffs that sit just outside the mask) is garment, even a few pixels from the mask.
+                const lightFabric = uLuma > 170 && ur - ub < 20 && Math.abs(ur - ug) < 12 && (kL > 0 || kR > 0 || kU > 0);
+                if (uDiff >= 14 && (nearMask > 76 || lightFabric)) {
+                  // Warmth ratio separates cream/beige knit (~0.14) from skin (~0.37); mixed hem
+                  // and collar-edge pixels in between get a proportional recolor instead of a fringe.
+                  const warm = (ur - ub) / Math.max(1, ur);
+                  const gA = lightFabric
+                    ? smoothstep(10, 20, uDiff)
+                    : smoothstep(14, 34, uDiff) * (1 - smoothstep(0.18, 0.31, warm)) * smoothstep(100, 125, uLuma);
+                  if (gA > uAlpha) uAlpha = gA;
+                  if (lightFabric) forceTpl = true;
+                }
+                // Thin slit between a hanging sleeve and the torso: garment on both sides within a few
+                // pixels and light fabric in the photo means the arm touches the body, so close it.
+                if (kL && kR && kL + kR <= 44 && y >= 300 && y < maxUpperY && ur - ub < 30 && uLuma > 150) {
+                  uAlpha = 1;
+                  forceTpl = true;
+                }
+                // Photo garment far from our mask (e.g. the cream oxford's longer side tails): show
+                // the clean base backdrop there rather than an orphaned cream patch.
+                if (uAlpha < 0.004 && !kL && !kR && !kU && uDiff >= 14 && uLuma > 170 && ur - ub < 20) {
+                  const bDiff = Math.max(255 - bPx[idx], 255 - bPx[idx + 1], 255 - bPx[idx + 2]);
+                  if (bDiff < 12) {
+                    px[idx] = bPx[idx];
+                    px[idx + 1] = bPx[idx + 1];
+                    px[idx + 2] = bPx[idx + 2];
+                  }
+                }
+                if (uAlpha > maskA0) {
+                  // Shade relative to the nearest real garment pixel so filled edges match the fabric
+                  // around them instead of glowing brighter.
+                  const kRef = kL && (!kR || kL <= kR) ? -kL : kR;
+                  if (kRef !== 0 || kU > 0) {
+                    const rIdx = kRef !== 0 ? idx + kRef * 4 : idx - kU * W2 * 4;
+                    const refL = 0.299 * underlayPx[rIdx] + 0.587 * underlayPx[rIdx + 1] + 0.114 * underlayPx[rIdx + 2];
+                    const refShade = sAt[sBandOff + rIdx + sChan] / 180;
+                    tplShade = refShade * Math.max(0.85, Math.min(1, uLuma / Math.max(40, refL)));
+                  } else {
+                    tplShade = Math.min(1, (0.6 * uLuma + 55) / 180);
+                  }
+                }
+              }
               if (uAlpha < 0.004) continue;
+              // Over the matching template underlay, firm up partial edge pixels so the photo's
+              // original garment color never fringes through the recolored edge.
+              if (topNoOuter) uAlpha = Math.min(1, uAlpha * 1.3);
 
               if (watchItem && !outerItem && topSil.longSleeve && x >= 401) {
                 const wTaper = Math.max(0, Math.min(1, (435.5 - y) / 2.5));
@@ -1709,7 +1901,10 @@ export const TryOn3DView: React.FC<TryOn3DViewProps> = ({
                 if (uAlpha < 0.004) continue;
               }
 
-              const shade = (sAt[sBandOff + idx + sChan] / 180) * bMul;
+              const atlasShade = sAt[sBandOff + idx + sChan] / 180;
+              const wTpl = forceTpl ? 1 : underlayPx ? Math.max(0, Math.min(1, 1 - maskA0 * 2)) : 0;
+              const shade =
+                (atlasShade * (1 - wTpl) + tplShade * wTpl + detailAt(sBandOff + idx + sChan, topDetail)) * bMul;
               let tr = swTop.rgb[0];
               let tg = swTop.rgb[1];
               let tb = swTop.rgb[2];
@@ -1847,7 +2042,9 @@ export const TryOn3DView: React.FC<TryOn3DViewProps> = ({
                 px[idx + 1] = Math.round(px[idx + 1] * (1 - edgeA) + g * edgeA);
                 px[idx + 2] = Math.round(px[idx + 2] * (1 - edgeA) + b * edgeA);
               } else {
-                const jShade = sAt[2 * BAND + idx + 1] / 180;
+                const jShade =
+                  sAt[2 * BAND + idx + 1] / 180 +
+                  detailAt(2 * BAND + idx + 1, 0.55 * fabricDetailStrength(outerItem));
                 const nr = Math.min(255, Math.round(swOuter.rgb[0] * jShade));
                 const ng = Math.min(255, Math.round(swOuter.rgb[1] * jShade));
                 const nb = Math.min(255, Math.round(swOuter.rgb[2] * jShade));
@@ -1873,6 +2070,7 @@ export const TryOn3DView: React.FC<TryOn3DViewProps> = ({
 
           const maxOuterY = heroTpl ? 439 : 452;
           const isVest = outerSub.includes('vest');
+          const outerDetail = fabricDetailStrength(outerItem);
 
           for (let y2 = 156 * 2; y2 < maxOuterY * 2; y2++) {
             const y = y2 * 0.5;
@@ -1961,7 +2159,7 @@ export const TryOn3DView: React.FC<TryOn3DViewProps> = ({
                   outA *= Math.max(0, Math.min(1, (435.5 - y) / 2.5));
                   if (outA < 0.004) continue;
                 }
-                const shade = (sAt[BAND + idx] / 180) * bMul;
+                const shade = (sAt[BAND + idx] / 180 + detailAt(BAND + idx, outerDetail)) * bMul;
                 let tr = swOuter.rgb[0];
                 let tg = swOuter.rgb[1];
                 let tb = swOuter.rgb[2];
