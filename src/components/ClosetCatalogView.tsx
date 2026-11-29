@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import {
   Archive,
   Camera,
+  Flag,
   MailCheck,
   Plus,
   Sparkles,
@@ -55,6 +56,8 @@ interface ClosetCatalogViewProps {
   copyOverrides: Record<string, string>;
   onSaveCopyOverride: (id: string, val: string | null) => void;
   onOpenItem: (item: ClosetItem) => void;
+  onFlagItem?: (item: ClosetItem) => void;
+  onOpenFlaggedDrawer?: () => void;
   onZoomImage: (target: LightboxImageTarget) => void;
   onGoUpload: () => void;
   onGoInbox: () => void;
@@ -74,6 +77,8 @@ export const ClosetCatalogView: React.FC<ClosetCatalogViewProps> = ({
   onSelectCategory,
   peekOriginals,
   onOpenItem,
+  onFlagItem,
+  onOpenFlaggedDrawer,
   onZoomImage,
   onGoUpload,
   onGoInbox,
@@ -85,6 +90,7 @@ export const ClosetCatalogView: React.FC<ClosetCatalogViewProps> = ({
     return fam ? { ...EMPTY_UNIFIED_FILTERS, itemFamilies: [fam] } : EMPTY_UNIFIED_FILTERS;
   });
   const [showArchived, setShowArchived] = useState<boolean>(false);
+  const [showFlaggedOnly, setShowFlaggedOnly] = useState<boolean>(false);
 
   const archivedSet = useMemo(() => new Set(archivedIds), [archivedIds]);
 
@@ -95,6 +101,10 @@ export const ClosetCatalogView: React.FC<ClosetCatalogViewProps> = ({
   const archivedClosetItems = useMemo(
     () => items.filter((i) => Boolean(i.archived) || archivedSet.has(i.id)),
     [items, archivedSet],
+  );
+  const flaggedClosetItems = useMemo(
+    () => activeClosetItems.filter((i) => Boolean(i.flagged)),
+    [activeClosetItems],
   );
 
   const scopePool = showArchived ? archivedClosetItems : activeClosetItems;
@@ -136,6 +146,7 @@ export const ClosetCatalogView: React.FC<ClosetCatalogViewProps> = ({
   const filteredItems = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return scopePool.filter((it) => {
+      if (showFlaggedOnly && !it.flagged) return false;
       if (!itemMatchesUnifiedFilters(it, filters, palette, anchorBuckets)) return false;
       if (q) {
         const styleLabels = Array.from(itemTaxonomyMap.stylesMap.get(it.id) ?? [])
@@ -145,12 +156,12 @@ export const ClosetCatalogView: React.FC<ClosetCatalogViewProps> = ({
           .map((id) => MICRO_CATEGORY_DEFINITIONS.find((d) => d.id === id)?.label ?? '')
           .join(' ');
         const hay =
-          `${it.name} ${it.category} ${it.subcategory} ${it.color} ${it.pattern} ${it.designer} ${it.size} ${it.material} ${it.notes ?? ''} ${styleLabels} ${microLabels}`.toLowerCase();
+          `${it.name} ${it.category} ${it.subcategory} ${it.color} ${it.pattern} ${it.designer} ${it.size} ${it.material} ${it.notes ?? ''} ${it.flagNote ?? ''} ${(it.flagReasons ?? []).join(' ')} ${styleLabels} ${microLabels}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
     });
-  }, [scopePool, filters, palette, anchorBuckets, itemTaxonomyMap, searchQuery]);
+  }, [scopePool, showFlaggedOnly, filters, palette, anchorBuckets, itemTaxonomyMap, searchQuery]);
 
   // Default hierarchical grouping: Category -> Subcategory -> Color
   const groupedHierarchy = useMemo(
@@ -159,7 +170,7 @@ export const ClosetCatalogView: React.FC<ClosetCatalogViewProps> = ({
   );
 
   const hasActiveFilters =
-    !isUnifiedFilterEmpty(filters) || showArchived || Boolean(searchQuery.trim());
+    !isUnifiedFilterEmpty(filters) || showArchived || showFlaggedOnly || Boolean(searchQuery.trim());
 
   const activeStyleObj =
     filters.styles.length > 0
@@ -174,6 +185,7 @@ export const ClosetCatalogView: React.FC<ClosetCatalogViewProps> = ({
     setFilters(EMPTY_UNIFIED_FILTERS);
     onSelectCategory('All');
     setShowArchived(false);
+    setShowFlaggedOnly(false);
     onChangeSearch('');
   };
 
@@ -204,6 +216,7 @@ export const ClosetCatalogView: React.FC<ClosetCatalogViewProps> = ({
       primaryActionLabel={`Open ${item.name}`}
       onPrimaryClick={onOpenItem}
       onZoomImage={onZoomImage}
+      onFlagItem={onFlagItem}
     />
   );
 
@@ -218,14 +231,45 @@ export const ClosetCatalogView: React.FC<ClosetCatalogViewProps> = ({
             setFilters(next);
             if (activeCategory !== 'All') onSelectCategory('All');
           }}
-          hasExtraActive={showArchived || Boolean(searchQuery.trim())}
+          hasExtraActive={showArchived || showFlaggedOnly || Boolean(searchQuery.trim())}
           onResetExtra={() => {
             setShowArchived(false);
+            setShowFlaggedOnly(false);
             onChangeSearch('');
             onSelectCategory('All');
           }}
           trailingActions={
             <>
+              {(flaggedClosetItems.length > 0 || showFlaggedOnly) && (
+                <button
+                  id="btn-filter-flagged-closet"
+                  type="button"
+                  onClick={() => setShowFlaggedOnly((v) => !v)}
+                  style={
+                    showFlaggedOnly
+                      ? {
+                          ...utilBtnStyle(true),
+                          borderColor: '#c5221f',
+                          background: '#fce8e6',
+                          color: '#b3261e',
+                        }
+                      : utilBtnStyle(false)
+                  }
+                >
+                  <Flag size={13} fill={showFlaggedOnly ? 'currentColor' : 'none'} />
+                  <span>Flagged ({flaggedClosetItems.length})</span>
+                </button>
+              )}
+              {flaggedClosetItems.length > 0 && onOpenFlaggedDrawer && (
+                <button
+                  type="button"
+                  onClick={onOpenFlaggedDrawer}
+                  style={utilBtnStyle(false)}
+                  title="Copy or manage flagged items list"
+                >
+                  <span>Fix List</span>
+                </button>
+              )}
               {pendingEmailsCount > 0 && (
                 <button
                   id="btn-hero-inbox"

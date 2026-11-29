@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Plus, Settings } from 'lucide-react';
+import { Flag, Plus, Settings } from 'lucide-react';
 import type { OwnerId, PrimaryView } from '../types';
 import { AppMark } from './AppMark';
 
@@ -9,6 +9,8 @@ interface TopBarProps {
   activeView: PrimaryView;
   onSelectView: (view: PrimaryView) => void;
   pendingEmailsCount: number;
+  flaggedCount?: number;
+  onOpenFlagged?: () => void;
   onOpenSettings: () => void;
   onAddClothing?: () => void;
   savedPulse?: boolean;
@@ -20,6 +22,8 @@ export const TopBar: React.FC<TopBarProps> = ({
   activeView,
   onSelectView,
   pendingEmailsCount,
+  flaggedCount = 0,
+  onOpenFlagged,
   onOpenSettings,
   onAddClothing,
   savedPulse = false,
@@ -43,6 +47,22 @@ export const TopBar: React.FC<TopBarProps> = ({
     { id: 'colors', label: 'Your Colors' },
     { id: 'trips', label: 'Trip Planner' },
   ];
+
+  const flaggedBtnStyle: React.CSSProperties = {
+    display: 'inline-flex',
+    alignItems: 'center',
+    gap: 5,
+    height: 32,
+    padding: '0 10px',
+    borderRadius: 999,
+    border: '1px solid #f5c2c0',
+    background: '#fce8e6',
+    color: '#c5221f',
+    fontSize: 12,
+    fontWeight: 700,
+    cursor: 'pointer',
+    flexShrink: 0,
+  };
 
   return (
     <>
@@ -88,6 +108,19 @@ export const TopBar: React.FC<TopBarProps> = ({
             </div>
 
             <div className="topbar__mobile-actions">
+              {onOpenFlagged && flaggedCount > 0 && (
+                <button
+                  id="btn-flagged-mobile"
+                  type="button"
+                  style={flaggedBtnStyle}
+                  onClick={onOpenFlagged}
+                  title="View flagged items to fix"
+                  aria-label={`View ${flaggedCount} flagged items`}
+                >
+                  <Flag size={13} fill="currentColor" />
+                  <span>{flaggedCount}</span>
+                </button>
+              )}
               {onAddClothing && (
                 <button
                   id="btn-add-mobile"
@@ -139,6 +172,19 @@ export const TopBar: React.FC<TopBarProps> = ({
             </nav>
 
             <div className="topbar__desktop-actions">
+              {onOpenFlagged && flaggedCount > 0 && (
+                <button
+                  id="btn-flagged-desktop"
+                  type="button"
+                  style={flaggedBtnStyle}
+                  onClick={onOpenFlagged}
+                  title="View flagged items to fix"
+                  aria-label={`View ${flaggedCount} flagged items`}
+                >
+                  <Flag size={13} fill="currentColor" />
+                  <span>Flagged ({flaggedCount})</span>
+                </button>
+              )}
               {onAddClothing && (
                 <button
                   id="btn-add-desktop"

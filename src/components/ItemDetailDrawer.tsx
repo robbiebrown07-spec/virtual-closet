@@ -2,8 +2,10 @@ import React, { useEffect, useRef, useState } from 'react';
 import {
   Archive,
   Camera,
+  Check,
   ChevronLeft,
   ChevronRight,
+  Flag,
   Heart,
   Maximize2,
   RefreshCw,
@@ -50,6 +52,7 @@ interface ItemDetailDrawerProps {
   onClose: () => void;
   onPrev?: () => void;
   onNext?: () => void;
+  onOpenFlagModal?: (item: ClosetItem) => void;
   onUpdate: (
     id: string,
     patch: Partial<ClosetItem> & { newPhotoDataUrl?: string; newLabelPhotoDataUrl?: string },
@@ -66,6 +69,7 @@ export const ItemDetailDrawer: React.FC<ItemDetailDrawerProps> = ({
   onClose,
   onPrev,
   onNext,
+  onOpenFlagModal,
   onUpdate,
   onRegenerate,
   onDelete,
@@ -225,6 +229,28 @@ export const ItemDetailDrawer: React.FC<ItemDetailDrawerProps> = ({
           </div>
 
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            {onOpenFlagModal && (
+              <button
+                id="btn-detail-flag"
+                type="button"
+                className="btn btn--sm"
+                onClick={() => onOpenFlagModal(item)}
+                title={item.flagged ? 'Edit flagged issue' : 'Flag incorrect item'}
+                aria-label={item.flagged ? 'Edit flagged issue' : 'Flag incorrect item'}
+                style={
+                  item.flagged
+                    ? { background: '#fce8e6', borderColor: '#f5c2c0', color: '#c5221f' }
+                    : undefined
+                }
+              >
+                <Flag
+                  size={14}
+                  fill={item.flagged ? '#c5221f' : 'none'}
+                  color={item.flagged ? '#c5221f' : 'currentColor'}
+                />
+                <span>{item.flagged ? 'Flagged' : 'Flag'}</span>
+              </button>
+            )}
             <button
               type="button"
               className="btn btn--sm"
@@ -250,6 +276,61 @@ export const ItemDetailDrawer: React.FC<ItemDetailDrawerProps> = ({
             </button>
           </div>
         </div>
+
+        {item.flagged && (
+          <div
+            style={{
+              margin: '12px 16px 0',
+              padding: '10px 12px',
+              borderRadius: 12,
+              background: '#fce8e6',
+              border: '1px solid #f5c2c0',
+              color: '#b3261e',
+              display: 'flex',
+              alignItems: 'flex-start',
+              justifyContent: 'space-between',
+              gap: 10,
+              flexWrap: 'wrap',
+            }}
+          >
+            <div style={{ minWidth: 0, flex: '1 1 180px', fontSize: 12.5, lineHeight: 1.45 }}>
+              <div style={{ fontWeight: 700 }}>
+                ⚑ Flagged Issue
+                {Array.isArray(item.flagReasons) && item.flagReasons.length > 0
+                  ? ` · ${item.flagReasons.join(', ')}`
+                  : ''}
+              </div>
+              {item.flagNote && <div style={{ marginTop: 2 }}>“{item.flagNote}”</div>}
+            </div>
+            <div style={{ display: 'flex', gap: 6, flexShrink: 0 }}>
+              {onOpenFlagModal && (
+                <button
+                  type="button"
+                  className="btn btn--sm"
+                  onClick={() => onOpenFlagModal(item)}
+                >
+                  Edit
+                </button>
+              )}
+              <button
+                type="button"
+                className="btn btn--sm"
+                style={{ color: '#137333', borderColor: '#ceead6', background: '#ffffff' }}
+                onClick={() =>
+                  void onUpdate(item.id, {
+                    flagged: false,
+                    flagReasons: [],
+                    flagNote: '',
+                    flaggedAt: '',
+                  })
+                }
+              >
+                <Check size={13} />
+                <span>Fixed</span>
+              </button>
+            </div>
+          </div>
+        )}
 
         <div className="detail-sheet__stage" style={{ position: 'relative' }}>
           {activeImgUrl && !imgBroken ? (

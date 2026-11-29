@@ -5,6 +5,7 @@ import {
   Bookmark,
   Check,
   CloudSun,
+  Flag,
   Layers,
   MapPin,
   Maximize2,
@@ -75,6 +76,7 @@ interface TryOn3DViewProps {
   onRejectOutfitSignature: (signature: string) => void;
   onDeleteOutfit: (id: string) => void;
   onOpenItem: (item: ClosetItem) => void;
+  onFlagItem?: (item: ClosetItem) => void;
   onZoomImage: (target: LightboxImageTarget) => void;
   onAddClothing?: () => void;
 }
@@ -117,7 +119,7 @@ const GARMENT_CUE_OPTIONS: Array<{ id: BuilderGarmentCue; label: string }> = [
 
 function tryonUrl(file: string): string {
   const base = import.meta.env.BASE_URL || '/';
-  return `${base.endsWith('/') ? base : `${base}/`}tryon/${file}?v=35`;
+  return `${base.endsWith('/') ? base : `${base}/`}tryon/${file}?v=36`;
 }
 
 const HERO_UPPER_URLS: Record<string, string> = {
@@ -329,6 +331,7 @@ export const TryOn3DView: React.FC<TryOn3DViewProps> = ({
   onRejectOutfitSignature,
   onDeleteOutfit,
   onOpenItem,
+  onFlagItem,
   onZoomImage,
   onAddClothing,
 }) => {
@@ -346,6 +349,7 @@ export const TryOn3DView: React.FC<TryOn3DViewProps> = ({
   const [slotSearch, setSlotSearch] = useState<string>('');
   const [mixerFilters, setMixerFilters] = useState<UnifiedFilterState>(EMPTY_UNIFIED_FILTERS);
   const [compatibleOnly, setCompatibleOnly] = useState<boolean>(false);
+  const [flaggedOnly, setFlaggedOnly] = useState<boolean>(false);
 
   // Step B: AI Suggestions
   const [suggestionSeed, setSuggestionSeed] = useState<number>(0);
@@ -4107,15 +4111,21 @@ export const TryOn3DView: React.FC<TryOn3DViewProps> = ({
     return ordered.map((label) => ({ label, count: counts.get(label) ?? 0 }));
   }, [activeFamilyDef, baseFilteredPool]);
 
+  const flaggedPoolCount = useMemo(
+    () => activeNonArchivedItems.filter((it) => Boolean(it.flagged)).length,
+    [activeNonArchivedItems],
+  );
+
   const displayedStepAItems = useMemo(() => {
     return baseFilteredPool.filter((it) => {
+      if (flaggedOnly && !it.flagged) return false;
       if (activeCategoryFamily === 'all') return true;
       const { familyId, subcategoryLabel } = classifyItemFamilyAndSub(it);
       if (familyId !== activeCategoryFamily) return false;
       if (activeSubcategory !== 'All' && subcategoryLabel !== activeSubcategory) return false;
       return true;
     });
-  }, [baseFilteredPool, activeCategoryFamily, activeSubcategory]);
+  }, [baseFilteredPool, flaggedOnly, activeCategoryFamily, activeSubcategory]);
 
   // Default hierarchical grouping: Category -> Subcategory -> Color
   const groupedStepAHierarchy = useMemo(
@@ -4996,6 +5006,25 @@ export const TryOn3DView: React.FC<TryOn3DViewProps> = ({
                             >
                               {item.name}
                             </span>
+                            {onFlagItem && (
+                              <button
+                                type="button"
+                                onClick={() => onFlagItem(item)}
+                                aria-label={`Flag issue with ${item.name}`}
+                                title={item.flagged ? 'Edit flagged issue' : 'Flag incorrect item'}
+                                style={{
+                                  border: 'none',
+                                  background: 'transparent',
+                                  color: item.flagged ? '#c5221f' : 'inherit',
+                                  opacity: item.flagged ? 1 : 0.78,
+                                  padding: 0,
+                                  display: 'inline-flex',
+                                  cursor: 'pointer',
+                                }}
+                              >
+                                <Flag size={12} fill={item.flagged ? 'currentColor' : 'none'} />
+                              </button>
+                            )}
                             <button
                               type="button"
                               onClick={() => onChangeSlots({ ...selectedSlots, [slot]: null })}
@@ -5270,6 +5299,21 @@ export const TryOn3DView: React.FC<TryOn3DViewProps> = ({
                           <span>{compatibleOnly ? 'Compatible Only' : 'Filter Compatible'}</span>
                         </button>
                       )}
+                      {(flaggedPoolCount > 0 || flaggedOnly) && (
+                        <button
+                          type="button"
+                          className="btn btn--sm"
+                          onClick={() => setFlaggedOnly((v) => !v)}
+                          style={
+                            flaggedOnly
+                              ? { background: '#fce8e6', borderColor: '#c5221f', color: '#b3261e' }
+                              : undefined
+                          }
+                        >
+                          <Flag size={13} fill={flaggedOnly ? 'currentColor' : 'none'} />
+                          <span>Flagged ({flaggedPoolCount})</span>
+                        </button>
+                      )}
                       {onAddClothing && (
                         <button
                           type="button"
@@ -5293,12 +5337,14 @@ export const TryOn3DView: React.FC<TryOn3DViewProps> = ({
                         activeCategoryFamily !== 'all' ||
                         activeSubcategory !== 'All' ||
                         compatibleOnly ||
+                        flaggedOnly ||
                         Boolean(slotSearch.trim())
                       }
                       onResetExtra={() => {
                         setActiveCategoryFamily('all');
                         setActiveSubcategory('All');
                         setCompatibleOnly(false);
+                        setFlaggedOnly(false);
                         setSlotSearch('');
                       }}
                     />
@@ -5392,6 +5438,7 @@ export const TryOn3DView: React.FC<TryOn3DViewProps> = ({
                                         primaryActionLabel={`Select ${it.name}`}
                                         onPrimaryClick={handleToggleItemSelection}
                                         onZoomImage={onZoomImage}
+                                        onFlagItem={onFlagItem}
                                       />
                                     );
                                   })}

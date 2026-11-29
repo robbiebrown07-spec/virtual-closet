@@ -68,6 +68,10 @@ export interface ClosetItem {
 
   favorite?: boolean;
   archived?: boolean;
+  flagged?: boolean;
+  flagReasons?: string[];
+  flagNote?: string;
+  flaggedAt?: string;
   createdAt: string;
   updatedAt: string;
 }

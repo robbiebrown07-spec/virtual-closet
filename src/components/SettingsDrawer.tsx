@@ -3,6 +3,7 @@ import {
   CheckCircle2,
   Copy,
   Download,
+  Flag,
   KeyRound,
   Link2,
   Pencil,
@@ -25,6 +26,8 @@ interface SettingsDrawerProps {
   onDisableSync: () => void;
   onSyncNow: () => Promise<void>;
   onSaveSyncGistToken: (token: string) => Promise<void>;
+  flaggedCount?: number;
+  onOpenFlagged?: () => void;
   showSamplesWhenNonEmpty: boolean;
   onToggleShowSamples: () => void;
   editMode: boolean;
@@ -46,6 +49,8 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
   onDisableSync,
   onSyncNow,
   onSaveSyncGistToken,
+  flaggedCount = 0,
+  onOpenFlagged,
   showSamplesWhenNonEmpty,
   onToggleShowSamples,
   editMode,
@@ -176,6 +181,24 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
               <Pencil size={14} />
               <span>{editMode ? 'Inline Copy Editing: ON' : 'Edit Headlines & Copy'}</span>
             </button>
+            {onOpenFlagged && (
+              <button
+                type="button"
+                className="btn btn--sm"
+                onClick={() => {
+                  onClose();
+                  onOpenFlagged();
+                }}
+                style={
+                  flaggedCount > 0
+                    ? { background: '#fce8e6', borderColor: '#f5c2c0', color: '#c5221f' }
+                    : undefined
+                }
+              >
+                <Flag size={14} fill={flaggedCount > 0 ? 'currentColor' : 'none'} />
+                <span>Flagged Items ({flaggedCount})</span>
+              </button>
+            )}
           </div>
 
           {/* Cross-Phone Household Sync (Robbie & Briar) */}

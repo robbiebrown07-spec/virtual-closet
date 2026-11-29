@@ -63,6 +63,8 @@ import { BestColorsView } from './components/BestColorsView';
 import { ImageLightboxModal, type LightboxImageTarget } from './components/ImageLightboxModal';
 import { InstallAppModal, type BeforeInstallPromptEvent } from './components/InstallAppModal';
 import { GeminiStylistBar } from './components/GeminiStylistBar';
+import { FlagItemModal } from './components/FlagItemModal';
+import { FlaggedItemsDrawer, type FlaggedEntry } from './components/FlaggedItemsDrawer';
 
 const BRIAR_SAMPLE_ITEMS: ClosetItem[] = [
   {
@@ -179,6 +181,11 @@ export const App: React.FC = () => {
   const [searchQuery, setSearchQuery] = useState(initialUrl.q);
   const [selectedItemId, setSelectedItemId] = useState<string | null>(initialUrl.itemId);
   const [zoomTarget, setZoomTarget] = useState<LightboxImageTarget | null>(null);
+  const [flagModalTarget, setFlagModalTarget] = useState<{
+    owner: OwnerId;
+    item: ClosetItem;
+  } | null>(null);
+  const [flaggedDrawerOpen, setFlaggedDrawerOpen] = useState(false);
 
   const [editMode, setEditMode] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -584,8 +591,24 @@ export const App: React.FC = () => {
     [activeOwner, scheduleCloudPush, triggerSavedIndicator],
   );
 
-  const handleUpdateItem = useCallback(
+  const allFlaggedEntries = useMemo<FlaggedEntry[]>(() => {
+    const out: FlaggedEntry[] = [];
+    for (const ow of ['robbie', 'briar'] as const) {
+      const base = store.items.filter((it) => (it.owner ?? 'robbie') === ow);
+      const merged = mergeItemsWithOverlay(base, addedByOwner[ow], overlay.owners[ow]);
+      const archSet = new Set(overlay.owners[ow].archivedIds);
+      for (const it of merged) {
+        if (!it.archived && !archSet.has(it.id) && it.flagged) {
+          out.push({ owner: ow, item: it });
+        }
+      }
+    }
+    return out;
+  }, [store.items, addedByOwner, overlay.owners]);
+
+  const handleUpdateItemForOwner = useCallback(
     async (
+      targetOwner: OwnerId,
       id: string,
       patch: Partial<ClosetItem> & { newPhotoDataUrl?: string; newLabelPhotoDataUrl?: string },
     ) => {
@@ -593,12 +616,12 @@ export const App: React.FC = () => {
         ...prev,
         owners: {
           ...prev.owners,
-          [activeOwner]: {
-            ...prev.owners[activeOwner],
+          [targetOwner]: {
+            ...prev.owners[targetOwner],
             itemPatches: {
-              ...prev.owners[activeOwner].itemPatches,
+              ...prev.owners[targetOwner].itemPatches,
               [id]: {
-                ...(prev.owners[activeOwner].itemPatches[id] ?? {}),
+                ...(prev.owners[targetOwner].itemPatches[id] ?? {}),
                 ...patch,
                 updatedAt: new Date().toISOString(),
               },
@@ -607,21 +630,29 @@ export const App: React.FC = () => {
         },
       }));
 
-      if (activeOwner === 'robbie') {
-        try {
-          const { item } = await updateClosetItem(id, patch);
-          setStore((prev) => ({
-            ...prev,
-            items: prev.items.some((x) => x.id === item.id)
-              ? prev.items.map((x) => (x.id === item.id ? item : x))
-              : [item, ...prev.items],
-          }));
-        } catch {
-          // local overlay already persisted
-        }
+      try {
+        const { item } = await updateClosetItem(id, patch);
+        setStore((prev) => ({
+          ...prev,
+          items: prev.items.some((x) => x.id === item.id)
+            ? prev.items.map((x) => (x.id === item.id ? item : x))
+            : [item, ...prev.items],
+        }));
+      } catch {
+        // local overlay already persisted & synced
       }
     },
-    [activeOwner, updateOverlay],
+    [updateOverlay],
+  );
+
+  const handleUpdateItem = useCallback(
+    async (
+      id: string,
+      patch: Partial<ClosetItem> & { newPhotoDataUrl?: string; newLabelPhotoDataUrl?: string },
+    ) => {
+      await handleUpdateItemForOwner(activeOwner, id, patch);
+    },
+    [activeOwner, handleUpdateItemForOwner],
   );
 
   const handleToggleArchive = useCallback(
@@ -800,6 +831,8 @@ export const App: React.FC = () => {
         activeView={activeView}
         onSelectView={setActiveView}
         pendingEmailsCount={pendingEmails.length}
+        flaggedCount={allFlaggedEntries.length}
+        onOpenFlagged={() => setFlaggedDrawerOpen(true)}
         onOpenSettings={() => setSettingsOpen(true)}
         onAddClothing={() => setActiveView('upload')}
         savedPulse={savedPulse}
@@ -831,6 +864,8 @@ export const App: React.FC = () => {
               copyOverrides={store.copyOverrides}
               onSaveCopyOverride={handleSaveCopyOverride}
               onOpenItem={(it) => setSelectedItemId(it.id)}
+              onFlagItem={(it) => setFlagModalTarget({ owner: activeOwner, item: it })}
+              onOpenFlaggedDrawer={() => setFlaggedDrawerOpen(true)}
               onZoomImage={setZoomTarget}
               onGoUpload={() => setActiveView('upload')}
               onGoInbox={() => setActiveView('inbox')}
@@ -916,6 +951,7 @@ export const App: React.FC = () => {
                 }))
               }
               onOpenItem={(it) => setSelectedItemId(it.id)}
+              onFlagItem={(it) => setFlagModalTarget({ owner: activeOwner, item: it })}
               onZoomImage={setZoomTarget}
               onAddClothing={() => setActiveView('upload')}
             />
@@ -1244,6 +1280,7 @@ export const App: React.FC = () => {
               ? () => setSelectedItemId(displayedItems[selectedIdx + 1].id)
               : undefined
           }
+          onOpenFlagModal={(it) => setFlagModalTarget({ owner: activeOwner, item: it })}
           onUpdate={handleUpdateItem}
           onRegenerate={handleRegenerateItem}
           onDelete={handleDeleteItem}
@@ -1287,6 +1324,8 @@ export const App: React.FC = () => {
             setSyncConfig(nextCfg);
             await runFullSyncNow(nextCfg);
           }}
+          flaggedCount={allFlaggedEntries.length}
+          onOpenFlagged={() => setFlaggedDrawerOpen(true)}
           showSamplesWhenNonEmpty={showSamplesWhenNonEmpty}
           onToggleShowSamples={() => setShowSamplesWhenNonEmpty((v) => !v)}
           editMode={editMode}
@@ -1302,6 +1341,48 @@ export const App: React.FC = () => {
             setStore(res.store);
           }}
           onClose={() => setSettingsOpen(false)}
+        />
+      )}
+
+      {flaggedDrawerOpen && (
+        <FlaggedItemsDrawer
+          entries={allFlaggedEntries}
+          onEditFlag={(owner, item) => setFlagModalTarget({ owner, item })}
+          onEditItemDetails={(owner, item) => {
+            setFlaggedDrawerOpen(false);
+            if (owner !== activeOwner) setActiveOwner(owner);
+            setSelectedItemId(item.id);
+          }}
+          onResolveFlag={(owner, itemId) =>
+            handleUpdateItemForOwner(owner, itemId, {
+              flagged: false,
+              flagReasons: [],
+              flagNote: '',
+              flaggedAt: '',
+            })
+          }
+          onClose={() => setFlaggedDrawerOpen(false)}
+        />
+      )}
+
+      {flagModalTarget && (
+        <FlagItemModal
+          item={flagModalTarget.item}
+          onSaveFlag={async ({ flagged, flagReasons, flagNote }) => {
+            await handleUpdateItemForOwner(flagModalTarget.owner, flagModalTarget.item.id, {
+              flagged,
+              flagReasons,
+              flagNote,
+              flaggedAt: flagged ? new Date().toISOString() : '',
+            });
+          }}
+          onEditItemDetails={(it) => {
+            if (flagModalTarget.owner !== activeOwner) {
+              setActiveOwner(flagModalTarget.owner);
+            }
+            setSelectedItemId(it.id);
+          }}
+          onClose={() => setFlagModalTarget(null)}
         />
       )}
 

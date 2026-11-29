@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Heart, Maximize2 } from 'lucide-react';
+import { Flag, Heart, Maximize2 } from 'lucide-react';
 import type { ClosetItem } from '../types';
 import { inferItemStyles, STYLE_DEFINITIONS } from '../lib/style-taxonomy';
 import type { LightboxImageTarget } from './ImageLightboxModal';
@@ -13,6 +13,7 @@ interface GarmentCardProps {
   primaryActionLabel?: string;
   onPrimaryClick: (item: ClosetItem) => void;
   onZoomImage: (target: LightboxImageTarget) => void;
+  onFlagItem?: (item: ClosetItem) => void;
 }
 
 export const GarmentCard: React.FC<GarmentCardProps> = ({
@@ -23,6 +24,7 @@ export const GarmentCard: React.FC<GarmentCardProps> = ({
   primaryActionLabel,
   onPrimaryClick,
   onZoomImage,
+  onFlagItem,
 }) => {
   const [imgBroken, setImgBroken] = useState(false);
 
@@ -40,12 +42,23 @@ export const GarmentCard: React.FC<GarmentCardProps> = ({
   }, [item, activeFilterStyles]);
 
   const designerLabel = item.designer && item.designer !== 'Unknown' ? item.designer : '';
+  const isFlagged = Boolean(item.flagged);
+  const flagSummary = useMemo(() => {
+    if (!isFlagged) return '';
+    const reasons = Array.isArray(item.flagReasons) ? item.flagReasons.join(', ') : '';
+    const note = item.flagNote?.trim() ?? '';
+    if (reasons && note) return `${reasons}: ${note}`;
+    return note || reasons || 'Flagged for review';
+  }, [isFlagged, item.flagReasons, item.flagNote]);
 
   return (
     <article
       id={`card-${item.id}`}
       className={`garment-card ${isSelected ? 'is-selected' : ''}`}
-      style={{ position: 'relative' }}
+      style={{
+        position: 'relative',
+        ...(isFlagged && !isSelected ? { borderColor: '#f28b82' } : {}),
+      }}
     >
       <div className="garment-card__stage" style={{ padding: 0 }}>
         <button
@@ -103,6 +116,28 @@ export const GarmentCard: React.FC<GarmentCardProps> = ({
           </span>
         )}
 
+        {isFlagged && !isSelected && (
+          <span
+            style={{
+              position: 'absolute',
+              top: 10,
+              left: 10,
+              zIndex: 2,
+              padding: '3px 8px',
+              borderRadius: 999,
+              background: '#fce8e6',
+              border: '1px solid #f5c2c0',
+              color: '#b3261e',
+              fontSize: 10.5,
+              fontWeight: 700,
+              whiteSpace: 'nowrap',
+              pointerEvents: 'none',
+            }}
+          >
+            Flagged
+          </span>
+        )}
+
         {item.favorite && (
           <span
             style={{
@@ -115,6 +150,36 @@ export const GarmentCard: React.FC<GarmentCardProps> = ({
           >
             <Heart size={15} fill="currentColor" />
           </span>
+        )}
+
+        {onFlagItem && (
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              onFlagItem(item);
+            }}
+            aria-label={isFlagged ? `Edit flag on ${item.name}` : `Flag issue with ${item.name}`}
+            title={isFlagged ? `Flagged: ${flagSummary}` : 'Flag incorrect item'}
+            style={{
+              position: 'absolute',
+              bottom: 10,
+              left: 10,
+              width: 32,
+              height: 32,
+              borderRadius: '50%',
+              border: isFlagged ? '1px solid #c5221f' : '1px solid var(--line-strong)',
+              background: isFlagged ? '#fce8e6' : 'rgba(255, 255, 255, 0.94)',
+              color: isFlagged ? '#c5221f' : '#5f6368',
+              display: 'inline-flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              boxShadow: '0 1px 4px rgba(0,0,0,0.08)',
+              cursor: 'pointer',
+            }}
+          >
+            <Flag size={13} fill={isFlagged ? 'currentColor' : 'none'} />
+          </button>
         )}
 
         {showImg && (
@@ -192,6 +257,26 @@ export const GarmentCard: React.FC<GarmentCardProps> = ({
             <span className="garment-card__style-pill">{primaryStyleLabel}</span>
           )}
         </div>
+
+        {isFlagged && (
+          <div
+            title={flagSummary}
+            style={{
+              marginTop: 6,
+              padding: '3px 7px',
+              borderRadius: 6,
+              background: '#fce8e6',
+              color: '#b3261e',
+              fontSize: 11,
+              fontWeight: 600,
+              overflow: 'hidden',
+              textOverflow: 'ellipsis',
+              whiteSpace: 'nowrap',
+            }}
+          >
+            ⚑ {flagSummary}
+          </div>
+        )}
       </button>
     </article>
   );
