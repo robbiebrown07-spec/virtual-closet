@@ -10,6 +10,7 @@ export interface SavedOutfit {
   slots: Record<string, string | null>;
   fit: 'slim' | 'tailored' | 'relaxed';
   createdAt: string;
+  updatedAt?: string;
 }
 
 export interface TripDailyForecast {
@@ -55,12 +56,16 @@ export interface PackingTrip {
   itemIds: string[];
   packedIds: string[];
   createdAt: string;
+  updatedAt?: string;
 }
 
 export interface OwnerOverlayState {
   itemPatches: Record<string, Partial<ClosetItem>>;
   deletedIds: string[];
   archivedIds: string[];
+  archivedStamps?: Record<string, { archived: boolean; updatedAt: string }>;
+  deletedOutfitIds?: string[];
+  deletedTripIds?: string[];
   emailStatuses: Record<string, EmailApprovalStatus>;
   savedOutfits: SavedOutfit[];
   rejectedOutfitSignatures: string[];
@@ -69,6 +74,7 @@ export interface OwnerOverlayState {
   activeSlots: Record<string, string | null>;
   fit: 'slim' | 'tailored' | 'relaxed';
   notes: string;
+  updatedAt?: string;
 }
 
 export interface PersistentAppOverlay {

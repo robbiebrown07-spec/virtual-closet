@@ -37,6 +37,18 @@ import {
   type OutfitOccasion,
   type PersistentAppOverlay,
 } from './lib/persistence';
+import {
+  consumePairingHashFromUrl,
+  createFreshCloudSyncConfig,
+  loadCloudSyncConfig,
+  mergeRemoteIntoLocalState,
+  pullHouseholdSync,
+  pushHouseholdSync,
+  saveCloudSyncConfig,
+  subscribeHouseholdLiveSync,
+  type CloudSyncConfig,
+  type SyncedHouseholdDoc,
+} from './lib/cloud-sync';
 import { LoadingMark } from './components/AppMark';
 import { TopBar } from './components/TopBar';
 import { ClosetCatalogView } from './components/ClosetCatalogView';
@@ -124,20 +136,32 @@ function readUrlState(fallbackOverlay: PersistentAppOverlay): {
 }
 
 export const App: React.FC = () => {
+  const pairedFromHash = useMemo(() => consumePairingHashFromUrl(), []);
   const initialOverlay = useMemo(() => loadSyncOverlay(), []);
   const initialUrl = useMemo(() => readUrlState(initialOverlay), [initialOverlay]);
 
   const [loading, setLoading] = useState(true);
-  const [overlay, setOverlay] = useState<PersistentAppOverlay>({
-    ...initialOverlay,
-    activeOwner: initialUrl.owner,
-    activeView: initialUrl.view,
+  const [overlay, setOverlay] = useState<PersistentAppOverlay>(() => {
+    const startOverlay: PersistentAppOverlay = {
+      ...initialOverlay,
+      activeOwner: pairedFromHash?.targetOwner ?? initialUrl.owner,
+      activeView: initialUrl.view,
+    };
+    if (pairedFromHash?.targetOwner) {
+      saveSyncOverlay(startOverlay);
+    }
+    return startOverlay;
   });
   const [addedByOwner, setAddedByOwner] = useState<Record<OwnerId, ClosetItem[]>>({
     robbie: [],
     briar: [],
   });
   const [savedPulse, setSavedPulse] = useState(false);
+  const [syncConfig, setSyncConfig] = useState<CloudSyncConfig | null>(
+    () => pairedFromHash?.config ?? loadCloudSyncConfig(),
+  );
+  const [syncBusy, setSyncBusy] = useState(false);
+  const [syncError, setSyncError] = useState<string | null>(null);
 
   const [store, setStore] = useState<ClosetStoreData>({
     schemaVersion: 1,
@@ -196,6 +220,16 @@ export const App: React.FC = () => {
 
   const searchInputRef = useRef<HTMLInputElement | null>(null);
   const pulseTimerRef = useRef<number | null>(null);
+  const syncDebounceRef = useRef<number | null>(null);
+  const overlayRef = useRef(overlay);
+  const addedRef = useRef(addedByOwner);
+  const syncCfgRef = useRef(syncConfig);
+
+  useEffect(() => {
+    overlayRef.current = overlay;
+    addedRef.current = addedByOwner;
+    syncCfgRef.current = syncConfig;
+  }, [overlay, addedByOwner, syncConfig]);
 
   const triggerSavedIndicator = useCallback(() => {
     setSavedPulse(true);
@@ -203,16 +237,138 @@ export const App: React.FC = () => {
     pulseTimerRef.current = window.setTimeout(() => setSavedPulse(false), 1800);
   }, []);
 
+  const scheduleCloudPush = useCallback((nextOverlayArg?: PersistentAppOverlay, nextAddedArg?: Record<OwnerId, ClosetItem[]>) => {
+    const cfg = syncCfgRef.current;
+    if (!cfg?.enabled) return;
+    if (syncDebounceRef.current) window.clearTimeout(syncDebounceRef.current);
+    syncDebounceRef.current = window.setTimeout(() => {
+      const activeCfg = syncCfgRef.current;
+      if (!activeCfg?.enabled) return;
+      void pushHouseholdSync({
+        config: activeCfg,
+        overlay: nextOverlayArg ?? overlayRef.current,
+        addedByOwner: nextAddedArg ?? addedRef.current,
+      })
+        .then(({ updatedConfig }) => {
+          syncCfgRef.current = updatedConfig;
+          setSyncConfig(updatedConfig);
+          setSyncError(null);
+        })
+        .catch((err: unknown) => {
+          setSyncError(err instanceof Error ? err.message : 'Sync failed');
+        });
+    }, 650);
+  }, []);
+
+  const applyRemoteHouseholdDocs = useCallback((docs: SyncedHouseholdDoc[]) => {
+    if (docs.length === 0) return;
+    let curOverlay = overlayRef.current;
+    let curAdded = addedRef.current;
+    for (const doc of docs) {
+      const merged = mergeRemoteIntoLocalState({
+        localOverlay: curOverlay,
+        localAdded: curAdded,
+        remoteDoc: doc,
+      });
+      curOverlay = merged.nextOverlay;
+      curAdded = merged.nextAdded;
+    }
+    overlayRef.current = curOverlay;
+    addedRef.current = curAdded;
+    saveSyncOverlay(curOverlay);
+    void saveOwnerAddedItems('robbie', curAdded.robbie);
+    void saveOwnerAddedItems('briar', curAdded.briar);
+    setOverlay(curOverlay);
+    setAddedByOwner(curAdded);
+  }, []);
+
+  const syncInFlightRef = useRef<Promise<void> | null>(null);
+
+  const runFullSyncNow = useCallback(
+    async (cfgOverride?: CloudSyncConfig, forcePush = false) => {
+      if (syncInFlightRef.current && !cfgOverride && !forcePush) {
+        await syncInFlightRef.current;
+        return;
+      }
+      if (syncInFlightRef.current) {
+        await syncInFlightRef.current.catch(() => undefined);
+      }
+      const cfg = cfgOverride ?? syncCfgRef.current;
+      if (!cfg?.enabled) return;
+      const job = (async () => {
+        setSyncBusy(true);
+        try {
+          const { docs, latestRelayAgeSec } = await pullHouseholdSync(cfg);
+          if (docs.length > 0) {
+            applyRemoteHouseholdDocs(docs);
+          }
+          if (
+            forcePush ||
+            docs.length === 0 ||
+            latestRelayAgeSec === null ||
+            latestRelayAgeSec > 21_600 ||
+            Boolean(cfgOverride)
+          ) {
+            const { updatedConfig } = await pushHouseholdSync({
+              config: cfg,
+              overlay: overlayRef.current,
+              addedByOwner: addedRef.current,
+            });
+            syncCfgRef.current = updatedConfig;
+            setSyncConfig(updatedConfig);
+          } else {
+            const stamped = { ...cfg, lastSyncedAt: new Date().toISOString() };
+            saveCloudSyncConfig(stamped);
+            syncCfgRef.current = stamped;
+            setSyncConfig(stamped);
+          }
+          setSyncError(null);
+          triggerSavedIndicator();
+        } catch (err: unknown) {
+          setSyncError(err instanceof Error ? err.message : 'Could not reach sync service');
+        } finally {
+          setSyncBusy(false);
+        }
+      })();
+      syncInFlightRef.current = job;
+      try {
+        await job;
+      } finally {
+        if (syncInFlightRef.current === job) {
+          syncInFlightRef.current = null;
+        }
+      }
+    },
+    [applyRemoteHouseholdDocs, triggerSavedIndicator],
+  );
+
   const updateOverlay = useCallback(
-    (updater: (prev: PersistentAppOverlay) => PersistentAppOverlay) => {
+    (updater: (prev: PersistentAppOverlay) => PersistentAppOverlay, syncRemote = true) => {
       setOverlay((prev) => {
-        const next = updater(prev);
+        const rawNext = updater(prev);
+        const nowIso = new Date().toISOString();
+        const touchedOwner = rawNext.activeOwner;
+        const next: PersistentAppOverlay = {
+          ...rawNext,
+          updatedAt: nowIso,
+          owners: {
+            ...rawNext.owners,
+            [touchedOwner]: {
+              ...rawNext.owners[touchedOwner],
+              updatedAt: nowIso,
+            },
+          },
+        };
+        overlayRef.current = next;
         saveSyncOverlay(next);
+        if (syncRemote) {
+          scheduleCloudPush(next);
+        }
         return next;
       });
       triggerSavedIndicator();
     },
-    [triggerSavedIndicator],
+    [scheduleCloudPush, triggerSavedIndicator],
   );
 
   useEffect(() => {
@@ -227,10 +383,51 @@ export const App: React.FC = () => {
           setSeedItems(res.seedItems);
           setHealth(res.health);
         }
-        setAddedByOwner({ robbie: robbieAdded, briar: briarAdded });
+        const initialAdded = { robbie: robbieAdded, briar: briarAdded };
+        addedRef.current = initialAdded;
+        setAddedByOwner(initialAdded);
       })
       .finally(() => setLoading(false));
   }, []);
+
+  const syncEnabled = Boolean(syncConfig?.enabled);
+  const syncTopic = syncConfig?.topic ?? '';
+  const syncAesKey = syncConfig?.aesKeyB64 ?? '';
+  const syncDeviceId = syncConfig?.deviceId ?? '';
+
+  useEffect(() => {
+    if (loading || !syncEnabled || !syncTopic || !syncAesKey) return;
+    void runFullSyncNow();
+    const sseCfg: CloudSyncConfig = {
+      enabled: true,
+      deviceId: syncDeviceId,
+      topic: syncTopic,
+      aesKeyB64: syncAesKey,
+    };
+    const unsub = subscribeHouseholdLiveSync(sseCfg, (remoteDoc) => {
+      applyRemoteHouseholdDocs([remoteDoc]);
+      triggerSavedIndicator();
+    });
+    const onVis = () => {
+      if (document.visibilityState === 'visible') {
+        void runFullSyncNow();
+      }
+    };
+    document.addEventListener('visibilitychange', onVis);
+    return () => {
+      unsub();
+      document.removeEventListener('visibilitychange', onVis);
+    };
+  }, [
+    loading,
+    syncEnabled,
+    syncTopic,
+    syncAesKey,
+    syncDeviceId,
+    applyRemoteHouseholdDocs,
+    runFullSyncNow,
+    triggerSavedIndicator,
+  ]);
 
   const activeOwner = overlay.activeOwner;
   const activeView = overlay.activeView;
@@ -376,12 +573,15 @@ export const App: React.FC = () => {
       setAddedByOwner((prev) => {
         const nextList = [item, ...prev[activeOwner].filter((x) => x.id !== item.id)];
         void saveOwnerAddedItems(activeOwner, nextList);
-        return { ...prev, [activeOwner]: nextList };
+        const nextMap = { ...prev, [activeOwner]: nextList };
+        addedRef.current = nextMap;
+        scheduleCloudPush(undefined, nextMap);
+        return nextMap;
       });
       setHealth(nextHealth);
       triggerSavedIndicator();
     },
-    [activeOwner, triggerSavedIndicator],
+    [activeOwner, scheduleCloudPush, triggerSavedIndicator],
   );
 
   const handleUpdateItem = useCallback(
@@ -428,7 +628,12 @@ export const App: React.FC = () => {
     (id: string) => {
       updateOverlay((prev) => {
         const curr = prev.owners[activeOwner].archivedIds;
-        const nextArch = curr.includes(id) ? curr.filter((x) => x !== id) : [...curr, id];
+        const willArchive = !curr.includes(id);
+        const nextArch = willArchive ? [...curr, id] : curr.filter((x) => x !== id);
+        const nextStamps = {
+          ...(prev.owners[activeOwner].archivedStamps ?? {}),
+          [id]: { archived: willArchive, updatedAt: new Date().toISOString() },
+        };
         return {
           ...prev,
           owners: {
@@ -436,6 +641,7 @@ export const App: React.FC = () => {
             [activeOwner]: {
               ...prev.owners[activeOwner],
               archivedIds: nextArch,
+              archivedStamps: nextStamps,
             },
           },
         };
@@ -519,11 +725,14 @@ export const App: React.FC = () => {
     setAddedByOwner((prev) => {
       const next = [fallbackItem, ...prev[activeOwner]];
       void saveOwnerAddedItems(activeOwner, next);
-      return { ...prev, [activeOwner]: next };
+      const nextMap = { ...prev, [activeOwner]: next };
+      addedRef.current = nextMap;
+      scheduleCloudPush(undefined, nextMap);
+      return nextMap;
     });
     setSelectedItemId(fallbackItem.id);
     triggerSavedIndicator();
-  }, [activeOwner, activeCategory, triggerSavedIndicator]);
+  }, [activeOwner, activeCategory, scheduleCloudPush, triggerSavedIndicator]);
 
   const handleTryOnItem = useCallback(
     (item: ClosetItem) => {
@@ -663,28 +872,32 @@ export const App: React.FC = () => {
                 occasion: OutfitOccasion,
                 slotsOverride?: Record<string, string | null>,
               ) =>
-                updateOverlay((prev) => ({
-                  ...prev,
-                  owners: {
-                    ...prev.owners,
-                    [activeOwner]: {
-                      ...prev.owners[activeOwner],
-                      savedOutfits: [
-                        {
-                          id: `outfit-${Date.now()}`,
-                          name,
-                          occasion,
-                          slots: slotsOverride
-                            ? { ...slotsOverride }
-                            : prev.owners[activeOwner].activeSlots,
-                          fit: prev.owners[activeOwner].fit,
-                          createdAt: new Date().toISOString(),
-                        },
-                        ...prev.owners[activeOwner].savedOutfits,
-                      ],
+                updateOverlay((prev) => {
+                  const nowIso = new Date().toISOString();
+                  return {
+                    ...prev,
+                    owners: {
+                      ...prev.owners,
+                      [activeOwner]: {
+                        ...prev.owners[activeOwner],
+                        savedOutfits: [
+                          {
+                            id: `outfit-${Date.now()}`,
+                            name,
+                            occasion,
+                            slots: slotsOverride
+                              ? { ...slotsOverride }
+                              : prev.owners[activeOwner].activeSlots,
+                            fit: prev.owners[activeOwner].fit,
+                            createdAt: nowIso,
+                            updatedAt: nowIso,
+                          },
+                          ...prev.owners[activeOwner].savedOutfits,
+                        ],
+                      },
                     },
-                  },
-                }))
+                  };
+                })
               }
               onRejectOutfitSignature={handleRejectOutfitSignature}
               onDeleteOutfit={(id: string) =>
@@ -695,6 +908,9 @@ export const App: React.FC = () => {
                     [activeOwner]: {
                       ...prev.owners[activeOwner],
                       savedOutfits: prev.owners[activeOwner].savedOutfits.filter((o) => o.id !== id),
+                      deletedOutfitIds: Array.from(
+                        new Set([...(prev.owners[activeOwner].deletedOutfitIds ?? []), id]),
+                      ),
                     },
                   },
                 }))
@@ -728,13 +944,33 @@ export const App: React.FC = () => {
               palette={activePalette}
               trips={ownerState.trips}
               onChangeTrips={(nextTrips) =>
-                updateOverlay((prev) => ({
-                  ...prev,
-                  owners: {
-                    ...prev.owners,
-                    [activeOwner]: { ...prev.owners[activeOwner], trips: nextTrips },
-                  },
-                }))
+                updateOverlay((prev) => {
+                  const nowIso = new Date().toISOString();
+                  const prevTrips = prev.owners[activeOwner].trips;
+                  const nextIdSet = new Set(nextTrips.map((t) => t.id));
+                  const removedIds = prevTrips
+                    .map((t) => t.id)
+                    .filter((tid) => !nextIdSet.has(tid));
+                  const prevById = new Map(prevTrips.map((t) => [t.id, t]));
+                  const stampedTrips = nextTrips.map((t) => {
+                    const old = prevById.get(t.id);
+                    const changed = !old || JSON.stringify(old) !== JSON.stringify(t);
+                    return changed ? { ...t, updatedAt: nowIso } : t;
+                  });
+                  return {
+                    ...prev,
+                    owners: {
+                      ...prev.owners,
+                      [activeOwner]: {
+                        ...prev.owners[activeOwner],
+                        trips: stampedTrips,
+                        deletedTripIds: Array.from(
+                          new Set([...(prev.owners[activeOwner].deletedTripIds ?? []), ...removedIds]),
+                        ),
+                      },
+                    },
+                  };
+                })
               }
               onOpenItem={(it) => setSelectedItemId(it.id)}
               onZoomImage={setZoomTarget}
@@ -754,6 +990,12 @@ export const App: React.FC = () => {
                   const found = displayedItems.find((x) => x.id === id);
                   const sl = found ? classifyTryOnSlot(found) : null;
                   if (found && sl) nextSlots[sl] = found.id;
+                }
+                if (nextSlots.top) {
+                  const topFound = displayedItems.find((x) => x.id === nextSlots.top);
+                  if (isDressOrOnePiece(topFound)) {
+                    nextSlots.bottom = null;
+                  }
                 }
                 updateOverlay((prev) => ({
                   ...prev,
@@ -870,41 +1112,51 @@ export const App: React.FC = () => {
           openSignal={geminiOpenSignal}
           queuedPrompt={geminiQueuedPrompt}
           onWearOutfitSlots={(nextSlots) => {
+            const safeSlots = { ...nextSlots };
+            if (safeSlots.top) {
+              const topFound = displayedItems.find((x) => x.id === safeSlots.top);
+              if (isDressOrOnePiece(topFound)) safeSlots.bottom = null;
+            }
             updateOverlay((prev) => ({
               ...prev,
               activeView: 'tryon',
               owners: {
                 ...prev.owners,
-                [activeOwner]: { ...prev.owners[activeOwner], activeSlots: { ...nextSlots } },
+                [activeOwner]: { ...prev.owners[activeOwner], activeSlots: safeSlots },
               },
             }));
             setGeminiOpen(false);
           }}
           onSaveOutfitPackage={(name, occasion, slots) =>
-            updateOverlay((prev) => ({
-              ...prev,
-              owners: {
-                ...prev.owners,
-                [activeOwner]: {
-                  ...prev.owners[activeOwner],
-                  savedOutfits: [
-                    {
-                      id: `outfit-${Date.now()}`,
-                      name,
-                      occasion,
-                      slots: { ...slots },
-                      fit: prev.owners[activeOwner].fit,
-                      createdAt: new Date().toISOString(),
-                    },
-                    ...prev.owners[activeOwner].savedOutfits,
-                  ],
+            updateOverlay((prev) => {
+              const nowIso = new Date().toISOString();
+              return {
+                ...prev,
+                owners: {
+                  ...prev.owners,
+                  [activeOwner]: {
+                    ...prev.owners[activeOwner],
+                    savedOutfits: [
+                      {
+                        id: `outfit-${Date.now()}`,
+                        name,
+                        occasion,
+                        slots: { ...slots },
+                        fit: prev.owners[activeOwner].fit,
+                        createdAt: nowIso,
+                        updatedAt: nowIso,
+                      },
+                      ...prev.owners[activeOwner].savedOutfits,
+                    ],
+                  },
                 },
-              },
-            }))
+              };
+            })
           }
           onRejectOutfitSignature={handleRejectOutfitSignature}
           onAddOutfitToSuitcase={(title, itemIds) =>
             updateOverlay((prev) => {
+              const nowIso = new Date().toISOString();
               const curTrips = prev.owners[activeOwner].trips;
               const first = curTrips[0] ?? {
                 id: `suitcase-${Date.now()}`,
@@ -915,6 +1167,7 @@ export const App: React.FC = () => {
                 outfits: [],
                 itemIds: [],
                 packedIds: [],
+                createdAt: nowIso,
               };
               const mergedIds = Array.from(new Set([...first.itemIds, ...itemIds]));
               const existingOutfits = Array.isArray(first.outfits) ? [...first.outfits] : [];
@@ -941,6 +1194,7 @@ export const App: React.FC = () => {
                 itemIds: mergedIds,
                 outfits: existingOutfits,
                 outfitsNeeded: nextOutfitsNeeded,
+                updatedAt: nowIso,
               };
               return {
                 ...prev,
@@ -1000,6 +1254,39 @@ export const App: React.FC = () => {
         <SettingsDrawer
           health={health}
           store={store}
+          syncConfig={syncConfig}
+          syncBusy={syncBusy}
+          syncError={syncError}
+          onEnableSync={async () => {
+            const cfg = syncConfig
+              ? { ...syncConfig, enabled: true }
+              : createFreshCloudSyncConfig();
+            saveCloudSyncConfig(cfg);
+            setSyncConfig(cfg);
+            await runFullSyncNow(cfg);
+            return syncCfgRef.current ?? cfg;
+          }}
+          onDisableSync={() => {
+            if (!syncConfig) return;
+            const paused = { ...syncConfig, enabled: false };
+            saveCloudSyncConfig(paused);
+            setSyncConfig(paused);
+          }}
+          onSyncNow={async () => {
+            await runFullSyncNow(undefined, true);
+          }}
+          onSaveSyncGistToken={async (token) => {
+            const base = syncConfig ?? createFreshCloudSyncConfig();
+            const nextCfg: CloudSyncConfig = {
+              ...base,
+              enabled: true,
+              gistToken: token,
+              gistId: undefined,
+            };
+            saveCloudSyncConfig(nextCfg);
+            setSyncConfig(nextCfg);
+            await runFullSyncNow(nextCfg);
+          }}
           showSamplesWhenNonEmpty={showSamplesWhenNonEmpty}
           onToggleShowSamples={() => setShowSamplesWhenNonEmpty((v) => !v)}
           editMode={editMode}

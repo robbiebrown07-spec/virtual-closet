@@ -404,14 +404,22 @@ export function runLocalStylistSearch(
 
   // Weather & temperature detection
   let targetWeather: 'Warm' | 'Mild' | 'Cold' = 'Mild';
-  const tempFMatch = q.match(/(\d{2})\s*°?\s*f\b/);
+  const tempFMatch = q.match(/(\d{2,3})\s*°?\s*f\b/);
   const tempCMatch = q.match(/(-?\d{1,2})\s*°?\s*c\b/);
+  const bareDegMatch = q.match(/(-?\d{1,3})\s*(?:°|degrees?\b)/);
   if (tempFMatch) {
     const tf = parseInt(tempFMatch[1], 10);
     targetWeather = tf >= 73 ? 'Warm' : tf <= 54 ? 'Cold' : 'Mild';
   } else if (tempCMatch) {
     const tc = parseInt(tempCMatch[1], 10);
     targetWeather = tc >= 23 ? 'Warm' : tc <= 12 ? 'Cold' : 'Mild';
+  } else if (bareDegMatch) {
+    const tv = parseInt(bareDegMatch[1], 10);
+    if (payload.owner === 'briar') {
+      targetWeather = tv >= 23 ? 'Warm' : tv <= 12 ? 'Cold' : 'Mild';
+    } else {
+      targetWeather = tv >= 73 ? 'Warm' : tv <= 54 ? 'Cold' : 'Mild';
+    }
   } else if (/\bwarm|hot|summer|sunny|humid|beach|pool|tropical|july|august\b/.test(q)) {
     targetWeather = 'Warm';
   } else if (/\bcold|winter|chilly|freezing|snow|ski|december|january|february|brisk|coat\b/.test(q)) {

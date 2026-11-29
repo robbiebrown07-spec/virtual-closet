@@ -117,7 +117,7 @@ const GARMENT_CUE_OPTIONS: Array<{ id: BuilderGarmentCue; label: string }> = [
 
 function tryonUrl(file: string): string {
   const base = import.meta.env.BASE_URL || '/';
-  return `${base.endsWith('/') ? base : `${base}/`}tryon/${file}?v=33`;
+  return `${base.endsWith('/') ? base : `${base}/`}tryon/${file}?v=34`;
 }
 
 const HERO_UPPER_URLS: Record<string, string> = {
@@ -1061,7 +1061,11 @@ export const TryOn3DView: React.FC<TryOn3DViewProps> = ({
             ? itemsById.get(effectiveAvatarSlots.hat)
             : undefined;
 
-          const compositeBriarFitted = async (file: string, box: BriarBox) => {
+          const compositeBriarFitted = async (
+            file: string,
+            box: BriarBox,
+            clipArmsUnderOuter = false,
+          ) => {
             const sp = await getNativeSpriteData(tryonUrl(`briar_items/${file}`));
             if (!sp || cancelled) return;
             const [x0, y0, bw, bh] = box;
@@ -1078,6 +1082,7 @@ export const TryOn3DView: React.FC<TryOn3DViewProps> = ({
               for (let dx = 0; dx < cols; dx++) {
                 const wx = x0 + dx;
                 if (wx < 0 || wx >= W2) continue;
+                if (clipArmsUnderOuter && wy < 710 && (wx < 548 || wx > 732)) continue;
                 const si = (rowSrc + dx) * 4;
                 const a = d[si + 3] / 255;
                 if (a <= 0.004) continue;
@@ -1099,6 +1104,7 @@ export const TryOn3DView: React.FC<TryOn3DViewProps> = ({
           const compositeBriarShape = async (
             shapeKey: string,
             rgb: [number, number, number],
+            clipArmsUnderOuter = false,
           ) => {
             const meta = BRIAR_SHAPE_META[shapeKey];
             if (!meta) return;
@@ -1120,6 +1126,7 @@ export const TryOn3DView: React.FC<TryOn3DViewProps> = ({
               for (let dx = 0; dx < cols; dx++) {
                 const wx = x0 + dx;
                 if (wx < 0 || wx >= W2) continue;
+                if (clipArmsUnderOuter && wy < 710 && (wx < 548 || wx > 732)) continue;
                 const ti = (rowTop + dx) * 4;
                 const bi = (rowBot + dx) * 4;
                 const a = d[ti + 3] / 255;
@@ -1220,18 +1227,24 @@ export const TryOn3DView: React.FC<TryOn3DViewProps> = ({
             }
           };
 
+          const outShapeKey = outIt
+            ? (BRIAR_FITTED_ITEMS[outIt.id]?.shape ?? pickBriarShapeKey(outIt, 'outer'))
+            : null;
+          const hasSleevedOuter = Boolean(outIt && outShapeKey !== 'vest');
+
           const renderGarmentSlot = async (
             item: ClosetItem,
             slot: 'top' | 'outer' | 'bottom' | 'belt' | 'neckwear' | 'hat',
           ) => {
+            const clipArms = slot === 'top' && hasSleevedOuter;
             const fitted = BRIAR_FITTED_ITEMS[item.id];
             if (fitted) {
-              await compositeBriarFitted(fitted.file, fitted.box);
+              await compositeBriarFitted(fitted.file, fitted.box, clipArms);
               return;
             }
             const sw = await getGarmentSwatch(item);
             const key = pickBriarShapeKey(item, slot);
-            await compositeBriarShape(key, sw.rgb);
+            await compositeBriarShape(key, sw.rgb, clipArms);
           };
 
           const wearingDress = isDressOrOnePiece(topIt);
@@ -1249,10 +1262,11 @@ export const TryOn3DView: React.FC<TryOn3DViewProps> = ({
           const tuckTopIntoBottom = Boolean(
             topIt &&
               effectiveBot &&
-              topShapeKey === 'tank' &&
-              (botShapeKey === 'miniskirt' ||
-                botShapeKey === 'midiskirt' ||
-                botShapeKey === 'wide_pants'),
+              (hasSleevedOuter ||
+                (topShapeKey === 'tank' &&
+                  (botShapeKey === 'miniskirt' ||
+                    botShapeKey === 'midiskirt' ||
+                    botShapeKey === 'wide_pants'))),
           );
 
           if (shoesIt && shoesUnderBottom) {

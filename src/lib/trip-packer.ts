@@ -1,6 +1,7 @@
-import type { ClosetItem } from '../types';
+import type { ClosetItem, OwnerId } from '../types';
 import {
   classifyTryOnSlot,
+  isDressOrOnePiece,
   matchItemToPalette,
   type OwnerColorPalette,
   type TryOnSlotKey,
@@ -31,6 +32,7 @@ export interface PackerDirectives {
   wantsPackLight: boolean;
   wantsBestColors: boolean;
   wantsLayered: boolean;
+  wantsDresses: boolean;
   preferredShades: string[];
   preferredColorWords: string[];
   excludedColorWords: string[];
@@ -41,6 +43,7 @@ export interface PackerDirectives {
   noSneakers: boolean;
   noBlazer: boolean;
   noTie: boolean;
+  noDresses: boolean;
   promptClimate: ResolvedClimate | null;
 }
 
@@ -119,7 +122,7 @@ const SIMPLE_COLOR_TOKENS = [
   'yellow',
 ];
 
-export function parsePackerDirectives(rawPrompt: string): PackerDirectives {
+export function parsePackerDirectives(rawPrompt: string, owner: OwnerId = 'robbie'): PackerDirectives {
   const q = rawPrompt.trim().toLowerCase();
 
   const excludedColorWords: string[] = [];
@@ -145,12 +148,12 @@ export function parsePackerDirectives(rawPrompt: string): PackerDirectives {
       q,
     );
   const wantsDressy =
-    /\b(dressy|dressier|sharp|elevated|dinner|date\s*night|tailored|formal|suit|business|smart|polished|blazer)\b/.test(
+    /\b(dressy|dressier|sharp|elevated|dinner|date\s*night|tailored|formal|suit|business|smart|polished|blazer|cocktail)\b/.test(
       q,
     );
   const wantsActive = /\b(golf|sport|sporty|active|athletic|tennis|hike|outdoor|course)\b/.test(q);
   const wantsPatternMix =
-    /\b(mix\s*patterns?|pattern\s*mix|pattern\s*play|patterns|patterned|eclectic|stripes?\s+and\s+checks?|plaid|tartan|gingham|bold)\b/.test(
+    /\b(mix\s*patterns?|pattern\s*mix|pattern\s*play|patterns|patterned|eclectic|stripes?\s+and\s+checks?|plaid|tartan|gingham|floral|bold)\b/.test(
       q,
     );
   const wantsPackLight =
@@ -158,10 +161,29 @@ export function parsePackerDirectives(rawPrompt: string): PackerDirectives {
       q,
     );
   const wantsBestColors = /\b(best\s*colors?|flattering|my\s*palette|compliment)\b/.test(q);
-  const wantsLayered = /\b(layer|layers|layered|layering|jacket|sweater|cardigan)\b/.test(q);
+  const wantsLayered = /\b(layer|layers|layered|layering|jacket|sweater|cardigan|coat)\b/.test(q);
+  const noDresses = /\b(no|without|avoid|skip)\s+(dresses|dress|jumpsuits?|rompers?)\b/.test(q);
+  const wantsDresses =
+    !noDresses && /\b(dress|dresses|gown|jumpsuit|jumpsuits|romper|one[-\s]?piece)\b/.test(q);
 
   let promptClimate: ResolvedClimate | null = null;
-  if (/\b(hot|warm|summer|humid|beach|tropical|pool|sunny|80s|75)\b/.test(q)) {
+  const expC = q.match(/(-?\d{1,2})\s*°?\s*c\b/);
+  const expF = q.match(/(\d{2,3})\s*°?\s*f\b/);
+  const bareDeg = q.match(/(-?\d{1,3})\s*(?:°|degrees?\b)/);
+  if (expC) {
+    const tc = parseInt(expC[1], 10);
+    promptClimate = tc >= 23 ? 'Warm' : tc <= 12 ? 'Cold' : 'Mild';
+  } else if (expF) {
+    const tf = parseInt(expF[1], 10);
+    promptClimate = tf >= 73 ? 'Warm' : tf <= 54 ? 'Cold' : 'Mild';
+  } else if (bareDeg) {
+    const tv = parseInt(bareDeg[1], 10);
+    if (owner === 'briar') {
+      promptClimate = tv >= 23 ? 'Warm' : tv <= 12 ? 'Cold' : 'Mild';
+    } else {
+      promptClimate = tv >= 73 ? 'Warm' : tv <= 54 ? 'Cold' : 'Mild';
+    }
+  } else if (/\b(hot|warm|summer|humid|beach|tropical|pool|sunny|80s|75)\b/.test(q)) {
     promptClimate = 'Warm';
   } else if (/\b(cold|winter|chilly|freezing|snow|ski|brisk|40s|30s)\b/.test(q)) {
     promptClimate = 'Cold';
@@ -186,6 +208,7 @@ export function parsePackerDirectives(rawPrompt: string): PackerDirectives {
   if (/\bcorduroy\b/.test(q)) preferredMaterials.push('corduroy');
   if (/\b(flannel)\b/.test(q)) preferredMaterials.push('flannel');
   if (/\b(oxford)\b/.test(q)) preferredMaterials.push('oxford');
+  if (/\b(silk|satin)\b/.test(q)) preferredMaterials.push('silk');
 
   return {
     rawPrompt: rawPrompt.trim(),
@@ -196,6 +219,7 @@ export function parsePackerDirectives(rawPrompt: string): PackerDirectives {
     wantsPackLight,
     wantsBestColors,
     wantsLayered,
+    wantsDresses,
     preferredShades: Array.from(preferredShades),
     preferredColorWords,
     excludedColorWords,
@@ -206,6 +230,7 @@ export function parsePackerDirectives(rawPrompt: string): PackerDirectives {
     noSneakers: /\b(no|without|avoid|skip)\s+sneakers\b/.test(q),
     noBlazer: /\b(no|without|avoid|skip)\s+(blazer|suit|jacket)s?\b/.test(q),
     noTie: /\b(no|without|avoid|skip)\s+(a\s+)?ties?\b/.test(q),
+    noDresses,
     promptClimate,
   };
 }
@@ -279,6 +304,16 @@ function canLayerOverTop(top: ClosetItem, outer: ClosetItem): boolean {
   return true;
 }
 
+function canLayerOverDress(dress: ClosetItem, outer: ClosetItem): boolean {
+  const dTxt = `${dress.subcategory} ${dress.name} ${dress.material}`.toLowerCase();
+  const oTxt = `${outer.subcategory} ${outer.name}`.toLowerCase();
+  // Skip hoodies, sweatshirts, and athletic layers over dresses/jumpsuits
+  if (/hoodie|sweatshirt|athletic|running|fleece/.test(oTxt)) return false;
+  // Skip pullover crewnecks/quarter-zips over formal evening gowns
+  if (isPulloverKnit(outer) && /gown|cocktail|formal|evening|halter/.test(dTxt)) return false;
+  return true;
+}
+
 function isBottomWarmOnly(bottom: ClosetItem): boolean {
   const txt = `${bottom.subcategory} ${bottom.name}`.toLowerCase();
   return /\bshorts\b|swim|trunk/.test(txt);
@@ -293,7 +328,8 @@ function itemPassesHardExclusions(item: ClosetItem, dir: PackerDirectives): bool
   if (dir.noJeans && /jean|denim/.test(txt)) return false;
   if (dir.noSneakers && /sneaker|running/.test(txt)) return false;
   if (dir.noBlazer && /blazer|suit|sport coat/.test(txt)) return false;
-  if (dir.noTie && classifyTryOnSlot(item) === 'neckwear') return false;
+  if (dir.noTie && classifyTryOnSlot(item) === 'neckwear' && /tie/.test(txt)) return false;
+  if (dir.noDresses && isDressOrOnePiece(item)) return false;
   return true;
 }
 
@@ -313,12 +349,15 @@ function scoreItemForTrip(
   const itemForms = inferItemFormalities(item);
   const itemShades = inferItemColorShades(item);
   const itemStyles = inferItemStyles(item);
+  const isDress = isDressOrOnePiece(item);
 
   // 1. Climate scoring
   if (climate === 'Warm') {
     if (itemSeasons.includes('warm')) score += 24;
-    if (/linen|polo|short-sleeve|shorts|t-shirt|tee|breathable|mesh/.test(txt)) score += 16;
-    if (/heavy|parka|topcoat|flannel|corduroy|fair isle|tweed|glove|beanie|scarf/.test(txt)) {
+    if (/linen|polo|short-sleeve|sleeveless|tank|cami|sundress|romper|mini dress|midi dress|skirt|shorts|t-shirt|tee|sandal|flat|breathable|mesh/.test(txt)) {
+      score += 16;
+    }
+    if (/heavy|parka|topcoat|flannel|corduroy|fair isle|tweed|glove|beanie|wool scarf|cashmere scarf/.test(txt)) {
       score -= 48;
     }
     if (slot === 'outer' && /sweater|cashmere|wool/.test(txt) && !dir.wantsLayered) {
@@ -326,21 +365,21 @@ function scoreItemForTrip(
     }
   } else if (climate === 'Cold') {
     if (itemSeasons.includes('cold')) score += 24;
-    if (/cashmere|wool|merino|donegal|flannel|corduroy|sweater|quarter-zip|coat|jacket|blazer|chino|jean|boot/.test(txt)) {
+    if (/cashmere|wool|merino|donegal|flannel|corduroy|sweater|cardigan|turtleneck|quarter-zip|coat|jacket|blazer|chino|jean|trouser|boot/.test(txt)) {
       score += 16;
     }
-    if (/\bshorts\b|swim|trunk|sandal|slide/.test(txt)) score -= 65;
-    if (/linen|short-sleeve/.test(txt)) score -= 22;
+    if (/\bshorts\b|romper|swim|trunk|bikini|sandal|slide/.test(txt)) score -= 65;
+    if (/linen|short-sleeve|sleeveless|strapless|halter/.test(txt)) score -= 22;
   } else {
     // Mild
     if (itemSeasons.includes('mild') || itemSeasons.includes('year-round')) score += 18;
-    if (/oxford|polo|t-shirt|quarter-zip|sweater|blazer|jacket|chino|jean|sneaker|loafer/.test(txt)) {
+    if (/oxford|polo|blouse|t-shirt|quarter-zip|sweater|cardigan|blazer|jacket|dress|jumpsuit|skirt|chino|jean|trouser|sneaker|loafer|flat|ankle boot/.test(txt)) {
       score += 14;
     }
-    if (/swim|trunk|sandal|slide|heavy parka|glove|beanie/.test(txt)) score -= 45;
+    if (/swim|trunk|bikini|slide|heavy parka|glove|beanie/.test(txt)) score -= 45;
   }
 
-  if (hasPrecip && /rain|water|shell|nylon|jacket|coat|boot|leather sneaker/.test(txt)) {
+  if (hasPrecip && /rain|water|shell|nylon|trench|jacket|coat|boot|leather sneaker/.test(txt)) {
     score += 12;
   }
 
@@ -355,37 +394,40 @@ function scoreItemForTrip(
 
   if (effVibe === 'Relaxed') {
     if (itemForms.includes('Casual')) score += 20;
-    if (/t-shirt|tee|polo|hoodie|quarter-zip|sweater|chino|jean|shorts|sneaker|stretch|soft|knit/.test(txt)) {
+    if (/t-shirt|tee|polo|hoodie|cardigan|quarter-zip|sweater|sundress|romper|chino|jean|shorts|skirt|sneaker|flat|sandal|stretch|soft|knit/.test(txt)) {
       score += 18;
     }
-    if (/suit|necktie|bow tie|formal|dress shoe/.test(txt)) score -= 42;
+    if (/suit|necktie|bow tie|gown|cocktail|formal|dress shoe|stiletto/.test(txt)) score -= 42;
     if (/dress shirt|blazer/.test(txt) && !dir.wantsDressy) score -= 18;
   } else if (effVibe === 'Smart Casual') {
     if (itemForms.includes('Smart Casual')) score += 24;
-    if (/oxford|polo|dress shirt|cashmere|merino|donegal|quarter-zip|blazer|chino|trouser|dark.*jean|loafer|leather sneaker/.test(txt)) {
+    if (/oxford|polo|blouse|dress shirt|midi dress|maxi dress|wrap dress|jumpsuit|skirt|cashmere|merino|donegal|cardigan|quarter-zip|blazer|chino|trouser|dark.*jean|loafer|flat|heel|ankle boot|leather sneaker/.test(txt)) {
       score += 18;
     }
-    if (/hoodie|graphic|running|swim|athletic|nyrr|marathon/.test(txt)) score -= 35;
+    if (/hoodie|graphic|running|swim|bikini|pajama|athletic|nyrr|marathon/.test(txt)) score -= 35;
   } else if (effVibe === 'Business / Formal') {
     if (itemForms.includes('Business / Formal') || itemForms.includes('Smart Casual')) score += 26;
-    if (/suit|blazer|dress shirt|oxford|trouser|chino|dress shoe|loafer|necktie|belt/.test(txt)) {
+    if (/suit|blazer|blouse|dress shirt|oxford|sheath|midi dress|maxi dress|gown|jumpsuit|trouser|chino|pencil skirt|dress shoe|heel|pointed|loafer|necktie|scarf|belt/.test(txt)) {
       score += 22;
     }
-    if (/\bshorts\b|hoodie|t-shirt|tee|swim|sandal|slide|graphic/.test(txt)) score -= 50;
+    if (/\bshorts\b|romper|pajama|hoodie|t-shirt|tee|swim|bikini|sandal|slide|graphic/.test(txt)) score -= 50;
   } else if (effVibe === 'Active / Golf') {
     if (itemForms.includes('Active') || itemStyles.includes('country-club')) score += 26;
-    if (/polo|performance|quarter-zip|stretch|chino|shorts|sneaker|cap|golf|peter millar|holderness|macade/.test(txt)) {
+    if (/polo|performance|quarter-zip|stretch|chino|shorts|skort|legging|sneaker|cap|golf|peter millar|holderness|macade/.test(txt)) {
       score += 24;
     }
-    if (/suit|blazer|dress shirt|necktie|loafer|dress shoe/.test(txt)) score -= 42;
+    if (/suit|blazer|dress shirt|gown|maxi dress|necktie|loafer|heel|dress shoe/.test(txt)) score -= 42;
   } else {
     // Mixed (versatile smart-casual + casual pieces that dress up or down!)
     if (itemForms.includes('Smart Casual')) score += 18;
     if (itemForms.includes('Casual')) score += 14;
-    if (/swim|marathon|nyrr|bow tie/.test(txt)) score -= 28;
+    if (/swim|bikini|pajama|marathon|nyrr|bow tie/.test(txt)) score -= 28;
   }
 
   // 3. User Natural-Language Directives
+  if (dir.wantsDresses && isDress) {
+    score += 32;
+  }
   if (dir.preferredShades.length > 0) {
     if (dir.preferredShades.some((s) => itemShades.includes(s))) {
       score += 34;
@@ -451,6 +493,8 @@ function areColorsHarmonious(a: ClosetItem, b: ClosetItem): number {
 
 /**
  * Generates all valid, stylish Mix & Match outfit permutations from the items currently in a suitcase!
+ * Supports BOTH separates (top + bottom + optional layer + shoes) AND standalone/layered Dresses & Jumpsuits
+ * (NEVER pairing a dress/jumpsuit/romper with pants/shorts/skirts!).
  */
 export function generateSuitcasePermutations(params: {
   suitcaseItems: ClosetItem[];
@@ -486,10 +530,13 @@ export function generateSuitcasePermutations(params: {
     if (sl) bySlot[sl].push(it);
   }
 
-  // Build valid upper-body combos: (top only), (pullover knit only), or (top + outer layered)
+  const dresses = bySlot.top.filter((t) => isDressOrOnePiece(t));
+  const separatesTops = bySlot.top.filter((t) => !isDressOrOnePiece(t));
+
+  // Build valid upper-body combos for SEPARATES ONLY: (top only), (pullover knit only), or (top + outer layered)
   const uppers: Array<{ top: ClosetItem | null; outer: ClosetItem | null; layered: boolean }> = [];
 
-  for (const t of bySlot.top) {
+  for (const t of separatesTops) {
     if (climate !== 'Cold' || bySlot.outer.length === 0) {
       uppers.push({ top: t, outer: null, layered: false });
     }
@@ -500,12 +547,15 @@ export function generateSuitcasePermutations(params: {
     }
   }
   for (const o of bySlot.outer) {
-    if (isPulloverKnit(o) || bySlot.top.length === 0) {
+    if (isPulloverKnit(o) || separatesTops.length === 0) {
       uppers.push({ top: null, outer: o, layered: false });
     }
   }
 
-  if (uppers.length === 0 || bySlot.bottom.length === 0) {
+  const canBuildSeparates = uppers.length > 0 && bySlot.bottom.length > 0;
+  const canBuildDresses = dresses.length > 0;
+
+  if (!canBuildSeparates && !canBuildDresses) {
     return [];
   }
 
@@ -515,189 +565,339 @@ export function generateSuitcasePermutations(params: {
   const rawPerms: OutfitPermutation[] = [];
   const seenSigs = new Set<string>();
 
-  for (const up of uppers) {
-    for (const bot of bySlot.bottom) {
-      // Skip winter wool coats/heavy sweaters with shorts unless explicitly layered coastal crewneck
-      const botIsShorts = isBottomWarmOnly(bot);
-      if (botIsShorts && up.outer) {
-        const oTxt = `${up.outer.subcategory} ${up.outer.name}`.toLowerCase();
-        if (/blazer|suit|coat|parka|tweed|flannel/.test(oTxt)) continue;
-      }
-      // Skip formal suit jacket with athletic shorts or ripped casual shorts
-      if (up.outer && /suit/.test(`${up.outer.subcategory} ${up.outer.name}`.toLowerCase())) {
-        const bTxt = `${bot.subcategory} ${bot.name}`.toLowerCase();
-        if (/jean|short|swim/.test(bTxt)) continue;
-      }
+  if (canBuildSeparates) {
+    for (const up of uppers) {
+      for (const bot of bySlot.bottom) {
+        // Skip winter wool coats/heavy sweaters with shorts unless explicitly layered coastal crewneck
+        const botIsShorts = isBottomWarmOnly(bot);
+        if (botIsShorts && up.outer) {
+          const oTxt = `${up.outer.subcategory} ${up.outer.name}`.toLowerCase();
+          if (/blazer|suit|coat|parka|tweed|flannel/.test(oTxt)) continue;
+        }
+        // Skip formal suit jacket with athletic shorts or ripped casual shorts
+        if (up.outer && /suit/.test(`${up.outer.subcategory} ${up.outer.name}`.toLowerCase())) {
+          const bTxt = `${bot.subcategory} ${bot.name}`.toLowerCase();
+          if (/jean|short|swim/.test(bTxt)) continue;
+        }
 
-      for (const sh of shoeOptions) {
-        if (sh) {
-          const shTxt = `${sh.subcategory} ${sh.name}`.toLowerCase();
-          if (botIsShorts && /dress|oxford|derby|boot/.test(shTxt)) continue;
-          if (
-            up.outer &&
-            /suit|blazer/.test(`${up.outer.subcategory} ${up.outer.name}`.toLowerCase()) &&
-            /slide|sandal|flip|running/.test(shTxt)
-          ) {
-            continue;
+        for (const sh of shoeOptions) {
+          if (sh) {
+            const shTxt = `${sh.subcategory} ${sh.name}`.toLowerCase();
+            if (botIsShorts && /dress|oxford|derby|boot/.test(shTxt)) continue;
+            if (
+              up.outer &&
+              /suit|blazer/.test(`${up.outer.subcategory} ${up.outer.name}`.toLowerCase()) &&
+              /slide|sandal|flip|running/.test(shTxt)
+            ) {
+              continue;
+            }
           }
-        }
 
-        const corePieces = [up.top, up.outer, bot, sh].filter((x): x is ClosetItem => Boolean(x));
+          const corePieces = [up.top, up.outer, bot, sh].filter((x): x is ClosetItem => Boolean(x));
 
-        // Attach best matching accessories from suitcase
-        const slots: Partial<Record<TryOnSlotKey, string>> = {};
-        if (up.top) slots.top = up.top.id;
-        if (up.outer) slots.outer = up.outer.id;
-        slots.bottom = bot.id;
-        if (sh) slots.shoes = sh.id;
+          // Attach best matching accessories from suitcase
+          const slots: Partial<Record<TryOnSlotKey, string>> = {};
+          if (up.top) slots.top = up.top.id;
+          if (up.outer) slots.outer = up.outer.id;
+          slots.bottom = bot.id;
+          if (sh) slots.shoes = sh.id;
 
-        if (bySlot.belt.length > 0 && !botIsShorts) {
-          const shColor = (sh?.color ?? '').toLowerCase();
-          const matchedBelt =
-            bySlot.belt.find((bl) =>
-              shColor.includes('black')
-                ? bl.color.toLowerCase().includes('black')
-                : !bl.color.toLowerCase().includes('black'),
-            ) ?? bySlot.belt[0];
-          slots.belt = matchedBelt.id;
-        }
-        if (bySlot.watch.length > 0) {
-          slots.watch = bySlot.watch[0].id;
-        }
-        if (bySlot.eyewear.length > 0 && climate === 'Warm') {
-          slots.eyewear = bySlot.eyewear[0].id;
-        }
-        if (
-          bySlot.neckwear.length > 0 &&
-          up.outer &&
-          /suit|blazer/.test(`${up.outer.subcategory} ${up.outer.name}`.toLowerCase()) &&
-          (vibe === 'Business / Formal' || dir.wantsDressy) &&
-          !dir.noTie
-        ) {
-          slots.neckwear = bySlot.neckwear[0].id;
-        }
-        if (bySlot.hat.length > 0 && climate === 'Cold') {
-          const beanie = bySlot.hat.find((h) => h.subcategory.toLowerCase().includes('beanie'));
-          if (beanie) slots.hat = beanie.id;
-        }
+          if (bySlot.belt.length > 0 && !botIsShorts) {
+            const shColor = (sh?.color ?? '').toLowerCase();
+            const matchedBelt =
+              bySlot.belt.find((bl) =>
+                shColor.includes('black')
+                  ? bl.color.toLowerCase().includes('black')
+                  : !bl.color.toLowerCase().includes('black'),
+              ) ?? bySlot.belt[0];
+            slots.belt = matchedBelt.id;
+          }
+          if (bySlot.watch.length > 0) {
+            slots.watch = bySlot.watch[0].id;
+          }
+          if (bySlot.eyewear.length > 0 && climate === 'Warm') {
+            slots.eyewear = bySlot.eyewear[0].id;
+          }
+          if (bySlot.neckwear.length > 0 && !dir.noTie) {
+            const scarf = bySlot.neckwear.find((n) => /scarf/i.test(`${n.subcategory} ${n.name}`));
+            const tie = bySlot.neckwear.find((n) => !/scarf/i.test(`${n.subcategory} ${n.name}`));
+            if (
+              tie &&
+              up.outer &&
+              /suit|blazer/.test(`${up.outer.subcategory} ${up.outer.name}`.toLowerCase()) &&
+              (vibe === 'Business / Formal' || dir.wantsDressy)
+            ) {
+              slots.neckwear = tie.id;
+            } else if (scarf && climate !== 'Warm' && up.layered) {
+              slots.neckwear = scarf.id;
+            }
+          }
+          if (bySlot.hat.length > 0 && climate === 'Cold') {
+            const beanie = bySlot.hat.find((h) => h.subcategory.toLowerCase().includes('beanie'));
+            if (beanie) slots.hat = beanie.id;
+          }
 
-        const coreSig = `${up.top?.id ?? '-'}+${up.outer?.id ?? '-'}+${bot.id}+${sh?.id ?? '-'}`;
-        if (seenSigs.has(coreSig)) continue;
-        seenSigs.add(coreSig);
+          const coreSig = `${up.top?.id ?? '-'}+${up.outer?.id ?? '-'}+${bot.id}+${sh?.id ?? '-'}`;
+          if (seenSigs.has(coreSig)) continue;
+          seenSigs.add(coreSig);
 
-        // Score the permutation!
-        let sc = 55;
-        const primaryUpper = up.outer ?? up.top!;
-        sc += areColorsHarmonious(primaryUpper, bot);
-        if (up.top && up.outer) {
-          sc += areColorsHarmonious(up.top, up.outer);
-        }
-        if (sh) {
-          sc += Math.round(areColorsHarmonious(bot, sh) * 0.5);
-        }
+          // Score the permutation!
+          let sc = 55;
+          const primaryUpper = up.outer ?? up.top!;
+          sc += areColorsHarmonious(primaryUpper, bot);
+          if (up.top && up.outer) {
+            sc += areColorsHarmonious(up.top, up.outer);
+          }
+          if (sh) {
+            sc += Math.round(areColorsHarmonious(bot, sh) * 0.5);
+          }
 
-        // Pattern scoring (supports both classic balance AND "mix patterns"!)
-        const patPieces = corePieces.filter(isPatternedItem);
-        const patKinds = new Set(patPieces.map(getPatternScaleKind));
-        let isPatternMix = false;
-        if (patPieces.length === 2 && patKinds.size === 2) {
-          isPatternMix = true;
-          sc += dir.wantsPatternMix ? 28 : 6;
-        } else if (patPieces.length === 1) {
-          sc += dir.wantsPatternMix ? 10 : 12;
-        } else if (patPieces.length >= 3) {
-          sc -= 22;
-        }
+          // Pattern scoring (supports both classic balance AND "mix patterns"!)
+          const patPieces = corePieces.filter(isPatternedItem);
+          const patKinds = new Set(patPieces.map(getPatternScaleKind));
+          let isPatternMix = false;
+          if (patPieces.length === 2 && patKinds.size === 2) {
+            isPatternMix = true;
+            sc += dir.wantsPatternMix ? 28 : 6;
+          } else if (patPieces.length === 1) {
+            sc += dir.wantsPatternMix ? 10 : 12;
+          } else if (patPieces.length >= 3) {
+            sc -= 22;
+          }
 
-        // Preferred color boost across outfit
-        if (dir.preferredShades.length > 0) {
-          const hasPrefColor = corePieces.some((p) =>
-            inferItemColorShades(p).some((s) => dir.preferredShades.includes(s)),
+          // Preferred color boost across outfit
+          if (dir.preferredShades.length > 0) {
+            const hasPrefColor = corePieces.some((p) =>
+              inferItemColorShades(p).some((s) => dir.preferredShades.includes(s)),
+            );
+            if (hasPrefColor) sc += 22;
+          }
+
+          // Best colors bonus
+          const bestCount = corePieces.filter(
+            (p) => matchItemToPalette(p, palette)?.isStrongMatch,
+          ).length;
+          sc += bestCount * (dir.wantsBestColors ? 8 : 4);
+
+          // Climate alignment
+          let weatherFit: ResolvedClimate = 'Mild';
+          if (botIsShorts || (!up.layered && up.top && /linen|short-sleeve|sleeveless|tank|polo|tee|t-shirt/.test(`${up.top.subcategory} ${up.top.name}`.toLowerCase()))) {
+            weatherFit = up.layered ? 'Mild' : 'Warm';
+          }
+          if (up.layered && up.outer && /coat|cashmere|wool|flannel|tweed|fair isle/.test(`${up.outer.subcategory} ${up.outer.name} ${up.outer.material}`.toLowerCase())) {
+            weatherFit = 'Cold';
+          }
+          if (weatherFit === climate) sc += 14;
+          if (climate === 'Cold' && up.layered) sc += 12;
+          if (climate === 'Warm' && !up.layered) sc += 12;
+          if (dir.wantsLayered && up.layered) sc += 16;
+
+          // Classify tags
+          const tags: OutfitPermutation['tags'] = [];
+          if (up.layered) tags.push('Layered');
+          if (isPatternMix) tags.push('Pattern Mix');
+
+          const allForms = new Set(corePieces.flatMap(inferItemFormalities));
+          const hasBlazerOrSuit = Boolean(
+            up.outer && /blazer|suit|sport coat/.test(`${up.outer.subcategory} ${up.outer.name}`.toLowerCase()),
           );
-          if (hasPrefColor) sc += 22;
+          if (hasBlazerOrSuit && slots.neckwear) {
+            tags.push('Formal');
+          } else if (hasBlazerOrSuit || allForms.has('Smart Casual')) {
+            tags.push('Smart Casual');
+          }
+          if (!hasBlazerOrSuit && (allForms.has('Casual') || botIsShorts)) {
+            tags.push('Relaxed');
+          }
+          if (allForms.has('Active')) {
+            tags.push('Active');
+          }
+
+          if (dir.wantsRelaxed && tags.includes('Relaxed')) sc += 16;
+          if (dir.wantsDressy && (tags.includes('Smart Casual') || tags.includes('Formal'))) sc += 16;
+
+          // Human-readable title & rationale
+          const upLabel =
+            up.top && up.outer
+              ? `${shortGarmentName(up.outer)} over ${shortGarmentName(up.top)}`
+              : shortGarmentName(primaryUpper);
+          const title = `${upLabel} + ${shortGarmentName(bot)}`;
+
+          const whyBits: string[] = [];
+          if (isPatternMix) whyBits.push('Pattern mix');
+          else if (up.layered) whyBits.push('Layered');
+          if (tags.includes('Formal')) whyBits.push('Tailored');
+          else if (tags.includes('Smart Casual')) whyBits.push('Smart casual');
+          else whyBits.push('Relaxed');
+          if (sh) whyBits.push(`with ${shortGarmentName(sh)}`);
+
+          const itemIds = [
+            slots.top,
+            slots.outer,
+            slots.bottom,
+            slots.shoes,
+            slots.belt,
+            slots.watch,
+            slots.eyewear,
+            slots.neckwear,
+            slots.hat,
+          ].filter((x): x is string => Boolean(x));
+
+          rawPerms.push({
+            id: `perm-${rawPerms.length + 1}`,
+            signature: coreSig,
+            itemIds,
+            slots,
+            score: sc,
+            title,
+            rationale: whyBits.join(' · '),
+            tags,
+            weatherFit,
+          });
         }
+      }
+    }
+  }
 
-        // Best colors bonus
-        const bestCount = corePieces.filter(
-          (p) => matchItemToPalette(p, palette)?.isStrongMatch,
-        ).length;
-        sc += bestCount * (dir.wantsBestColors ? 8 : 4);
-
-        // Climate alignment
-        let weatherFit: ResolvedClimate = 'Mild';
-        if (botIsShorts || (!up.layered && up.top && /linen|short-sleeve|polo|tee|t-shirt/.test(`${up.top.subcategory} ${up.top.name}`.toLowerCase()))) {
-          weatherFit = up.layered ? 'Mild' : 'Warm';
+  // Standalone & Layered Dress / Jumpsuit / Romper Permutations (NO bottom slot!)
+  if (canBuildDresses) {
+    for (const dress of dresses) {
+      const dTxt = `${dress.subcategory} ${dress.name} ${dress.material}`.toLowerCase();
+      const dressLayers: Array<{ outer: ClosetItem | null; layered: boolean }> = [];
+      if (climate !== 'Cold' || bySlot.outer.length === 0) {
+        dressLayers.push({ outer: null, layered: false });
+      }
+      for (const o of bySlot.outer) {
+        if (canLayerOverDress(dress, o)) {
+          dressLayers.push({ outer: o, layered: true });
         }
-        if (up.layered && up.outer && /coat|cashmere|wool|flannel|tweed|fair isle/.test(`${up.outer.subcategory} ${up.outer.name} ${up.outer.material}`.toLowerCase())) {
-          weatherFit = 'Cold';
+      }
+
+      for (const dl of dressLayers) {
+        for (const sh of shoeOptions) {
+          if (sh) {
+            const shTxt = `${sh.subcategory} ${sh.name}`.toLowerCase();
+            if (/gown|cocktail|formal|evening/.test(dTxt) && /running|athletic|slide|flip/.test(shTxt)) {
+              continue;
+            }
+            if (/romper|pajama/.test(dTxt) && /stiletto|pump|tall boot/.test(shTxt)) {
+              continue;
+            }
+            if (climate === 'Cold' && /sandal|slide|flip/.test(shTxt)) {
+              continue;
+            }
+          }
+
+          const corePieces = [dress, dl.outer, sh].filter((x): x is ClosetItem => Boolean(x));
+          const slots: Partial<Record<TryOnSlotKey, string>> = {
+            top: dress.id,
+          };
+          if (dl.outer) slots.outer = dl.outer.id;
+          if (sh) slots.shoes = sh.id;
+          if (bySlot.watch.length > 0) slots.watch = bySlot.watch[0].id;
+          if (bySlot.eyewear.length > 0 && climate === 'Warm') slots.eyewear = bySlot.eyewear[0].id;
+          if (bySlot.neckwear.length > 0 && climate !== 'Warm' && dl.layered) {
+            const scarf = bySlot.neckwear.find((n) => /scarf/i.test(`${n.subcategory} ${n.name}`));
+            if (scarf) slots.neckwear = scarf.id;
+          }
+          if (bySlot.hat.length > 0 && climate === 'Cold') {
+            const beanie = bySlot.hat.find((h) => h.subcategory.toLowerCase().includes('beanie'));
+            if (beanie) slots.hat = beanie.id;
+          }
+
+          const coreSig = `dress:${dress.id}+${dl.outer?.id ?? '-'}+${sh?.id ?? '-'}`;
+          if (seenSigs.has(coreSig)) continue;
+          seenSigs.add(coreSig);
+
+          let sc = 62;
+          if (dir.wantsDresses) sc += 20;
+          if (dl.outer) sc += areColorsHarmonious(dress, dl.outer);
+          if (sh) sc += Math.round(areColorsHarmonious(dress, sh) * 0.7);
+
+          const patPieces = corePieces.filter(isPatternedItem);
+          const patKinds = new Set(patPieces.map(getPatternScaleKind));
+          let isPatternMix = false;
+          if (patPieces.length === 2 && patKinds.size === 2) {
+            isPatternMix = true;
+            sc += dir.wantsPatternMix ? 26 : 4;
+          } else if (patPieces.length === 1) {
+            sc += 12;
+          }
+
+          if (dir.preferredShades.length > 0) {
+            const hasPrefColor = corePieces.some((p) =>
+              inferItemColorShades(p).some((s) => dir.preferredShades.includes(s)),
+            );
+            if (hasPrefColor) sc += 22;
+          }
+
+          const bestCount = corePieces.filter(
+            (p) => matchItemToPalette(p, palette)?.isStrongMatch,
+          ).length;
+          sc += bestCount * (dir.wantsBestColors ? 9 : 5);
+
+          let weatherFit: ResolvedClimate = 'Mild';
+          if (!dl.layered && /sleeveless|short-sleeve|strapless|halter|mini|romper|linen|sundress/.test(dTxt)) {
+            weatherFit = 'Warm';
+          } else if (dl.layered && dl.outer && /coat|cashmere|wool|cardigan|tweed/.test(`${dl.outer.subcategory} ${dl.outer.name} ${dl.outer.material}`.toLowerCase())) {
+            weatherFit = 'Cold';
+          }
+          if (weatherFit === climate) sc += 14;
+          if (climate === 'Cold' && dl.layered) sc += 12;
+          if (climate === 'Warm' && !dl.layered) sc += 12;
+          if (dir.wantsLayered && dl.layered) sc += 16;
+
+          const tags: OutfitPermutation['tags'] = [];
+          if (dl.layered) tags.push('Layered');
+          if (isPatternMix) tags.push('Pattern Mix');
+
+          const allForms = new Set(corePieces.flatMap(inferItemFormalities));
+          const hasBlazerOrCoat = Boolean(
+            dl.outer && /blazer|coat|tweed/.test(`${dl.outer.subcategory} ${dl.outer.name}`.toLowerCase()),
+          );
+          if (/gown|cocktail|formal|evening/.test(dTxt)) {
+            tags.push('Formal');
+          } else if (hasBlazerOrCoat || allForms.has('Smart Casual') || /midi|maxi|jumpsuit|wrap|shirt dress/.test(dTxt)) {
+            tags.push('Smart Casual');
+          } else {
+            tags.push('Relaxed');
+          }
+
+          if (dir.wantsRelaxed && tags.includes('Relaxed')) sc += 14;
+          if (dir.wantsDressy && (tags.includes('Smart Casual') || tags.includes('Formal'))) sc += 18;
+
+          const title = dl.outer
+            ? `${shortGarmentName(dl.outer)} over ${shortGarmentName(dress)}`
+            : shortGarmentName(dress);
+
+          const whyBits: string[] = [dl.layered ? 'Layered one-piece' : 'One-piece'];
+          if (tags.includes('Formal')) whyBits.push('Evening / formal');
+          else if (tags.includes('Smart Casual')) whyBits.push('Smart casual');
+          else whyBits.push('Easy resort / casual');
+          if (sh) whyBits.push(`with ${shortGarmentName(sh)}`);
+
+          const itemIds = [
+            slots.top,
+            slots.outer,
+            slots.shoes,
+            slots.watch,
+            slots.eyewear,
+            slots.neckwear,
+            slots.hat,
+          ].filter((x): x is string => Boolean(x));
+
+          rawPerms.push({
+            id: `perm-${rawPerms.length + 1}`,
+            signature: coreSig,
+            itemIds,
+            slots,
+            score: sc,
+            title,
+            rationale: whyBits.join(' · '),
+            tags,
+            weatherFit,
+          });
         }
-        if (weatherFit === climate) sc += 14;
-        if (climate === 'Cold' && up.layered) sc += 12;
-        if (climate === 'Warm' && !up.layered) sc += 12;
-        if (dir.wantsLayered && up.layered) sc += 16;
-
-        // Classify tags
-        const tags: OutfitPermutation['tags'] = [];
-        if (up.layered) tags.push('Layered');
-        if (isPatternMix) tags.push('Pattern Mix');
-
-        const allForms = new Set(corePieces.flatMap(inferItemFormalities));
-        const hasBlazerOrSuit = Boolean(
-          up.outer && /blazer|suit|sport coat/.test(`${up.outer.subcategory} ${up.outer.name}`.toLowerCase()),
-        );
-        if (hasBlazerOrSuit && slots.neckwear) {
-          tags.push('Formal');
-        } else if (hasBlazerOrSuit || allForms.has('Smart Casual')) {
-          tags.push('Smart Casual');
-        }
-        if (!hasBlazerOrSuit && (allForms.has('Casual') || botIsShorts)) {
-          tags.push('Relaxed');
-        }
-        if (allForms.has('Active')) {
-          tags.push('Active');
-        }
-
-        if (dir.wantsRelaxed && tags.includes('Relaxed')) sc += 16;
-        if (dir.wantsDressy && (tags.includes('Smart Casual') || tags.includes('Formal'))) sc += 16;
-
-        // Human-readable title & rationale
-        const upLabel =
-          up.top && up.outer
-            ? `${shortGarmentName(up.outer)} over ${shortGarmentName(up.top)}`
-            : shortGarmentName(primaryUpper);
-        const title = `${upLabel} + ${shortGarmentName(bot)}`;
-
-        const whyBits: string[] = [];
-        if (isPatternMix) whyBits.push('Pattern mix');
-        else if (up.layered) whyBits.push('Layered');
-        if (tags.includes('Formal')) whyBits.push('Tailored');
-        else if (tags.includes('Smart Casual')) whyBits.push('Smart casual');
-        else whyBits.push('Relaxed');
-        if (sh) whyBits.push(`with ${shortGarmentName(sh)}`);
-
-        const itemIds = [
-          slots.top,
-          slots.outer,
-          slots.bottom,
-          slots.shoes,
-          slots.belt,
-          slots.watch,
-          slots.eyewear,
-          slots.neckwear,
-          slots.hat,
-        ].filter((x): x is string => Boolean(x));
-
-        rawPerms.push({
-          id: `perm-${rawPerms.length + 1}`,
-          signature: coreSig,
-          itemIds,
-          slots,
-          score: sc,
-          title,
-          rationale: whyBits.join(' · '),
-          tags,
-          weatherFit,
-        });
       }
     }
   }
@@ -708,7 +908,7 @@ export function generateSuitcasePermutations(params: {
 
 function shortGarmentName(it: ClosetItem): string {
   const clean = it.name
-    .replace(/\b(Men's|Mens|Unisex|Classic|Fit|Slim|Tailored|Stretch)\b/gi, '')
+    .replace(/\b(Men's|Mens|Women's|Womens|Unisex|Classic|Fit|Slim|Tailored|Stretch)\b/gi, '')
     .replace(/\s+/g, ' ')
     .trim();
   if (clean.length <= 26) return clean;
@@ -760,7 +960,7 @@ export function selectDailyOutfitsFromPermutations(params: {
         }
         const primTop = p.slots.top ?? p.slots.outer ?? '';
         const prevUses = usedPrimaryTopCount.get(primTop) ?? 0;
-        // Strongly prefer rotating tops across days while allowing bottoms/shoes/layers to mix & match!
+        // Strongly prefer rotating tops/dresses across days while allowing bottoms/shoes/layers to mix & match!
         dayScore -= prevUses * 26;
         // Deterministic rotation jitter when user clicks "Shuffle Plan"
         if (shuffleSeed > 0) {
@@ -821,9 +1021,9 @@ export function findBestVersatilityBooster(params: {
     palette,
   } = params;
 
-  if (packedItems.length < 3) return null;
+  if (packedItems.length < 2) return null;
 
-  // Test top 10 highest-scoring unpacked tops, layers, or bottoms
+  // Test top 8 highest-scoring unpacked tops, dresses, layers, or bottoms
   const anchorBuckets = Array.from(new Set(packedItems.map(detectGarmentColorBucket)));
   const candidates = allClosetItems
     .filter((it) => {
@@ -861,9 +1061,10 @@ export function findBestVersatilityBooster(params: {
     const delta = nextPerms.length - basePermCount;
     if (delta >= 2 && (!best || delta > best.unlockedCount)) {
       const sl = classifyTryOnSlot(it);
-      const roleWord =
-        sl === 'outer'
-          ? 'layers over your packed shirts'
+      const roleWord = isDressOrOnePiece(it)
+        ? 'wears solo or layered with your packed jackets & shoes'
+        : sl === 'outer'
+          ? 'layers over your packed tops & dresses'
           : sl === 'bottom'
             ? 'pairs across your packed tops'
             : 'pairs with your packed bottoms & layers';
@@ -891,17 +1092,15 @@ export function buildSmartTripSuitcase(params: {
   const { mode, trip, allItems, palette, promptOverride } = params;
   const activePool = allItems.filter((i) => !i.archived);
   const byId = new Map(activePool.map((i) => [i.id, i]));
+  const inferredOwner: OwnerId = activePool.some((i) => i.owner === 'briar') ? 'briar' : 'robbie';
 
   const outfitsNeeded = Math.max(1, trip.outfitsNeeded ?? (trip.nights ?? 3) + 1);
   const vibe: TripFormalityVibe = trip.vibe ?? 'Mixed';
   const promptText = promptOverride ?? trip.assistantPrompt ?? '';
-  const directives = parsePackerDirectives(promptText);
+  const directives = parsePackerDirectives(promptText, inferredOwner);
   const { climate, hasPrecip } = resolveTripClimate(trip, directives);
 
-  // Determine which items are locked into the suitcase:
-  // - 'fill' (Option B): keeps 100% of items currently in trip.itemIds!
-  // - 'remix': keeps explicitly pinned items (trip.pinnedIds) and refreshes the rest!
-  // - 'recommend' (Option A / Start Fresh): starts clean from 0 locked items!
+  // Determine which items are locked into the suitcase
   const lockedIdList =
     mode === 'fill'
       ? trip.itemIds.filter((id) => byId.has(id))
@@ -916,17 +1115,44 @@ export function buildSmartTripSuitcase(params: {
 
   const chosenIds = new Set(lockedIdList);
 
-  const countSlot = (sl: TryOnSlotKey) =>
-    chosenItems.filter((it) => classifyTryOnSlot(it) === sl).length;
+  const countMatching = (pred: (it: ClosetItem) => boolean) => chosenItems.filter(pred).length;
 
   // Smart Mix-and-Match Capsule Targets for `outfitsNeeded` days
   const packLight = directives.wantsPackLight;
-  const targetTops =
-    outfitsNeeded === 1
-      ? 1
-      : packLight
-        ? Math.max(2, Math.ceil(outfitsNeeded * 0.7))
-        : Math.min(outfitsNeeded, Math.max(2, outfitsNeeded));
+  const availDresses = activePool.filter(
+    (it) => isDressOrOnePiece(it) && itemPassesHardExclusions(it, directives),
+  );
+  const lockedDresses = countMatching((it) => isDressOrOnePiece(it));
+
+  let targetDresses = lockedDresses;
+  if (availDresses.length > 0 && vibe !== 'Active / Golf' && !directives.noDresses) {
+    if (directives.wantsDresses) {
+      targetDresses = Math.max(
+        lockedDresses,
+        Math.min(availDresses.length, Math.max(1, Math.ceil(outfitsNeeded * 0.6))),
+      );
+    } else if (
+      outfitsNeeded >= 3 &&
+      (climate === 'Warm' ||
+        climate === 'Mild' ||
+        vibe === 'Smart Casual' ||
+        vibe === 'Business / Formal' ||
+        vibe === 'Mixed')
+    ) {
+      const autoDressTarget = outfitsNeeded >= 5 && !packLight ? 2 : 1;
+      targetDresses = Math.max(lockedDresses, Math.min(availDresses.length, autoDressTarget));
+    }
+  }
+
+  const remainingSeparateDays = Math.max(0, outfitsNeeded - targetDresses);
+  const targetSepTops =
+    remainingSeparateDays === 0
+      ? 0
+      : remainingSeparateDays === 1
+        ? 1
+        : packLight
+          ? Math.max(1, Math.ceil(remainingSeparateDays * 0.7))
+          : Math.min(remainingSeparateDays, Math.max(2, remainingSeparateDays));
 
   const targetOuters =
     climate === 'Warm'
@@ -940,33 +1166,34 @@ export function buildSmartTripSuitcase(params: {
         : Math.min(3, Math.max(1, Math.ceil(outfitsNeeded * 0.5)));
 
   const targetBottoms =
-    outfitsNeeded === 1
-      ? 1
-      : packLight
-        ? Math.min(3, Math.max(2, Math.ceil(outfitsNeeded * 0.4)))
-        : Math.min(4, Math.max(2, Math.ceil(outfitsNeeded * 0.5)));
+    remainingSeparateDays === 0
+      ? 0
+      : remainingSeparateDays === 1
+        ? 1
+        : packLight
+          ? Math.min(3, Math.max(1, Math.ceil(remainingSeparateDays * 0.45)))
+          : Math.min(4, Math.max(2, Math.ceil(remainingSeparateDays * 0.55)));
 
   const targetShoes = outfitsNeeded === 1 || packLight ? 1 : 2;
 
-  const pickBestForSlot = (sl: TryOnSlotKey, neededTotal: number) => {
-    let have = countSlot(sl);
+  const pickBestCustom = (
+    sl: TryOnSlotKey,
+    neededTotal: number,
+    extraFilter?: (it: ClosetItem) => boolean,
+  ) => {
+    const matchFn = (it: ClosetItem) =>
+      classifyTryOnSlot(it) === sl && (!extraFilter || extraFilter(it));
+    let have = countMatching(matchFn);
     if (have >= neededTotal) return;
 
     const candidates = activePool.filter(
-      (it) =>
-        !chosenIds.has(it.id) &&
-        classifyTryOnSlot(it) === sl &&
-        itemPassesHardExclusions(it, directives),
+      (it) => !chosenIds.has(it.id) && matchFn(it) && itemPassesHardExclusions(it, directives),
     );
 
     while (have < neededTotal && candidates.length > 0) {
       const anchorBuckets = Array.from(new Set(chosenItems.map(detectGarmentColorBucket)));
-      const usedSubcats = new Set(
-        chosenItems.filter((x) => classifyTryOnSlot(x) === sl).map((x) => x.subcategory),
-      );
-      const usedColors = new Set(
-        chosenItems.filter((x) => classifyTryOnSlot(x) === sl).map((x) => x.color.toLowerCase()),
-      );
+      const usedSubcats = new Set(chosenItems.filter(matchFn).map((x) => x.subcategory));
+      const usedColors = new Set(chosenItems.filter(matchFn).map((x) => x.color.toLowerCase()));
 
       let bestIdx = -1;
       let bestScore = -9999;
@@ -984,12 +1211,10 @@ export function buildSmartTripSuitcase(params: {
           palette,
           anchorBuckets,
         );
-        // Encourage variety across packed tops/bottoms/layers/shoes!
         if (usedSubcats.has(cand.subcategory)) sc -= 10;
         if (usedColors.has(cand.color.toLowerCase())) sc -= 14;
-        // On Mixed trips with 2+ bottoms or shoes, reward pairing 1 casual + 1 smart-casual option
         if (vibe === 'Mixed' && have === 1 && (sl === 'bottom' || sl === 'shoes')) {
-          const first = chosenItems.find((x) => classifyTryOnSlot(x) === sl);
+          const first = chosenItems.find(matchFn);
           if (first && first.subcategory !== cand.subcategory) sc += 12;
         }
         if (sc > bestScore) {
@@ -1006,25 +1231,34 @@ export function buildSmartTripSuitcase(params: {
     }
   };
 
-  // Fill core slots in capsule order: Bottoms -> Tops -> Layers -> Shoes -> Key Accessories
-  pickBestForSlot('bottom', targetBottoms);
-  pickBestForSlot('top', targetTops);
-  pickBestForSlot('outer', targetOuters);
-  pickBestForSlot('shoes', targetShoes);
+  // Fill core slots in capsule order: Dresses -> Bottoms -> Separate Tops -> Layers -> Shoes -> Key Accessories
+  if (targetDresses > 0) {
+    pickBestCustom('top', targetDresses, (it) => isDressOrOnePiece(it));
+  }
+  pickBestCustom('bottom', targetBottoms);
+  pickBestCustom('top', targetSepTops, (it) => !isDressOrOnePiece(it));
+  pickBestCustom('outer', targetOuters);
+  pickBestCustom('shoes', targetShoes);
 
-  // Tasteful travel accessories (1 belt if wearing trousers/chinos, 1 watch, sunglasses if warm)
+  // Tasteful travel accessories
   const hasNonShortBottom = chosenItems.some(
     (it) => classifyTryOnSlot(it) === 'bottom' && !isBottomWarmOnly(it),
   );
   if (hasNonShortBottom && vibe !== 'Relaxed') {
-    pickBestForSlot('belt', 1);
+    pickBestCustom('belt', 1);
   }
-  pickBestForSlot('watch', 1);
+  pickBestCustom('watch', 1);
   if (climate === 'Warm') {
-    pickBestForSlot('eyewear', 1);
+    pickBestCustom('eyewear', 1);
   }
   if (vibe === 'Business / Formal' && !directives.noTie) {
-    pickBestForSlot('neckwear', 1);
+    pickBestCustom('neckwear', 1);
+  } else if (
+    inferredOwner === 'briar' &&
+    climate !== 'Warm' &&
+    (vibe === 'Smart Casual' || vibe === 'Mixed')
+  ) {
+    pickBestCustom('neckwear', 1, (it) => /scarf/i.test(`${it.subcategory} ${it.name}`));
   }
 
   const permutations = generateSuitcasePermutations({
@@ -1065,6 +1299,7 @@ export function buildSmartTripSuitcase(params: {
 
   const flavorNotes: string[] = [];
   if (directives.wantsRelaxed) flavorNotes.push('relaxed comfort');
+  if (directives.wantsDresses) flavorNotes.push('dresses & one-pieces');
   if (directives.wantsPatternMix) flavorNotes.push('pattern mixing');
   if (directives.preferredColorWords.length > 0) {
     flavorNotes.push(directives.preferredColorWords.join(' & '));
@@ -1108,6 +1343,8 @@ export function swapSingleSuitcaseItem(params: {
 
   const slot = classifyTryOnSlot(target);
   if (!slot) return null;
+  const targetIsDress = isDressOrOnePiece(target);
+  const inferredOwner: OwnerId = activePool.some((i) => i.owner === 'briar') ? 'briar' : 'robbie';
 
   const packedSet = new Set(trip.itemIds);
   const excludeSet = new Set(excludeIds);
@@ -1116,7 +1353,7 @@ export function swapSingleSuitcaseItem(params: {
     .map((id) => byId.get(id))
     .filter((x): x is ClosetItem => Boolean(x));
 
-  const directives = parsePackerDirectives(promptOverride ?? trip.assistantPrompt ?? '');
+  const directives = parsePackerDirectives(promptOverride ?? trip.assistantPrompt ?? '', inferredOwner);
   const { climate, hasPrecip } = resolveTripClimate(trip, directives);
   const vibe: TripFormalityVibe = trip.vibe ?? 'Mixed';
   const anchorBuckets = Array.from(new Set(otherPacked.map(detectGarmentColorBucket)));
@@ -1127,6 +1364,7 @@ export function swapSingleSuitcaseItem(params: {
         it.id !== targetItemId &&
         !packedSet.has(it.id) &&
         classifyTryOnSlot(it) === slot &&
+        (slot !== 'top' || isDressOrOnePiece(it) === targetIsDress) &&
         itemPassesHardExclusions(it, directives),
     )
     .map((it) => ({

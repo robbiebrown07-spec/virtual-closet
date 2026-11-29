@@ -1,10 +1,30 @@
 import React, { useRef, useState } from 'react';
-import { CheckCircle2, Download, KeyRound, Pencil, Smartphone, Upload, X } from 'lucide-react';
-import type { ApiHealthStatus, ClosetStoreData } from '../types';
+import {
+  CheckCircle2,
+  Copy,
+  Download,
+  KeyRound,
+  Link2,
+  Pencil,
+  RefreshCw,
+  Share2,
+  Smartphone,
+  Upload,
+  X,
+} from 'lucide-react';
+import type { ApiHealthStatus, ClosetStoreData, OwnerId } from '../types';
+import { buildSyncPairingUrl, type CloudSyncConfig } from '../lib/cloud-sync';
 
 interface SettingsDrawerProps {
   health: ApiHealthStatus | null;
   store: ClosetStoreData;
+  syncConfig: CloudSyncConfig | null;
+  syncBusy?: boolean;
+  syncError?: string | null;
+  onEnableSync: () => Promise<CloudSyncConfig>;
+  onDisableSync: () => void;
+  onSyncNow: () => Promise<void>;
+  onSaveSyncGistToken: (token: string) => Promise<void>;
   showSamplesWhenNonEmpty: boolean;
   onToggleShowSamples: () => void;
   editMode: boolean;
@@ -19,6 +39,13 @@ interface SettingsDrawerProps {
 export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
   health,
   store,
+  syncConfig,
+  syncBusy = false,
+  syncError = null,
+  onEnableSync,
+  onDisableSync,
+  onSyncNow,
+  onSaveSyncGistToken,
   showSamplesWhenNonEmpty,
   onToggleShowSamples,
   editMode,
@@ -30,9 +57,40 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
   onClose,
 }) => {
   const [apiKeyInput, setApiKeyInput] = useState('');
+  const [gistTokenInput, setGistTokenInput] = useState('');
   const [savingKey, setSavingKey] = useState(false);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const importRef = useRef<HTMLInputElement>(null);
+
+  const shareOrCopySyncLink = async (cfg: CloudSyncConfig, targetOwner: OwnerId) => {
+    const url = buildSyncPairingUrl(cfg, targetOwner);
+    const who = targetOwner === 'briar' ? 'Briar' : 'Robbie';
+    let copied = false;
+    try {
+      await navigator.clipboard.writeText(url);
+      copied = true;
+    } catch {
+      // clipboard may require share fallback
+    }
+    if (typeof navigator.share === 'function') {
+      try {
+        await navigator.share({
+          title: `Virtual Closet — Sync Link for ${who}`,
+          text: `Tap this private link to pair ${who}'s phone with our Virtual Closet:`,
+          url,
+        });
+        setStatusMsg(`Shared ${who}'s encrypted sync link.`);
+        return;
+      } catch {
+        // user dismissed native share sheet; clipboard copy still works
+      }
+    }
+    if (copied) {
+      setStatusMsg(`Copied ${who}'s encrypted sync link! Text it to ${who}'s phone and open it once.`);
+    } else {
+      window.prompt(`Copy this sync link for ${who}'s phone:`, url);
+    }
+  };
 
   const handleExportJson = () => {
     const blob = new Blob([JSON.stringify(store, null, 2)], { type: 'application/json' });
@@ -82,7 +140,7 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
     >
       <aside className="detail-sheet" role="dialog" aria-modal="true" aria-label="Settings and Data">
         <div className="detail-sheet__header">
-          <h2 style={{ fontSize: 19 }}>Settings, AI Studio &amp; Data</h2>
+          <h2 style={{ fontSize: 19 }}>Settings, Phone Sync &amp; Data</h2>
           <button
             type="button"
             className="btn btn--sm"
@@ -95,7 +153,7 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
         </div>
 
         <div className="detail-sheet__body">
-          {/* Quick App Options (Moved out of TopBar to keep header calm & clean) */}
+          {/* Quick App Options */}
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
             {showInstallButton && onOpenInstallApp && (
               <button
@@ -118,6 +176,177 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
               <Pencil size={14} />
               <span>{editMode ? 'Inline Copy Editing: ON' : 'Edit Headlines & Copy'}</span>
             </button>
+          </div>
+
+          {/* Cross-Phone Household Sync (Robbie & Briar) */}
+          <div
+            data-testid="cross-phone-sync-card"
+            style={{
+              padding: 16,
+              borderRadius: 16,
+              border: '1px solid var(--line)',
+              background: 'var(--surface-subtle)',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 10,
+              fontSize: 13.5,
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+              <strong style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                <Link2 size={15} style={{ color: 'var(--accent)' }} />
+                <span>Sync Across Phones (Robbie &amp; Briar)</span>
+              </strong>
+              {syncConfig?.enabled && (
+                <span
+                  style={{
+                    fontSize: 11.5,
+                    fontWeight: 600,
+                    color: 'var(--g-green-600)',
+                    background: 'var(--g-green-50)',
+                    padding: '2px 8px',
+                    borderRadius: 999,
+                  }}
+                >
+                  Encrypted · Active
+                </span>
+              )}
+            </div>
+
+            <p style={{ fontSize: 13, color: 'var(--ink-2)', margin: 0 }}>
+              Keep saved outfits, packing trips, favorites, and item edits synced automatically between your phones with private end-to-end encryption.
+            </p>
+
+            {!syncConfig?.enabled ? (
+              <div>
+                <button
+                  type="button"
+                  className="btn btn--sm btn--primary"
+                  disabled={syncBusy}
+                  data-testid="enable-sync-btn"
+                  onClick={async () => {
+                    const cfg = await onEnableSync();
+                    setStatusMsg("Cross-phone sync is ON! Tap 'Send Sync Link to Briar' below to pair her phone.");
+                    void cfg;
+                  }}
+                >
+                  <Link2 size={14} />
+                  <span>{syncBusy ? 'Starting Sync...' : 'Turn On Cross-Phone Sync'}</span>
+                </button>
+              </div>
+            ) : (
+              <>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+                  <button
+                    type="button"
+                    className="btn btn--sm btn--primary"
+                    data-testid="share-briar-sync-btn"
+                    onClick={() => void shareOrCopySyncLink(syncConfig, 'briar')}
+                  >
+                    <Share2 size={14} />
+                    <span>Send Sync Link to Briar</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn--sm"
+                    data-testid="copy-robbie-sync-btn"
+                    onClick={() => void shareOrCopySyncLink(syncConfig, 'robbie')}
+                  >
+                    <Copy size={14} />
+                    <span>Copy Link for Robbie</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn--sm"
+                    disabled={syncBusy}
+                    data-testid="sync-now-btn"
+                    onClick={async () => {
+                      await onSyncNow();
+                      setStatusMsg('Synced latest outfits, trips, and edits.');
+                    }}
+                  >
+                    <RefreshCw size={14} />
+                    <span>{syncBusy ? 'Syncing...' : 'Sync Now'}</span>
+                  </button>
+                </div>
+
+                <div
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: 8,
+                    fontSize: 12,
+                    color: 'var(--ink-2)',
+                  }}
+                >
+                  <span>
+                    {syncConfig.lastSyncedAt
+                      ? `Last synced ${new Date(syncConfig.lastSyncedAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`
+                      : 'Ready to sync'}
+                    {syncConfig.gistId ? ' · Permanent Gist backup connected' : ''}
+                  </span>
+                  <button
+                    type="button"
+                    style={{
+                      background: 'none',
+                      border: 'none',
+                      padding: 0,
+                      fontSize: 12,
+                      color: 'var(--ink-2)',
+                      textDecoration: 'underline',
+                      cursor: 'pointer',
+                    }}
+                    onClick={() => {
+                      onDisableSync();
+                      setStatusMsg('Cross-phone sync paused on this device.');
+                    }}
+                  >
+                    Turn off
+                  </button>
+                </div>
+
+                {syncError && (
+                  <p style={{ fontSize: 12, color: 'var(--g-red-600)', margin: 0 }}>{syncError}</p>
+                )}
+
+                <details style={{ fontSize: 12.5, color: 'var(--ink-2)' }}>
+                  <summary style={{ cursor: 'pointer', fontWeight: 500 }}>
+                    Optional: Permanent GitHub Gist Cloud Backup
+                  </summary>
+                  <div style={{ marginTop: 8, display: 'flex', flexDirection: 'column', gap: 6 }}>
+                    <span>
+                      Live sync works immediately with zero setup. For permanent long-term cloud backup, you can optionally paste a GitHub token with <code>gist</code> scope (stored only on your phones, never in Git):
+                    </span>
+                    <div style={{ display: 'flex', gap: 8 }}>
+                      <input
+                        type="password"
+                        style={{ flex: 1, fontSize: 12.5 }}
+                        value={gistTokenInput}
+                        onChange={(e) => setGistTokenInput(e.target.value)}
+                        placeholder={
+                          syncConfig.gistToken
+                            ? '•••••••••••••••• (Saved on device)'
+                            : 'ghp_... or github_pat_... (optional)'
+                        }
+                      />
+                      <button
+                        type="button"
+                        className="btn btn--sm"
+                        disabled={!gistTokenInput.trim() || syncBusy}
+                        onClick={async () => {
+                          await onSaveSyncGistToken(gistTokenInput.trim());
+                          setGistTokenInput('');
+                          setStatusMsg('Permanent encrypted Gist backup connected! Re-share link if already paired.');
+                        }}
+                      >
+                        Save
+                      </button>
+                    </div>
+                  </div>
+                </details>
+              </>
+            )}
           </div>
 
           {/* AI & Studio Diagnostics */}
