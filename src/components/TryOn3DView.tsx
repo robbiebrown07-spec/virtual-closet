@@ -19,9 +19,19 @@ import {
 import type { ClosetItem, OwnerId } from '../types';
 import {
   classifyTryOnSlot,
+  isDressOrOnePiece,
   type OwnerColorPalette,
   type TryOnSlotKey,
 } from '../lib/best-colors';
+import {
+  BRIAR_FITTED_ITEMS,
+  BRIAR_HAIR_BOX,
+  BRIAR_SHAPE_META,
+  BRIAR_SHOE_META,
+  pickBriarShapeKey,
+  pickBriarShoeKey,
+  type BriarBox,
+} from '../lib/briar-tryon-manifest';
 import {
   generateBuilderSuggestions,
   type BuilderFormalityChoice,
@@ -107,7 +117,7 @@ const GARMENT_CUE_OPTIONS: Array<{ id: BuilderGarmentCue; label: string }> = [
 
 function tryonUrl(file: string): string {
   const base = import.meta.env.BASE_URL || '/';
-  return `${base.endsWith('/') ? base : `${base}/`}tryon/${file}?v=31`;
+  return `${base.endsWith('/') ? base : `${base}/`}tryon/${file}?v=32`;
 }
 
 const HERO_UPPER_URLS: Record<string, string> = {
@@ -922,6 +932,7 @@ export const TryOn3DView: React.FC<TryOn3DViewProps> = ({
   useEffect(() => {
     if (owner === 'briar') {
       void loadImage(tryonUrl('briar_base_000.jpg'));
+      void loadImage(tryonUrl('briar_shapes/hair_front.webp'));
       return;
     }
     const urls = [
@@ -1003,7 +1014,7 @@ export const TryOn3DView: React.FC<TryOn3DViewProps> = ({
     return selectedSlots;
   }, [mode, builderStep, activePreviewSuggestion, selectedSlots]);
 
-  // Calibrated Straight-On Photorealistic 2x Retina Studio Compositor (v10 — Native 1280x1714 SDF Contours)
+  // Calibrated Straight-On Photorealistic 2x Retina Studio Compositor (v32 — Robbie + Briar Full Studio Engine)
   useEffect(() => {
     let cancelled = false;
 
@@ -1027,79 +1038,247 @@ export const TryOn3DView: React.FC<TryOn3DViewProps> = ({
           if (cancelled) return;
           const work = new ImageData(new Uint8ClampedArray(bData.data), W2, H2);
           const px = work.data;
+
           const topIt = effectiveAvatarSlots.top
             ? itemsById.get(effectiveAvatarSlots.top)
             : undefined;
           const outIt = effectiveAvatarSlots.outer
             ? itemsById.get(effectiveAvatarSlots.outer)
             : undefined;
-          const botItem = effectiveAvatarSlots.bottom
+          const botIt = effectiveAvatarSlots.bottom
             ? itemsById.get(effectiveAvatarSlots.bottom)
             : undefined;
-          if (topIt) {
-            const sw = await getGarmentSwatch(topIt);
-            for (let y2 = 145 * 2; y2 < 425 * 2; y2++) {
-              for (let x2 = 195 * 2; x2 < 445 * 2; x2++) {
-                const idx = (y2 * W2 + x2) * 4;
-                const r = px[idx];
-                const g = px[idx + 1];
-                const b = px[idx + 2];
-                const d = Math.max(255 - r, 255 - g, 255 - b);
-                if (d < 16 || isSkinPixel(r, g, b)) continue;
-                const a = smoothstep(16, 36, d);
-                const shade = Math.max(0.4, Math.min(1.2, (0.299 * r + 0.587 * g + 0.114 * b) / 215));
-                const nr = Math.min(255, Math.round(sw.rgb[0] * shade));
-                const ng = Math.min(255, Math.round(sw.rgb[1] * shade));
-                const nb = Math.min(255, Math.round(sw.rgb[2] * shade));
-                px[idx] = Math.round(r * (1 - a) + nr * a);
-                px[idx + 1] = Math.round(g * (1 - a) + ng * a);
-                px[idx + 2] = Math.round(b * (1 - a) + nb * a);
+          const shoesIt = effectiveAvatarSlots.shoes
+            ? itemsById.get(effectiveAvatarSlots.shoes)
+            : undefined;
+          const beltIt = effectiveAvatarSlots.belt
+            ? itemsById.get(effectiveAvatarSlots.belt)
+            : undefined;
+          const neckIt = effectiveAvatarSlots.neckwear
+            ? itemsById.get(effectiveAvatarSlots.neckwear)
+            : undefined;
+          const hatIt = effectiveAvatarSlots.hat
+            ? itemsById.get(effectiveAvatarSlots.hat)
+            : undefined;
+
+          const compositeBriarFitted = async (file: string, box: BriarBox) => {
+            const sp = await getNativeSpriteData(tryonUrl(`briar_items/${file}`));
+            if (!sp || cancelled) return;
+            const [x0, y0, bw, bh] = box;
+            const d = sp.data;
+            const sw = sp.width;
+            const sh = sp.height;
+            const rows = Math.min(bh, sh);
+            const cols = Math.min(bw, sw);
+            for (let dy = 0; dy < rows; dy++) {
+              const wy = y0 + dy;
+              if (wy < 0 || wy >= H2) continue;
+              const rowDst = wy * W2;
+              const rowSrc = dy * sw;
+              for (let dx = 0; dx < cols; dx++) {
+                const wx = x0 + dx;
+                if (wx < 0 || wx >= W2) continue;
+                const si = (rowSrc + dx) * 4;
+                const a = d[si + 3] / 255;
+                if (a <= 0.004) continue;
+                const di = (rowDst + wx) * 4;
+                if (a >= 0.996) {
+                  px[di] = d[si];
+                  px[di + 1] = d[si + 1];
+                  px[di + 2] = d[si + 2];
+                } else {
+                  const inv = 1 - a;
+                  px[di] = Math.round(px[di] * inv + d[si] * a);
+                  px[di + 1] = Math.round(px[di + 1] * inv + d[si + 1] * a);
+                  px[di + 2] = Math.round(px[di + 2] * inv + d[si + 2] * a);
+                }
               }
             }
-          }
-          if (outIt) {
-            const sw = await getGarmentSwatch(outIt);
-            for (let y2 = 145 * 2; y2 < 425 * 2; y2++) {
-              for (let x2 = 195 * 2; x2 < 445 * 2; x2++) {
-                if (topIt && Math.abs(x2 * 0.5 - 320) < 22) continue;
-                const idx = (y2 * W2 + x2) * 4;
-                const r = bData.data[idx];
-                const g = bData.data[idx + 1];
-                const b = bData.data[idx + 2];
-                const d = Math.max(255 - r, 255 - g, 255 - b);
-                if (d < 16 || isSkinPixel(r, g, b)) continue;
-                const a = smoothstep(16, 36, d);
-                const shade = Math.max(0.4, Math.min(1.2, (0.299 * r + 0.587 * g + 0.114 * b) / 215));
-                const nr = Math.min(255, Math.round(sw.rgb[0] * shade));
-                const ng = Math.min(255, Math.round(sw.rgb[1] * shade));
-                const nb = Math.min(255, Math.round(sw.rgb[2] * shade));
-                px[idx] = Math.round(px[idx] * (1 - a) + nr * a);
-                px[idx + 1] = Math.round(px[idx + 1] * (1 - a) + ng * a);
-                px[idx + 2] = Math.round(px[idx + 2] * (1 - a) + nb * a);
+          };
+
+          const compositeBriarShape = async (
+            shapeKey: string,
+            rgb: [number, number, number],
+          ) => {
+            const meta = BRIAR_SHAPE_META[shapeKey];
+            if (!meta) return;
+            const sp = await getNativeSpriteData(tryonUrl(`briar_shapes/${meta.file}`));
+            if (!sp || cancelled) return;
+            const [x0, y0, bw, bh] = meta.box;
+            const d = sp.data;
+            const sw = sp.width;
+            const targetLuma = 0.299 * rgb[0] + 0.587 * rgb[1] + 0.114 * rgb[2];
+            const isLightTarget = targetLuma > 210;
+            const rows = Math.min(bh, Math.floor(sp.height / 2));
+            const cols = Math.min(bw, sw);
+            for (let dy = 0; dy < rows; dy++) {
+              const wy = y0 + dy;
+              if (wy < 0 || wy >= H2) continue;
+              const rowDst = wy * W2;
+              const rowTop = dy * sw;
+              const rowBot = (dy + rows) * sw;
+              for (let dx = 0; dx < cols; dx++) {
+                const wx = x0 + dx;
+                if (wx < 0 || wx >= W2) continue;
+                const ti = (rowTop + dx) * 4;
+                const bi = (rowBot + dx) * 4;
+                const a = d[ti + 3] / 255;
+                const pres = d[ti + 2] / 255;
+                const di = (rowDst + wx) * 4;
+                if (pres < 0.05) {
+                  const csh = d[bi + 3] / 255;
+                  if (csh > 0.01) {
+                    const k = 1 - csh * 0.28;
+                    px[di] = Math.round(px[di] * k);
+                    px[di + 1] = Math.round(px[di + 1] * k);
+                    px[di + 2] = Math.round(px[di + 2] * k);
+                  }
+                }
+                if (a <= 0.004) continue;
+                const rawSh = Math.max(0.42, Math.min(1.18, d[ti] / 180));
+                const sh = isLightTarget ? 0.22 + 0.78 * rawSh : rawSh;
+                const tex = (d[ti + 1] - 128) * 0.8;
+                const tr = Math.max(0, Math.min(255, rgb[0] * sh + tex));
+                const tg = Math.max(0, Math.min(255, rgb[1] * sh + tex));
+                const tb = Math.max(0, Math.min(255, rgb[2] * sh + tex));
+                const fgR = pres > 0.004 ? tr * (1 - pres) + d[bi] * pres : tr;
+                const fgG = pres > 0.004 ? tg * (1 - pres) + d[bi + 1] * pres : tg;
+                const fgB = pres > 0.004 ? tb * (1 - pres) + d[bi + 2] * pres : tb;
+                const inv = 1 - a;
+                px[di] = Math.round(px[di] * inv + fgR * a);
+                px[di + 1] = Math.round(px[di + 1] * inv + fgG * a);
+                px[di + 2] = Math.round(px[di + 2] * inv + fgB * a);
               }
             }
-          }
-          if (botItem) {
-            const sw = await getGarmentSwatch(botItem);
-            for (let y2 = 425 * 2; y2 < 745 * 2; y2++) {
-              for (let x2 = 205 * 2; x2 < 435 * 2; x2++) {
-                const idx = (y2 * W2 + x2) * 4;
-                const r = px[idx];
-                const g = px[idx + 1];
-                const b = px[idx + 2];
-                const d = Math.max(255 - r, 255 - g, 255 - b);
-                if (d < 16 || isSkinPixel(r, g, b)) continue;
-                const a = smoothstep(16, 36, d);
-                const shade = Math.max(0.4, Math.min(1.2, (0.299 * r + 0.587 * g + 0.114 * b) / 195));
-                const nr = Math.min(255, Math.round(sw.rgb[0] * shade));
-                const ng = Math.min(255, Math.round(sw.rgb[1] * shade));
-                const nb = Math.min(255, Math.round(sw.rgb[2] * shade));
-                px[idx] = Math.round(r * (1 - a) + nr * a);
-                px[idx + 1] = Math.round(g * (1 - a) + ng * a);
-                px[idx + 2] = Math.round(b * (1 - a) + nb * a);
+          };
+
+          const compositeBriarShoe = async (shoeKey: string, rgb: [number, number, number]) => {
+            const meta = BRIAR_SHOE_META[shoeKey];
+            if (!meta) return;
+            const sp = await getNativeSpriteData(tryonUrl(`briar_shapes/${meta.file}`));
+            if (!sp || cancelled) return;
+            const [x0, y0, bw, bh] = meta.box;
+            const d = sp.data;
+            const sw = sp.width;
+            const rows = Math.min(bh, Math.floor(sp.height / 2));
+            const cols = Math.min(bw, sw);
+            for (let dy = 0; dy < rows; dy++) {
+              const wy = y0 + dy;
+              if (wy < 0 || wy >= H2) continue;
+              const rowDst = wy * W2;
+              const rowTop = dy * sw;
+              const rowBot = (dy + rows) * sw;
+              for (let dx = 0; dx < cols; dx++) {
+                const wx = x0 + dx;
+                if (wx < 0 || wx >= W2) continue;
+                const ti = (rowTop + dx) * 4;
+                const a = d[ti + 3] / 255;
+                if (a <= 0.004) continue;
+                const bi = (rowBot + dx) * 4;
+                const rec = d[bi] / 255;
+                const sh = Math.max(0.35, Math.min(1.22, d[bi + 1] / 180));
+                const tr = Math.max(0, Math.min(255, rgb[0] * sh));
+                const tg = Math.max(0, Math.min(255, rgb[1] * sh));
+                const tb = Math.max(0, Math.min(255, rgb[2] * sh));
+                const fgR = d[ti] * (1 - rec) + tr * rec;
+                const fgG = d[ti + 1] * (1 - rec) + tg * rec;
+                const fgB = d[ti + 2] * (1 - rec) + tb * rec;
+                const di = (rowDst + wx) * 4;
+                const inv = 1 - a;
+                px[di] = Math.round(px[di] * inv + fgR * a);
+                px[di + 1] = Math.round(px[di + 1] * inv + fgG * a);
+                px[di + 2] = Math.round(px[di + 2] * inv + fgB * a);
               }
             }
+          };
+
+          const compositeBriarHair = async () => {
+            const sp = await getNativeSpriteData(tryonUrl('briar_shapes/hair_front.webp'));
+            if (!sp || cancelled) return;
+            const [x0, y0, bw, bh] = BRIAR_HAIR_BOX;
+            const d = sp.data;
+            const sw = sp.width;
+            const rows = Math.min(bh, sp.height);
+            const cols = Math.min(bw, sw);
+            for (let dy = 0; dy < rows; dy++) {
+              const wy = y0 + dy;
+              if (wy < 0 || wy >= H2) continue;
+              const rowDst = wy * W2;
+              const rowSrc = dy * sw;
+              for (let dx = 0; dx < cols; dx++) {
+                const wx = x0 + dx;
+                if (wx < 0 || wx >= W2) continue;
+                const si = (rowSrc + dx) * 4;
+                const a = d[si + 3] / 255;
+                if (a <= 0.004) continue;
+                const di = (rowDst + wx) * 4;
+                const inv = 1 - a;
+                px[di] = Math.round(px[di] * inv + d[si] * a);
+                px[di + 1] = Math.round(px[di + 1] * inv + d[si + 1] * a);
+                px[di + 2] = Math.round(px[di + 2] * inv + d[si + 2] * a);
+              }
+            }
+          };
+
+          const renderGarmentSlot = async (
+            item: ClosetItem,
+            slot: 'top' | 'outer' | 'bottom' | 'belt' | 'neckwear' | 'hat',
+          ) => {
+            const fitted = BRIAR_FITTED_ITEMS[item.id];
+            if (fitted) {
+              await compositeBriarFitted(fitted.file, fitted.box);
+              return;
+            }
+            const sw = await getGarmentSwatch(item);
+            const key = pickBriarShapeKey(item, slot);
+            await compositeBriarShape(key, sw.rgb);
+          };
+
+          const wearingDress = isDressOrOnePiece(topIt);
+          const effectiveBot = wearingDress ? undefined : botIt;
+          const topShapeKey = topIt
+            ? (BRIAR_FITTED_ITEMS[topIt.id]?.shape ?? pickBriarShapeKey(topIt, 'top'))
+            : null;
+          const botShapeKey = effectiveBot
+            ? (BRIAR_FITTED_ITEMS[effectiveBot.id]?.shape ?? pickBriarShapeKey(effectiveBot, 'bottom'))
+            : null;
+          const shoesUnderBottom =
+            botShapeKey === 'wide_pants' ||
+            topShapeKey === 'maxidress' ||
+            topShapeKey === 'jumpsuit';
+          const tuckTopIntoBottom = Boolean(
+            topIt &&
+              effectiveBot &&
+              topShapeKey === 'tank' &&
+              (botShapeKey === 'miniskirt' ||
+                botShapeKey === 'midiskirt' ||
+                botShapeKey === 'wide_pants'),
+          );
+
+          if (shoesIt && shoesUnderBottom) {
+            const sw = await getGarmentSwatch(shoesIt);
+            await compositeBriarShoe(pickBriarShoeKey(shoesIt), sw.rgb);
           }
+
+          if (tuckTopIntoBottom) {
+            if (topIt) await renderGarmentSlot(topIt, 'top');
+            if (effectiveBot) await renderGarmentSlot(effectiveBot, 'bottom');
+          } else {
+            if (effectiveBot) await renderGarmentSlot(effectiveBot, 'bottom');
+            if (topIt) await renderGarmentSlot(topIt, 'top');
+          }
+
+          if (beltIt) await renderGarmentSlot(beltIt, 'belt');
+          if (outIt) await renderGarmentSlot(outIt, 'outer');
+          if (topIt || outIt) await compositeBriarHair();
+          if (neckIt) await renderGarmentSlot(neckIt, 'neckwear');
+          if (hatIt) await renderGarmentSlot(hatIt, 'hat');
+
+          if (shoesIt && !shoesUnderBottom) {
+            const sw = await getGarmentSwatch(shoesIt);
+            await compositeBriarShoe(pickBriarShoeKey(shoesIt), sw.rgb);
+          }
+
           if (!cancelled) {
             ctx.putImageData(work, 0, 0);
             try {
@@ -3972,10 +4151,22 @@ export const TryOn3DView: React.FC<TryOn3DViewProps> = ({
   const handleToggleItemSelection = (it: ClosetItem) => {
     const slot = classifyTryOnSlot(it);
     if (!slot) return;
-    onChangeSlots({
+    const nextVal = selectedSlots[slot] === it.id ? null : it.id;
+    const nextSlots: Record<string, string | null> = {
       ...selectedSlots,
-      [slot]: selectedSlots[slot] === it.id ? null : it.id,
-    });
+      [slot]: nextVal,
+    };
+    if (nextVal) {
+      if (slot === 'top' && isDressOrOnePiece(it)) {
+        nextSlots.bottom = null;
+      } else if (slot === 'bottom' && selectedSlots.top) {
+        const curTop = itemsById.get(selectedSlots.top);
+        if (isDressOrOnePiece(curTop)) {
+          nextSlots.top = null;
+        }
+      }
+    }
+    onChangeSlots(nextSlots);
   };
 
   const handleClearAllSelected = () => {

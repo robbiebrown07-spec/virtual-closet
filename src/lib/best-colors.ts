@@ -25,6 +25,7 @@ export interface SpectrumSquare {
 }
 
 export interface OwnerColorPalette {
+  owner?: OwnerId;
   headline: string;
   lede: string;
   groups: PaletteGroup[];
@@ -189,6 +190,7 @@ export const ROBBIE_DEFAULT_PALETTE: OwnerColorPalette = {
 };
 
 export const BRIAR_DEFAULT_PALETTE: OwnerColorPalette = {
+  owner: 'briar',
   headline: 'Briar’s Colors',
   lede: 'Soft botanicals, coastal blues, and warm neutrals.',
   groups: [
@@ -403,7 +405,9 @@ export function matchItemToPalette(
 ): SwatchMatchResult | null {
   const sqById = new Map(ALL_SPECTRUM_SQUARES.map((s) => [s.id, s]));
   const bestSquares = ALL_SPECTRUM_SQUARES.filter(
-    (sq) => (palette.spectrumOverrides?.[sq.id] ?? sq.robbie) === 'best',
+    (sq) =>
+      (palette.spectrumOverrides?.[sq.id] ?? (palette.owner === 'briar' ? sq.briar : sq.robbie)) ===
+      'best',
   );
   const allSwatches: Array<{ swatch: PaletteSwatch; groupTitle: string; family: string }> = [];
   for (const g of palette.groups) {
@@ -460,36 +464,63 @@ export type TryOnSlotKey =
   | 'hat';
 
 export interface CanonicalSubcategoryMatch {
-  familyId: 'shirts' | 'knits' | 'jackets-tailoring' | 'bottoms' | 'shoes' | 'accessories';
+  familyId:
+    | 'dresses'
+    | 'shirts'
+    | 'knits'
+    | 'jackets-tailoring'
+    | 'bottoms'
+    | 'shoes'
+    | 'accessories';
   subcategoryLabel: string;
   slot: TryOnSlotKey | null;
   clothingCategory: ClosetItem['category'];
 }
 
 const CANONICAL_SUBCATEGORY_ENTRIES: CanonicalSubcategoryMatch[] = [
-  // Shirts
+  // Dresses & One-Pieces
+  { familyId: 'dresses', subcategoryLabel: 'Midi Dresses', slot: 'top', clothingCategory: 'Dresses & One-Pieces' },
+  { familyId: 'dresses', subcategoryLabel: 'Mini Dresses', slot: 'top', clothingCategory: 'Dresses & One-Pieces' },
+  { familyId: 'dresses', subcategoryLabel: 'Maxi Dresses', slot: 'top', clothingCategory: 'Dresses & One-Pieces' },
+  { familyId: 'dresses', subcategoryLabel: 'Dresses', slot: 'top', clothingCategory: 'Dresses & One-Pieces' },
+  { familyId: 'dresses', subcategoryLabel: 'Jumpsuits & Rompers', slot: 'top', clothingCategory: 'Dresses & One-Pieces' },
+  { familyId: 'dresses', subcategoryLabel: 'Swimsuits', slot: 'top', clothingCategory: 'Dresses & One-Pieces' },
+  // Shirts & Tops
   { familyId: 'shirts', subcategoryLabel: 'Polos', slot: 'top', clothingCategory: 'Tops' },
   { familyId: 'shirts', subcategoryLabel: 'T-Shirts', slot: 'top', clothingCategory: 'Tops' },
+  { familyId: 'shirts', subcategoryLabel: 'Blouses', slot: 'top', clothingCategory: 'Tops' },
+  { familyId: 'shirts', subcategoryLabel: 'Tank Tops', slot: 'top', clothingCategory: 'Tops' },
+  { familyId: 'shirts', subcategoryLabel: 'Long-Sleeve Tops', slot: 'top', clothingCategory: 'Tops' },
+  { familyId: 'shirts', subcategoryLabel: 'Button-Down Shirts', slot: 'top', clothingCategory: 'Tops' },
   { familyId: 'shirts', subcategoryLabel: 'Oxfords', slot: 'top', clothingCategory: 'Tops' },
   { familyId: 'shirts', subcategoryLabel: 'Dress Shirts', slot: 'top', clothingCategory: 'Tops' },
   { familyId: 'shirts', subcategoryLabel: 'Short-Sleeve Shirts', slot: 'top', clothingCategory: 'Tops' },
   { familyId: 'shirts', subcategoryLabel: 'Casual Shirts', slot: 'top', clothingCategory: 'Tops' },
   // Sweaters & Knits
   { familyId: 'knits', subcategoryLabel: 'Sweaters', slot: 'outer', clothingCategory: 'Sweaters & Knits' },
+  { familyId: 'knits', subcategoryLabel: 'Cardigans', slot: 'outer', clothingCategory: 'Sweaters & Knits' },
   { familyId: 'knits', subcategoryLabel: 'Quarter-Zips', slot: 'outer', clothingCategory: 'Sweaters & Knits' },
   { familyId: 'knits', subcategoryLabel: 'Hoodies', slot: 'outer', clothingCategory: 'Sweaters & Knits' },
+  { familyId: 'knits', subcategoryLabel: 'Sweatshirts', slot: 'outer', clothingCategory: 'Sweaters & Knits' },
   // Jackets & Tailoring
   { familyId: 'jackets-tailoring', subcategoryLabel: 'Blazers', slot: 'outer', clothingCategory: 'Tailoring & Formal' },
   { familyId: 'jackets-tailoring', subcategoryLabel: 'Jackets', slot: 'outer', clothingCategory: 'Outerwear' },
   { familyId: 'jackets-tailoring', subcategoryLabel: 'Coats', slot: 'outer', clothingCategory: 'Outerwear' },
+  { familyId: 'jackets-tailoring', subcategoryLabel: 'Vests', slot: 'outer', clothingCategory: 'Outerwear' },
   { familyId: 'jackets-tailoring', subcategoryLabel: 'Suits', slot: 'outer', clothingCategory: 'Tailoring & Formal' },
-  // Pants & Shorts
+  // Bottoms
+  { familyId: 'bottoms', subcategoryLabel: 'Skirts', slot: 'bottom', clothingCategory: 'Bottoms' },
   { familyId: 'bottoms', subcategoryLabel: 'Chinos', slot: 'bottom', clothingCategory: 'Bottoms' },
   { familyId: 'bottoms', subcategoryLabel: 'Jeans', slot: 'bottom', clothingCategory: 'Bottoms' },
+  { familyId: 'bottoms', subcategoryLabel: 'Wide-Leg Pants', slot: 'bottom', clothingCategory: 'Bottoms' },
+  { familyId: 'bottoms', subcategoryLabel: 'Leggings', slot: 'bottom', clothingCategory: 'Bottoms' },
+  { familyId: 'bottoms', subcategoryLabel: 'Sweatpants', slot: 'bottom', clothingCategory: 'Bottoms' },
   { familyId: 'bottoms', subcategoryLabel: 'Shorts', slot: 'bottom', clothingCategory: 'Bottoms' },
   { familyId: 'bottoms', subcategoryLabel: 'Swim Trunks', slot: 'bottom', clothingCategory: 'Bottoms' },
   { familyId: 'bottoms', subcategoryLabel: 'Trousers', slot: 'bottom', clothingCategory: 'Bottoms' },
   // Shoes
+  { familyId: 'shoes', subcategoryLabel: 'Heels', slot: 'shoes', clothingCategory: 'Shoes' },
+  { familyId: 'shoes', subcategoryLabel: 'Flats', slot: 'shoes', clothingCategory: 'Shoes' },
   { familyId: 'shoes', subcategoryLabel: 'Sneakers', slot: 'shoes', clothingCategory: 'Shoes' },
   { familyId: 'shoes', subcategoryLabel: 'Loafers', slot: 'shoes', clothingCategory: 'Shoes' },
   { familyId: 'shoes', subcategoryLabel: 'Dress Shoes', slot: 'shoes', clothingCategory: 'Shoes' },
@@ -500,6 +531,7 @@ const CANONICAL_SUBCATEGORY_ENTRIES: CanonicalSubcategoryMatch[] = [
   { familyId: 'accessories', subcategoryLabel: 'Bow Ties', slot: 'neckwear', clothingCategory: 'Accessories' },
   { familyId: 'accessories', subcategoryLabel: 'Pocket Squares', slot: 'neckwear', clothingCategory: 'Accessories' },
   { familyId: 'accessories', subcategoryLabel: 'Scarves', slot: 'neckwear', clothingCategory: 'Accessories' },
+  { familyId: 'accessories', subcategoryLabel: 'Hats', slot: 'hat', clothingCategory: 'Accessories' },
   { familyId: 'accessories', subcategoryLabel: 'Caps', slot: 'hat', clothingCategory: 'Accessories' },
   { familyId: 'accessories', subcategoryLabel: 'Beanies', slot: 'hat', clothingCategory: 'Accessories' },
   { familyId: 'accessories', subcategoryLabel: 'Watches', slot: 'watch', clothingCategory: 'Accessories' },
@@ -521,11 +553,24 @@ export function matchCanonicalSubcategory(subcategory: string): CanonicalSubcate
   return CANONICAL_SUBCATEGORY_BY_LOWER.get(key) ?? null;
 }
 
+export function isDressOrOnePiece(item: ClosetItem | null | undefined): boolean {
+  if (!item) return false;
+  if (item.category === 'Dresses & One-Pieces') return true;
+  const sub = `${item.subcategory} ${item.name}`.toLowerCase();
+  return (
+    sub.includes('dress') &&
+    !sub.includes('dress shirt') &&
+    !sub.includes('dress shoe') &&
+    !sub.includes('dress pant')
+  ) || sub.includes('jumpsuit') || sub.includes('romper') || sub.includes('swimsuit');
+}
+
 export function classifyTryOnSlot(item: ClosetItem): TryOnSlotKey | null {
   const canonical = matchCanonicalSubcategory(item.subcategory);
   if (canonical) return canonical.slot;
   const sub = `${item.subcategory} ${item.name}`.toLowerCase();
   const subOnly = item.subcategory.toLowerCase();
+  if (item.category === 'Dresses & One-Pieces') return 'top';
   if (item.category === 'Shoes') return 'shoes';
   if (item.category === 'Bottoms') return 'bottom';
   if (
@@ -577,8 +622,10 @@ export function classifyTryOnSlot(item: ClosetItem): TryOnSlotKey | null {
   }
   if (item.category === 'Accessories') return null;
   if (
+    subOnly.includes('skirt') ||
+    subOnly.includes('legging') ||
+    subOnly.includes('sweatpant') ||
     subOnly.includes('shorts') ||
-    subOnly.includes('swim') ||
     subOnly.includes('trunk') ||
     subOnly.includes('chino') ||
     subOnly.includes('jean') ||
@@ -590,6 +637,11 @@ export function classifyTryOnSlot(item: ClosetItem): TryOnSlotKey | null {
   if (
     (subOnly.includes('polo') ||
       subOnly.includes('t-shirt') ||
+      subOnly.includes('blouse') ||
+      subOnly.includes('tank') ||
+      subOnly.includes('button-down') ||
+      subOnly.includes('long-sleeve top') ||
+      subOnly.includes('short-sleeve top') ||
       subOnly.includes('oxford') ||
       subOnly.includes('dress shirt') ||
       subOnly.includes('short-sleeve shirt') ||
@@ -600,7 +652,8 @@ export function classifyTryOnSlot(item: ClosetItem): TryOnSlotKey | null {
     !sub.includes('quarter-zip') &&
     !sub.includes('sweater') &&
     !sub.includes('blazer') &&
-    !sub.includes('jacket')
+    !sub.includes('jacket') &&
+    !sub.includes('cardigan')
   ) {
     return 'top';
   }
@@ -609,6 +662,7 @@ export function classifyTryOnSlot(item: ClosetItem): TryOnSlotKey | null {
     item.category === 'Outerwear' ||
     item.category === 'Tailoring & Formal' ||
     sub.includes('sweater') ||
+    sub.includes('sweatshirt') ||
     sub.includes('blazer') ||
     sub.includes('jacket') ||
     sub.includes('coat') ||
@@ -630,8 +684,20 @@ export function getOutfitSubcategoryLabel(item: ClosetItem, slot: TryOnSlotKey):
   const subOnly = item.subcategory.toLowerCase();
 
   if (slot === 'top') {
+    if (isDressOrOnePiece(item)) {
+      if (subOnly.includes('swim') || sub.includes('bikini') || sub.includes('swimsuit')) return 'Swimsuits';
+      if (subOnly.includes('jumpsuit') || subOnly.includes('romper')) return 'Jumpsuits & Rompers';
+      if (subOnly.includes('maxi')) return 'Maxi Dresses';
+      if (subOnly.includes('mini')) return 'Mini Dresses';
+      if (subOnly.includes('midi')) return 'Midi Dresses';
+      return 'Dresses';
+    }
+    if (subOnly.includes('blouse')) return 'Blouses';
+    if (subOnly.includes('tank')) return 'Tank Tops';
+    if (subOnly.includes('button-down') || subOnly.includes('button down')) return 'Button-Down Shirts';
+    if (subOnly.includes('long-sleeve top')) return 'Long-Sleeve Tops';
     if (subOnly.includes('polo') || /\bpolo\b/.test(sub)) return 'Polos';
-    if (subOnly.includes('t-shirt') || subOnly.includes('tee')) return 'T-Shirts';
+    if (subOnly.includes('t-shirt') || subOnly.includes('tee') || subOnly.includes('short-sleeve top')) return 'T-Shirts';
     if (subOnly.includes('oxford')) return 'Oxfords';
     if (subOnly.includes('dress shirt')) return 'Dress Shirts';
     if (subOnly.includes('short-sleeve')) return 'Short-Sleeve Shirts';
@@ -641,16 +707,23 @@ export function getOutfitSubcategoryLabel(item: ClosetItem, slot: TryOnSlotKey):
   if (slot === 'outer') {
     if (subOnly.includes('blazer') || sub.includes('sport coat')) return 'Blazers';
     if (subOnly.includes('suit')) return 'Suits';
+    if (subOnly.includes('cardigan') || sub.includes('cardigan')) return 'Cardigans';
     if (sub.includes('quarter-zip') || sub.includes('half-zip') || sub.includes('half zip')) {
       return 'Quarter-Zips';
     }
     if (sub.includes('hoodie') || sub.includes('hooded')) return 'Hoodies';
-    if (sub.includes('sweater') || sub.includes('cardigan')) return 'Sweaters';
-    if (sub.includes('jacket') || sub.includes('vest')) return 'Jackets';
-    if (sub.includes('coat') || sub.includes('parka')) return 'Coats';
+    if (subOnly.includes('sweatshirt')) return 'Sweatshirts';
+    if (sub.includes('sweater')) return 'Sweaters';
+    if (subOnly.includes('vest')) return 'Vests';
+    if (sub.includes('coat') || sub.includes('parka') || sub.includes('trench')) return 'Coats';
+    if (sub.includes('jacket') || sub.includes('kimono')) return 'Jackets';
     return item.subcategory || 'Outerwear';
   }
   if (slot === 'bottom') {
+    if (subOnly.includes('skirt')) return 'Skirts';
+    if (subOnly.includes('wide-leg') || subOnly.includes('wide leg')) return 'Wide-Leg Pants';
+    if (subOnly.includes('legging')) return 'Leggings';
+    if (subOnly.includes('sweatpant')) return 'Sweatpants';
     if (subOnly.includes('chino')) return 'Chinos';
     if (subOnly.includes('jean') || sub.includes('denim')) return 'Jeans';
     if (subOnly.includes('trouser')) return 'Trousers';
@@ -659,6 +732,8 @@ export function getOutfitSubcategoryLabel(item: ClosetItem, slot: TryOnSlotKey):
     return item.subcategory || 'Bottoms';
   }
   if (slot === 'shoes') {
+    if (subOnly.includes('heel') || subOnly.includes('pump')) return 'Heels';
+    if (subOnly.includes('flat')) return 'Flats';
     if (subOnly.includes('sneaker')) return 'Sneakers';
     if (subOnly.includes('sandal') || subOnly.includes('slide')) return 'Sandals & Slides';
     if (subOnly.includes('loafer')) return 'Loafers';
@@ -684,7 +759,9 @@ export function getOutfitSubcategoryLabel(item: ClosetItem, slot: TryOnSlotKey):
     return 'Neckties';
   }
   if (slot === 'hat') {
-    return sub.includes('beanie') ? 'Beanies' : 'Caps';
+    if (sub.includes('beanie')) return 'Beanies';
+    if (subOnly.includes('hat') && !sub.includes('baseball')) return 'Hats';
+    return 'Caps';
   }
   return item.subcategory || 'Other';
 }

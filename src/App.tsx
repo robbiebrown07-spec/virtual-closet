@@ -22,7 +22,12 @@ import {
   triggerGmailScan,
   updateClosetItem,
 } from './lib/api';
-import { classifyTryOnSlot, getDefaultPalette, type OwnerColorPalette } from './lib/best-colors';
+import {
+  classifyTryOnSlot,
+  getDefaultPalette,
+  isDressOrOnePiece,
+  type OwnerColorPalette,
+} from './lib/best-colors';
 import {
   loadOwnerAddedItems,
   loadSyncOverlay,
@@ -297,7 +302,7 @@ export const App: React.FC = () => {
   }, [zoomTarget]);
 
   const mergedOwnerItems = useMemo(() => {
-    const base = activeOwner === 'robbie' ? store.items : [];
+    const base = store.items.filter((it) => (it.owner ?? 'robbie') === activeOwner);
     return mergeItemsWithOverlay(base, addedByOwner[activeOwner], ownerState);
   }, [activeOwner, store.items, addedByOwner, ownerState]);
 
@@ -525,7 +530,24 @@ export const App: React.FC = () => {
       const slot = classifyTryOnSlot(item);
       if (!slot) return;
       updateOverlay((prev) => {
-        const curId = prev.owners[activeOwner].activeSlots[slot];
+        const curSlots = prev.owners[activeOwner].activeSlots;
+        const curId = curSlots[slot];
+        const nextVal = curId === item.id ? null : item.id;
+        const nextSlots = {
+          ...curSlots,
+          [slot]: nextVal,
+        };
+        // Selecting a Dress/One-Piece clears bottom; selecting a Bottom while wearing a Dress clears top!
+        if (nextVal) {
+          if (slot === 'top' && isDressOrOnePiece(item)) {
+            nextSlots.bottom = null;
+          } else if (slot === 'bottom' && curSlots.top) {
+            const curTopItem = displayedItems.find((x) => x.id === curSlots.top);
+            if (isDressOrOnePiece(curTopItem)) {
+              nextSlots.top = null;
+            }
+          }
+        }
         return {
           ...prev,
           activeView: 'tryon',
@@ -533,16 +555,13 @@ export const App: React.FC = () => {
             ...prev.owners,
             [activeOwner]: {
               ...prev.owners[activeOwner],
-              activeSlots: {
-                ...prev.owners[activeOwner].activeSlots,
-                [slot]: curId === item.id ? null : item.id,
-              },
+              activeSlots: nextSlots,
             },
           },
         };
       });
     },
-    [activeOwner, updateOverlay],
+    [activeOwner, displayedItems, updateOverlay],
   );
 
   const handleRejectOutfitSignature = useCallback(

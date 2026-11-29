@@ -1,6 +1,7 @@
 import type { ClosetItem } from '../types';
 import {
   classifyTryOnSlot,
+  isDressOrOnePiece,
   matchItemToPalette,
   type OwnerColorPalette,
   type TryOnSlotKey,
@@ -437,7 +438,11 @@ export function generateBuilderSuggestions(params: {
       if (pickedTop) slots.top = pickedTop.id;
     }
 
-    if (!slots.bottom) {
+    const topObj = slots.top ? byId.get(slots.top) : undefined;
+    const wearingDress = isDressOrOnePiece(topObj);
+    if (wearingDress) {
+      slots.bottom = null;
+    } else if (!slots.bottom) {
       const pickedBottom = pickCompatible('bottom', attempt > 0, rot + 2);
       if (pickedBottom) slots.bottom = pickedBottom.id;
     }

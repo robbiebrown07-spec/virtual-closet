@@ -104,6 +104,7 @@ type PermutationFilter =
   | 'Smart Casual';
 
 const PACK_CHECKLIST_GROUPS: Array<{ label: string; match: ClothingCategory[] }> = [
+  { label: 'Dresses & One-Pieces', match: ['Dresses & One-Pieces'] },
   { label: 'Shirts & Tops', match: ['Tops'] },
   { label: 'Sweaters & Knits', match: ['Sweaters & Knits'] },
   { label: 'Jackets & Tailoring', match: ['Outerwear', 'Tailoring & Formal'] },

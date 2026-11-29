@@ -38,6 +38,7 @@ if (fs.existsSync(storePath)) {
       schemaVersion: 1,
       items: (rawStore.items || []).map((it) => ({
         id: it.id,
+        owner: it.owner || 'robbie',
         name: it.name,
         category: it.category,
         subcategory: it.subcategory || '',
@@ -52,7 +53,7 @@ if (fs.existsSync(storePath)) {
         formality: it.formality || undefined,
         notes: it.notes || undefined,
         customStyles: it.customStyles || undefined,
-        flatLayUrl: it.flatLayUrl ? `${it.flatLayUrl.split('?')[0]}?v=31` : '',
+        flatLayUrl: it.flatLayUrl ? `${it.flatLayUrl.split('?')[0]}?v=32` : '',
         flatLayMode: it.flatLayMode || 'studio-cutout',
         source: it.source || 'photo-upload',
         favorite: Boolean(it.favorite),

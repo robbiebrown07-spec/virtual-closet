@@ -28,6 +28,7 @@ import { GarmentCard } from './GarmentCard';
 import { UnifiedFilterBar } from './UnifiedFilterBar';
 
 function categoryToFamilyId(cat: 'All' | ClothingCategory): string | null {
+  if (cat === 'Dresses & One-Pieces') return 'dresses';
   if (cat === 'Tops') return 'shirts';
   if (cat === 'Sweaters & Knits') return 'knits';
   if (cat === 'Outerwear' || cat === 'Tailoring & Formal') return 'jackets-tailoring';

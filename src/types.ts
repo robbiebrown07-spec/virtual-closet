@@ -4,6 +4,7 @@ export type PrimaryView = 'closet' | 'tryon' | 'colors' | 'trips' | 'upload' | '
 
 export type ClothingCategory =
   | 'Tops'
+  | 'Dresses & One-Pieces'
   | 'Sweaters & Knits'
   | 'Bottoms'
   | 'Outerwear'
@@ -31,6 +32,7 @@ export type FlatLayMode =
 
 export interface ClosetItem {
   id: string;
+  owner?: OwnerId;           // Defaults to 'robbie' when omitted for backward compatibility
   name: string;
   category: ClothingCategory;
   subcategory: string;       // e.g., "Oxford Shirt", "Crewneck Sweater", "5-Pocket Pant", "Polo Shirt"

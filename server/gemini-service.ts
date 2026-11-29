@@ -42,6 +42,7 @@ export function isStudioCutoutReady(): boolean {
 
 const VALID_CATEGORIES: ClothingCategory[] = [
   'Tops',
+  'Dresses & One-Pieces',
   'Sweaters & Knits',
   'Bottoms',
   'Outerwear',
@@ -67,10 +68,13 @@ export function normalizeCategory(val?: string): ClothingCategory {
   const hit = VALID_CATEGORIES.find((c) => c.toLowerCase() === val.trim().toLowerCase());
   if (hit) return hit;
   const v = val.toLowerCase();
+  if ((v.includes('dress') && !v.includes('shirt') && !v.includes('shoe') && !v.includes('pant')) || v.includes('jumpsuit') || v.includes('romper') || v.includes('swimsuit') || v.includes('bikini')) {
+    return 'Dresses & One-Pieces';
+  }
   if (v.includes('sweater') || v.includes('knit') || v.includes('cardigan') || v.includes('crewneck') || v.includes('hoodie') || v.includes('quarter')) {
     return 'Sweaters & Knits';
   }
-  if (v.includes('pant') || v.includes('trouser') || v.includes('jean') || v.includes('chino') || v.includes('short') || v.includes('swim') || v.includes('trunk') || v.includes('jogger') || v.includes('bottom')) {
+  if (v.includes('skirt') || v.includes('legging') || v.includes('pant') || v.includes('trouser') || v.includes('jean') || v.includes('chino') || v.includes('short') || v.includes('swim') || v.includes('trunk') || v.includes('jogger') || v.includes('bottom')) {
     return 'Bottoms';
   }
   if (v.includes('jacket') || v.includes('coat') || v.includes('vest') || v.includes('overshirt') || v.includes('outerwear') || v.includes('parka')) {
@@ -79,10 +83,10 @@ export function normalizeCategory(val?: string): ClothingCategory {
   if (v.includes('suit') || v.includes('blazer') || v.includes('sport coat') || v.includes('formal') || v.includes('tux')) {
     return 'Tailoring & Formal';
   }
-  if (v.includes('shoe') || v.includes('sneaker') || v.includes('boot') || v.includes('loafer') || v.includes('sandal') || v.includes('slipper')) {
+  if (v.includes('shoe') || v.includes('heel') || v.includes('flat') || v.includes('sneaker') || v.includes('boot') || v.includes('loafer') || v.includes('sandal') || v.includes('slipper')) {
     return 'Shoes';
   }
-  if (v.includes('hat') || v.includes('cap') || v.includes('belt') || v.includes('scarf') || v.includes('sock') || v.includes('tie') || v.includes('accessor')) {
+  if (v.includes('hat') || v.includes('cap') || v.includes('beanie') || v.includes('belt') || v.includes('scarf') || v.includes('sock') || v.includes('tie') || v.includes('accessor')) {
     return 'Accessories';
   }
   return 'Tops';

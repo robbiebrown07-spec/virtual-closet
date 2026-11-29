@@ -113,12 +113,29 @@ export interface ItemFamilyDef {
 
 export const ITEM_FAMILY_DEFS: ItemFamilyDef[] = [
   {
+    id: 'dresses',
+    label: 'Dresses & One-Pieces',
+    defaultSlot: 'top',
+    subcategories: [
+      'Midi Dresses',
+      'Mini Dresses',
+      'Maxi Dresses',
+      'Dresses',
+      'Jumpsuits & Rompers',
+      'Swimsuits',
+    ],
+  },
+  {
     id: 'shirts',
-    label: 'Shirts',
+    label: 'Shirts & Tops',
     defaultSlot: 'top',
     subcategories: [
       'Polos',
       'T-Shirts',
+      'Blouses',
+      'Tank Tops',
+      'Long-Sleeve Tops',
+      'Button-Down Shirts',
       'Oxfords',
       'Dress Shirts',
       'Short-Sleeve Shirts',
@@ -129,25 +146,35 @@ export const ITEM_FAMILY_DEFS: ItemFamilyDef[] = [
     id: 'knits',
     label: 'Sweaters & Knits',
     defaultSlot: 'outer',
-    subcategories: ['Sweaters', 'Quarter-Zips', 'Hoodies'],
+    subcategories: ['Sweaters', 'Cardigans', 'Quarter-Zips', 'Hoodies', 'Sweatshirts'],
   },
   {
     id: 'jackets-tailoring',
     label: 'Jackets & Tailoring',
     defaultSlot: 'outer',
-    subcategories: ['Blazers', 'Jackets', 'Coats', 'Suits'],
+    subcategories: ['Blazers', 'Jackets', 'Coats', 'Vests', 'Suits'],
   },
   {
     id: 'bottoms',
-    label: 'Pants & Shorts',
+    label: 'Bottoms',
     defaultSlot: 'bottom',
-    subcategories: ['Chinos', 'Jeans', 'Shorts', 'Swim Trunks', 'Trousers'],
+    subcategories: [
+      'Skirts',
+      'Chinos',
+      'Jeans',
+      'Wide-Leg Pants',
+      'Leggings',
+      'Sweatpants',
+      'Shorts',
+      'Swim Trunks',
+      'Trousers',
+    ],
   },
   {
     id: 'shoes',
     label: 'Shoes',
     defaultSlot: 'shoes',
-    subcategories: ['Sneakers', 'Loafers', 'Dress Shoes', 'Boots', 'Sandals & Slides'],
+    subcategories: ['Heels', 'Flats', 'Sneakers', 'Loafers', 'Dress Shoes', 'Boots', 'Sandals & Slides'],
   },
   {
     id: 'accessories',
@@ -158,6 +185,7 @@ export const ITEM_FAMILY_DEFS: ItemFamilyDef[] = [
       'Bow Ties',
       'Pocket Squares',
       'Scarves',
+      'Hats',
       'Caps',
       'Beanies',
       'Watches',
@@ -177,6 +205,7 @@ export function familyAndSubToClothingCategory(
 ): ClosetItem['category'] {
   const canonical = matchCanonicalSubcategory(subLabel);
   if (canonical) return canonical.clothingCategory;
+  if (familyId === 'dresses') return 'Dresses & One-Pieces';
   if (familyId === 'shirts') return 'Tops';
   if (familyId === 'knits') return 'Sweaters & Knits';
   if (familyId === 'jackets-tailoring') {
@@ -203,9 +232,13 @@ export function classifyItemFamilyAndSub(item: ClosetItem): {
   }
   const slot = classifyTryOnSlot(item);
   if (slot === 'top') {
+    const subLbl = getOutfitSubcategoryLabel(item, 'top');
+    const isDress =
+      item.category === 'Dresses & One-Pieces' ||
+      ['Midi Dresses', 'Mini Dresses', 'Maxi Dresses', 'Dresses', 'Jumpsuits & Rompers', 'Swimsuits'].includes(subLbl);
     return {
-      familyId: 'shirts',
-      subcategoryLabel: getOutfitSubcategoryLabel(item, 'top'),
+      familyId: isDress ? 'dresses' : 'shirts',
+      subcategoryLabel: subLbl,
       slot,
     };
   }
@@ -213,8 +246,10 @@ export function classifyItemFamilyAndSub(item: ClosetItem): {
     const subLbl = getOutfitSubcategoryLabel(item, 'outer');
     const isKnit =
       subLbl === 'Sweaters' ||
+      subLbl === 'Cardigans' ||
       subLbl === 'Quarter-Zips' ||
       subLbl === 'Hoodies' ||
+      subLbl === 'Sweatshirts' ||
       item.category === 'Sweaters & Knits';
     return {
       familyId: isKnit ? 'knits' : 'jackets-tailoring',
