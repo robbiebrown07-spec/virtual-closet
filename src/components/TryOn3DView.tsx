@@ -107,7 +107,7 @@ const GARMENT_CUE_OPTIONS: Array<{ id: BuilderGarmentCue; label: string }> = [
 
 function tryonUrl(file: string): string {
   const base = import.meta.env.BASE_URL || '/';
-  return `${base.endsWith('/') ? base : `${base}/`}tryon/${file}?v=30`;
+  return `${base.endsWith('/') ? base : `${base}/`}tryon/${file}?v=31`;
 }
 
 const HERO_UPPER_URLS: Record<string, string> = {
@@ -116,6 +116,81 @@ const HERO_UPPER_URLS: Record<string, string> = {
   'drive-9113': tryonUrl('qnc_000_nat.jpg'),
   'drive-8763': tryonUrl('pol_000_nat.jpg'),
   'drive-9110': tryonUrl('brk_000_nat.jpg'),
+};
+
+const FITTED_BOTTOM_X0 = 420;
+const FITTED_BOTTOM_Y0 = 820;
+const FITTED_UPPER_X0 = 300;
+const FITTED_UPPER_Y0 = 250;
+
+// Pre-fitted 2x studio cutouts (`public/tryon/items/<id>.webp`, lazy-loaded strictly on demand)
+// for all 23 patterned shorts & swim trunks so complex prints, stripes & motifs drape naturally on Robbie's body.
+const FITTED_BOTTOM_IDS: ReadonlySet<string> = new Set([
+  'drive-8972',
+  'drive-8975',
+  'drive-8976',
+  'drive-8978',
+  'drive-8979',
+  'drive-8980',
+  'drive-8985',
+  'drive-8986',
+  'drive-8987',
+  'drive-8988',
+  'drive-8989',
+  'drive-8990',
+  'drive-8991',
+  'drive-8992',
+  'drive-8993',
+  'drive-8994',
+  'drive-8995',
+  'drive-8996',
+  'drive-8998',
+  'drive-8999',
+  'drive-9003',
+  'drive-9004',
+  'drive-9009',
+]);
+
+type FittedUpperKind = 'tee' | 'polo' | 'ssbtn' | 'oxf' | 'lstee' | 'hoodie' | 'crew';
+interface FittedUpperMeta {
+  kind: FittedUpperKind;
+  longSleeve: boolean;
+  hasCollar: boolean;
+}
+
+// Pre-fitted 2x studio cutouts (`public/tryon/items/<id>.webp`) for all 30 patterned/plaid/striped shirts,
+// graphic tees, graphic hoodies, and patterned knitwear.
+const FITTED_UPPER_META: Readonly<Record<string, FittedUpperMeta>> = {
+  'drive-8925': { kind: 'ssbtn', longSleeve: false, hasCollar: true },
+  'drive-8926': { kind: 'ssbtn', longSleeve: false, hasCollar: true },
+  'drive-8922': { kind: 'polo', longSleeve: false, hasCollar: true },
+  'drive-8902': { kind: 'oxf', longSleeve: true, hasCollar: true },
+  'drive-8905': { kind: 'oxf', longSleeve: true, hasCollar: true },
+  'drive-8908': { kind: 'oxf', longSleeve: true, hasCollar: true },
+  'drive-8909': { kind: 'oxf', longSleeve: true, hasCollar: true },
+  'drive-8910': { kind: 'oxf', longSleeve: true, hasCollar: true },
+  'drive-8911': { kind: 'oxf', longSleeve: true, hasCollar: true },
+  'drive-8912': { kind: 'oxf', longSleeve: true, hasCollar: true },
+  'drive-8915': { kind: 'oxf', longSleeve: true, hasCollar: true },
+  'drive-8933': { kind: 'oxf', longSleeve: true, hasCollar: true },
+  'drive-8934': { kind: 'oxf', longSleeve: true, hasCollar: true },
+  'drive-8935': { kind: 'oxf', longSleeve: true, hasCollar: true },
+  'drive-8938': { kind: 'oxf', longSleeve: true, hasCollar: true },
+  'drive-8765': { kind: 'tee', longSleeve: false, hasCollar: false },
+  'drive-8808': { kind: 'tee', longSleeve: false, hasCollar: false },
+  'drive-8812': { kind: 'tee', longSleeve: false, hasCollar: false },
+  'drive-8813': { kind: 'tee', longSleeve: false, hasCollar: false },
+  'drive-8814': { kind: 'tee', longSleeve: false, hasCollar: false },
+  'drive-8815': { kind: 'tee', longSleeve: false, hasCollar: false },
+  'drive-8821': { kind: 'tee', longSleeve: false, hasCollar: false },
+  'drive-8823': { kind: 'tee', longSleeve: false, hasCollar: false },
+  'drive-8824': { kind: 'tee', longSleeve: false, hasCollar: false },
+  'drive-8826': { kind: 'tee', longSleeve: false, hasCollar: false },
+  'drive-8810': { kind: 'lstee', longSleeve: true, hasCollar: false },
+  'drive-8894': { kind: 'hoodie', longSleeve: true, hasCollar: false },
+  'drive-8895': { kind: 'hoodie', longSleeve: true, hasCollar: false },
+  'drive-8919': { kind: 'hoodie', longSleeve: true, hasCollar: false },
+  'drive-9055': { kind: 'crew', longSleeve: true, hasCollar: false },
 };
 
 function hexToRgb(hex: string): [number, number, number] {
@@ -618,11 +693,12 @@ export const TryOn3DView: React.FC<TryOn3DViewProps> = ({
         const nbw = Math.max(32, (bw / S) * natW);
         const nbh = Math.max(32, (bh / S) * natH);
 
-        // Sample uninterrupted lower-left torso fabric (u=0.30..0.46, v=0.57..0.79 — strictly away from placket buttons AND chest pocket!)
-        const srcU0 = isBottomGarment ? 0.27 : 0.30;
-        const srcV0 = isBottomGarment ? 0.34 : 0.57;
-        const srcUW = isBottomGarment ? 0.16 : 0.16;
-        const srcVH = isBottomGarment ? 0.22 : 0.22;
+        // Sample uninterrupted flat fabric (strictly away from placket buttons, chest pocket, and shorts crotch/pocket curves!)
+        const isShortBottom = isBottomGarment && /short|swim|trunk/.test(lowerText);
+        const srcU0 = isShortBottom ? 0.22 : isBottomGarment ? 0.27 : 0.30;
+        const srcV0 = isShortBottom ? 0.48 : isBottomGarment ? 0.34 : 0.57;
+        const srcUW = isShortBottom ? 0.19 : 0.16;
+        const srcVH = isShortBottom ? 0.28 : 0.22;
 
         const tileCanvas = document.createElement('canvas');
         tileCanvas.width = TILE_SZ;
@@ -1238,7 +1314,7 @@ export const TryOn3DView: React.FC<TryOn3DViewProps> = ({
       // technical/fleece/rain jackets checked before wool topcoat; blazers & hero sweaters keep their dedicated templates).
       const classifyOuterShape = (it: ClosetItem): UpperShapeKey | null => {
         if (wearingOpenBlazer) return null;
-        if (HERO_UPPER_URLS[it.id]) return null;
+        if (HERO_UPPER_URLS[it.id] || FITTED_UPPER_META[it.id]) return null;
         const subOnly = it.subcategory.trim().toLowerCase();
         const txt = `${it.subcategory} ${it.name}`.toLowerCase();
         if (/v[- ]?neck/.test(txt)) return 'vneck';
@@ -1268,7 +1344,7 @@ export const TryOn3DView: React.FC<TryOn3DViewProps> = ({
 
       // Classify standalone tops into exact studio shape sprites (short-sleeve button-down, long-sleeve polo, henley, hoodie).
       const classifyTopShape = (it: ClosetItem): UpperShapeKey | null => {
-        if (HERO_UPPER_URLS[it.id]) return null;
+        if (HERO_UPPER_URLS[it.id] || FITTED_UPPER_META[it.id]) return null;
         const subOnly = it.subcategory.trim().toLowerCase();
         const txt = `${it.subcategory} ${it.name}`.toLowerCase();
         if (/\bhenley\b/.test(txt)) return 'henley';
@@ -1316,6 +1392,12 @@ export const TryOn3DView: React.FC<TryOn3DViewProps> = ({
         return { key: 'reef', exactPhoto: false };
       };
 
+      const fittedBottomId: string | null =
+        bottomItem && wearingShorts && FITTED_BOTTOM_IDS.has(bottomItem.id) ? bottomItem.id : null;
+      const fittedTopMeta: FittedUpperMeta | null = topItem ? (FITTED_UPPER_META[topItem.id] ?? null) : null;
+      const fittedOuterMeta: FittedUpperMeta | null =
+        outerItem && !wearingOpenBlazer ? (FITTED_UPPER_META[outerItem.id] ?? null) : null;
+
       const outerShapeKey: UpperShapeKey | null = outerItem ? classifyOuterShape(outerItem) : null;
       const topShapeKey: UpperShapeKey | null = topItem && !outerItem ? classifyTopShape(topItem) : null;
       const outerIsOpenShape =
@@ -1329,6 +1411,7 @@ export const TryOn3DView: React.FC<TryOn3DViewProps> = ({
         Boolean(outerItem) &&
         !wearingOpenBlazer &&
         !outerShapeKey &&
+        !fittedOuterMeta &&
         (outerSubOnly === 'quarter-zips'
           ? true
           : outerSubOnly === 'sweaters' ||
@@ -1342,6 +1425,7 @@ export const TryOn3DView: React.FC<TryOn3DViewProps> = ({
         Boolean(outerItem) &&
         !wearingOpenBlazer &&
         !isQuarterZipOuter &&
+        !fittedOuterMeta &&
         (outerSubOnly === 'jackets' || outerSubOnly === 'coats'
           ? true
           : outerSubOnly === 'sweaters' || outerSubOnly === 'hoodies'
@@ -1362,19 +1446,32 @@ export const TryOn3DView: React.FC<TryOn3DViewProps> = ({
         Boolean(outerItem) &&
         !wearingOpenBlazer &&
         !outerShapeKey &&
+        !fittedOuterMeta &&
         (layerStyleOverride === 'open' ||
           (layerStyleOverride === 'auto' && isNaturalOpenJacket && Boolean(topItem)));
 
       const topSil = topItem ? classifyTopSilhouette(topItem) : null;
       const willHaveLongSleeves = outerItem
-        ? outerShapeKey
-          ? true
-          : !outerSub.includes('vest') || Boolean(topSil?.longSleeve)
-        : topShapeKey
-          ? topShapeKey !== 'ssbtn'
-          : Boolean(topSil?.longSleeve);
+        ? fittedOuterMeta
+          ? fittedOuterMeta.longSleeve
+          : outerShapeKey
+            ? true
+            : !outerSub.includes('vest') || Boolean(topSil?.longSleeve)
+        : fittedTopMeta
+          ? fittedTopMeta.longSleeve
+          : topShapeKey
+            ? topShapeKey !== 'ssbtn'
+            : Boolean(topSil?.longSleeve);
 
-      const [bottomSwatch, outerShapeSprite, topShapeSprite, shoeShapeSprite] = await Promise.all([
+      const [
+        bottomSwatch,
+        outerShapeSprite,
+        topShapeSprite,
+        shoeShapeSprite,
+        fittedBottomSprite,
+        fittedTopSprite,
+        fittedOuterSprite,
+      ] = await Promise.all([
         bottomItem ? getGarmentSwatch(bottomItem) : Promise.resolve(null),
         outerShapeKey
           ? getNativeSpriteData(tryonUrl(`shape_${outerShapeKey}.webp`)).catch(() => null)
@@ -1384,6 +1481,15 @@ export const TryOn3DView: React.FC<TryOn3DViewProps> = ({
           : Promise.resolve(null),
         shoeShapeSpec
           ? getNativeSpriteData(tryonUrl(`shoe_${shoeShapeSpec.key}.png`)).catch(() => null)
+          : Promise.resolve(null),
+        fittedBottomId
+          ? getNativeSpriteData(tryonUrl(`items/${fittedBottomId}.webp`)).catch(() => null)
+          : Promise.resolve(null),
+        fittedTopMeta && topItem
+          ? getNativeSpriteData(tryonUrl(`items/${topItem.id}.webp`)).catch(() => null)
+          : Promise.resolve(null),
+        fittedOuterMeta && outerItem
+          ? getNativeSpriteData(tryonUrl(`items/${outerItem.id}.webp`)).catch(() => null)
           : Promise.resolve(null),
       ]);
       if (cancelled) return;
@@ -1429,26 +1535,35 @@ export const TryOn3DView: React.FC<TryOn3DViewProps> = ({
       // 0. STUDIO SILHOUETTE PREP AT 2X RETINA
       // Single top, no outer layer: start from the hi-res studio photo whose garment silhouette
       // matches the selected top (polo / oxford / crew sweater / hero photo). When a dedicated
-      // v30 shape sprite handles the top or outer layer, keep `baseData` crisp and clear only
-      // the regions replaced by the shape sprite.
+      // v30 shape sprite or v31 pre-fitted cutout handles the top or outer layer, keep `baseData`
+      // crisp and clear only the regions replaced by the sprite.
       const topNoOuter = Boolean(topItem && topSil && !outerItem);
       const keepBaseTeeForOpenOuter = Boolean(outerIsOpenShape && outerShapeSprite && !topItem);
       const topNeedsTeeHemFill = Boolean(
         !keepBaseTeeForOpenOuter &&
-          ((topNoOuter && (Boolean(topShapeSprite) || Boolean(topSil && (topSil.hasCollar || topSil.longSleeve)))) ||
+          ((topNoOuter &&
+            (Boolean(topShapeSprite) ||
+              Boolean(fittedTopSprite && fittedTopMeta && fittedTopMeta.kind !== 'tee') ||
+              Boolean(topSil && (topSil.hasCollar || topSil.longSleeve)))) ||
             outerItem),
       );
       const TEE_HEM_FILL_Y0 = 428;
-      if (topNoOuter && topShapeSprite) {
+      if (topNoOuter && (topShapeSprite || fittedTopSprite)) {
         if (willHaveLongSleeves) {
           for (let y2 = 154 * 2; y2 < 450 * 2; y2++) {
+            const y = y2 * 0.5;
             for (let x2 = 148 * 2; x2 < 492 * 2; x2++) {
               const idx = (y2 * W2 + x2) * 4;
               const armA = mAt[BAND + idx + 1] / 255;
-              if (armA > 0.004) {
-                px[idx] = Math.round(px[idx] * (1 - armA) + 255 * armA);
-                px[idx + 1] = Math.round(px[idx + 1] * (1 - armA) + 255 * armA);
-                px[idx + 2] = Math.round(px[idx + 2] * (1 - armA) + 255 * armA);
+              const teeClr =
+                fittedTopSprite && y < TEE_HEM_FILL_Y0
+                  ? (mAt[idx] / 255) * (1 - mAt[BAND + idx + 2] / 255)
+                  : 0;
+              const clr = Math.max(armA, teeClr);
+              if (clr > 0.004) {
+                px[idx] = Math.round(px[idx] * (1 - clr) + 255 * clr);
+                px[idx + 1] = Math.round(px[idx + 1] * (1 - clr) + 255 * clr);
+                px[idx + 2] = Math.round(px[idx + 2] * (1 - clr) + 255 * clr);
               }
             }
           }
@@ -1866,25 +1981,51 @@ export const TryOn3DView: React.FC<TryOn3DViewProps> = ({
             px[idx + 2] = pPx[idx + 2];
           }
         }
-        for (let y2 = 426 * 2; y2 < 578 * 2; y2++) {
-          const shRowY2 = beltItem && !wearingOpenBlazer && y2 < 441 * 2 ? 441 * 2 : y2;
-          const inHemFillS = topNeedsTeeHemFill && y2 >= TEE_HEM_FILL_Y0 * 2 && y2 < 456 * 2;
-          for (let x2 = 220 * 2; x2 < 420 * 2; x2++) {
-            const idx = (y2 * W2 + x2) * 4;
-            let shA = mAt[2 * BAND + idx] / 255;
-            if (inHemFillS && x2 >= 234 * 2 && x2 < 404 * 2) shA = Math.max(shA, mAt[idx] / 255);
-            if (shA < 0.004) continue;
-            const baseShade = sAt[BAND + (shRowY2 * W2 + x2) * 4 + 2] / 180;
-            let tr = bottomSwatch.rgb[0];
-            let tg = bottomSwatch.rgb[1];
-            let tb = bottomSwatch.rgb[2];
-            if (bottomSwatch.hasPattern && bottomSwatch.tile) {
-              [tr, tg, tb] = samplePatternTile(bottomSwatch, x2, y2, 222 * 2, 438 * 2);
+        if (fittedBottomSprite) {
+          const fbPx = fittedBottomSprite.data;
+          const fbW = fittedBottomSprite.width;
+          const fbH = fittedBottomSprite.height;
+          const keepDefaultTee = !topItem && !outerItem && !beltItem;
+          for (let dy = 0; dy < fbH; dy++) {
+            const gy2 = FITTED_BOTTOM_Y0 + dy;
+            if (gy2 >= H2) continue;
+            for (let dx = 0; dx < fbW; dx++) {
+              const gx2 = FITTED_BOTTOM_X0 + dx;
+              if (gx2 >= W2) continue;
+              const sIdx = (dy * fbW + dx) * 4;
+              let a = fbPx[sIdx + 3] / 255;
+              if (a < 0.004) continue;
+              const dIdx = (gy2 * W2 + gx2) * 4;
+              if (keepDefaultTee && gy2 < 450 * 2) {
+                a *= 1 - mAt[dIdx] / 255;
+                if (a < 0.004) continue;
+              }
+              px[dIdx] = Math.round(px[dIdx] * (1 - a) + fbPx[sIdx] * a);
+              px[dIdx + 1] = Math.round(px[dIdx + 1] * (1 - a) + fbPx[sIdx + 1] * a);
+              px[dIdx + 2] = Math.round(px[dIdx + 2] * (1 - a) + fbPx[sIdx + 2] * a);
             }
-            const nr = Math.min(255, Math.round(tr * baseShade));
-            const ng = Math.min(255, Math.round(tg * baseShade));
-            const nb = Math.min(255, Math.round(tb * baseShade));
-            blendUnmixed(idx, shA, nr, ng, nb, TPL_OLD_RGB.shorts, baseShade);
+          }
+        } else {
+          for (let y2 = 426 * 2; y2 < 578 * 2; y2++) {
+            const shRowY2 = beltItem && !wearingOpenBlazer && y2 < 441 * 2 ? 441 * 2 : y2;
+            const inHemFillS = topNeedsTeeHemFill && y2 >= TEE_HEM_FILL_Y0 * 2 && y2 < 456 * 2;
+            for (let x2 = 220 * 2; x2 < 420 * 2; x2++) {
+              const idx = (y2 * W2 + x2) * 4;
+              let shA = mAt[2 * BAND + idx] / 255;
+              if (inHemFillS && x2 >= 234 * 2 && x2 < 404 * 2) shA = Math.max(shA, mAt[idx] / 255);
+              if (shA < 0.004) continue;
+              const baseShade = sAt[BAND + (shRowY2 * W2 + x2) * 4 + 2] / 180;
+              let tr = bottomSwatch.rgb[0];
+              let tg = bottomSwatch.rgb[1];
+              let tb = bottomSwatch.rgb[2];
+              if (bottomSwatch.hasPattern && bottomSwatch.tile) {
+                [tr, tg, tb] = samplePatternTile(bottomSwatch, x2, y2, 222 * 2, 438 * 2);
+              }
+              const nr = Math.min(255, Math.round(tr * baseShade));
+              const ng = Math.min(255, Math.round(tg * baseShade));
+              const nb = Math.min(255, Math.round(tb * baseShade));
+              blendUnmixed(idx, shA, nr, ng, nb, TPL_OLD_RGB.shorts, baseShade);
+            }
           }
         }
         // Footwear with shorts: slides, dedicated v30 sneaker silhouettes, loafers/dress shoes, or tinted sneakers!
@@ -2057,6 +2198,7 @@ export const TryOn3DView: React.FC<TryOn3DViewProps> = ({
       let longSleeveShapeSprite: ImageData | null = null;
       let longSleeveShapeSw: GarmentSwatchData | null = null;
       let longSleeveShapeDet = 0.7;
+      let longSleeveFittedSprite: ImageData | null = null;
 
       const UPPER_SHAPE_X0 = 300;
       const UPPER_SHAPE_Y0 = 250;
@@ -2179,11 +2321,95 @@ export const TryOn3DView: React.FC<TryOn3DViewProps> = ({
           ? new Uint8Array(W2 * H2)
           : null;
 
+      // Helper to composite any of the 30 pre-fitted 2x studio upper cutouts (`public/tryon/items/<id>.webp`)
+      // solo or layered, preserving exact plaids, stripes, prints, graphics, belt tuck shading & watch wrist clearance.
+      const compositeFittedUpperSprite = (
+        sprite: ImageData,
+        opts: {
+          clipForOuter: 'none' | 'shape' | 'classic';
+          maxY?: number;
+          applyBeltTuck: boolean;
+          isLongSleeveItem: boolean;
+          captureLayerCopy: boolean;
+        },
+      ) => {
+        const sPx = sprite.data;
+        const SW = sprite.width;
+        const SH = sprite.height;
+        for (let dy = 0; dy < SH; dy++) {
+          const gy2 = FITTED_UPPER_Y0 + dy;
+          if (gy2 >= H2) continue;
+          const y = gy2 * 0.5;
+          if (opts.maxY !== undefined && y >= opts.maxY) continue;
+          for (let dx = 0; dx < SW; dx++) {
+            const gx2 = FITTED_UPPER_X0 + dx;
+            if (gx2 >= W2) continue;
+            const x = gx2 * 0.5;
+
+            const [skipTuck, bMul] = opts.applyBeltTuck ? checkBeltTuck2x(gx2, gy2) : [false, 1.0];
+            if (skipTuck) continue;
+
+            const dIdx = (gy2 * W2 + gx2) * 4;
+            if (opts.clipForOuter === 'shape') {
+              if (x < 266 || x > 372) continue;
+            } else if (opts.clipForOuter === 'classic') {
+              if (y < 186 && (x < 280 || x > 356)) continue;
+              if (y >= 186 && (x < 242 || x > 395 || mAt[BAND + dIdx] < 32)) continue;
+            }
+
+            const sIdx = (dy * SW + dx) * 4;
+            let a = sPx[sIdx + 3] / 255;
+
+            if (opts.clipForOuter === 'none' && a < 0.99 && dy >= 3 && dx >= 3 && dx + 3 < SW) {
+              const aUp = sPx[((dy - 3) * SW + dx) * 4 + 3] / 255;
+              const aLt = sPx[(dy * SW + dx - 3) * 4 + 3] / 255;
+              const aRt = sPx[(dy * SW + dx + 3) * 4 + 3] / 255;
+              const csh = Math.max(aUp, aLt * 0.72, aRt * 0.72) * (1 - a);
+              if (csh > 0.02) {
+                const curDiff = Math.max(255 - px[dIdx], 255 - px[dIdx + 1], 255 - px[dIdx + 2]);
+                if (curDiff > 10) {
+                  const drop = 1 - csh * 0.14 * Math.min(1, (curDiff - 10) / 18);
+                  px[dIdx] = Math.round(px[dIdx] * drop);
+                  px[dIdx + 1] = Math.round(px[dIdx + 1] * drop);
+                  px[dIdx + 2] = Math.round(px[dIdx + 2] * drop);
+                }
+              }
+            }
+
+            if (a < 0.004) continue;
+            if (watchItem && opts.isLongSleeveItem && x >= 401) {
+              a *= Math.max(0, Math.min(1, (435.5 - y) / 2.5));
+              if (a < 0.004) continue;
+            }
+
+            const fr = Math.min(255, Math.round(sPx[sIdx] * bMul));
+            const fg = Math.min(255, Math.round(sPx[sIdx + 1] * bMul));
+            const fb = Math.min(255, Math.round(sPx[sIdx + 2] * bMul));
+
+            px[dIdx] = Math.round(px[dIdx] * (1 - a) + fr * a);
+            px[dIdx + 1] = Math.round(px[dIdx + 1] * (1 - a) + fg * a);
+            px[dIdx + 2] = Math.round(px[dIdx + 2] * (1 - a) + fb * a);
+
+            if (opts.captureLayerCopy && topRenderedCopy && topMask && a > 0.25) {
+              topRenderedCopy[dIdx] = fr;
+              topRenderedCopy[dIdx + 1] = fg;
+              topRenderedCopy[dIdx + 2] = fb;
+              topMask[gy2 * W2 + gx2] = Math.round(a * 255);
+            }
+          }
+        }
+      };
+
       // 3A. Render `topItem`
       if (topItem && topSil && !wearingOpenBlazer) {
         const topHeroUrl = !outerItem ? HERO_UPPER_URLS[topItem.id] : undefined;
         if (!outerItem) {
-          isLongSleeve = topShapeSprite ? topShapeKey !== 'ssbtn' : topSil.longSleeve;
+          isLongSleeve =
+            fittedTopSprite && fittedTopMeta
+              ? fittedTopMeta.longSleeve
+              : topShapeSprite
+                ? topShapeKey !== 'ssbtn'
+                : topSil.longSleeve;
         }
 
         if (topHeroUrl) {
@@ -2223,6 +2449,21 @@ export const TryOn3DView: React.FC<TryOn3DViewProps> = ({
               px[idx + 1] = Math.round(px[idx + 1] * (1 - hAlpha) + ng * hAlpha);
               px[idx + 2] = Math.round(px[idx + 2] * (1 - hAlpha) + nb * hAlpha);
             }
+          }
+        } else if (fittedTopSprite && fittedTopMeta) {
+          compositeFittedUpperSprite(fittedTopSprite, {
+            clipForOuter: !outerItem ? 'none' : outerShapeSprite ? 'shape' : 'classic',
+            maxY: !outerItem
+              ? undefined
+              : wearingOpenCasualJacket || outerIsOpenShape
+                ? 442
+                : 432,
+            applyBeltTuck: true,
+            isLongSleeveItem: !outerItem && fittedTopMeta.longSleeve,
+            captureLayerCopy: Boolean(outerItem && !outerShapeSprite),
+          });
+          if (!outerItem && fittedTopMeta.longSleeve) {
+            longSleeveFittedSprite = fittedTopSprite;
           }
         } else if (!outerItem && topShapeSprite) {
           const swTop = await getGarmentSwatch(topItem);
@@ -2378,7 +2619,28 @@ export const TryOn3DView: React.FC<TryOn3DViewProps> = ({
 
       // 3B. Render `outerItem` at 2x Retina
       if (outerItem) {
-        isLongSleeve = outerShapeSprite ? true : !outerSub.includes('vest');
+        isLongSleeve =
+          fittedOuterSprite && fittedOuterMeta
+            ? fittedOuterMeta.longSleeve
+            : outerShapeSprite
+              ? true
+              : !outerSub.includes('vest');
+
+        const sampleFittedTopAt = (xx2: number, yy2: number): [number, number, number] | null => {
+          if (!fittedTopSprite) return null;
+          const dx = xx2 - FITTED_UPPER_X0;
+          const dy = yy2 - FITTED_UPPER_Y0;
+          if (dx < 0 || dx >= fittedTopSprite.width || dy < 0 || dy >= fittedTopSprite.height) {
+            return null;
+          }
+          const fIdx = (dy * fittedTopSprite.width + dx) * 4;
+          if (fittedTopSprite.data[fIdx + 3] < 120) return null;
+          return [
+            fittedTopSprite.data[fIdx],
+            fittedTopSprite.data[fIdx + 1],
+            fittedTopSprite.data[fIdx + 2],
+          ];
+        };
 
         if (wearingOpenBlazer) {
           const swOuter = await getGarmentSwatch(outerItem);
@@ -2453,6 +2715,13 @@ export const TryOn3DView: React.FC<TryOn3DViewProps> = ({
                 (b - r >= 10 || luma > 210 || (y >= 365 && x >= 299 && x <= 338) || (luma < 68 && b >= r));
               if (inTieBox) {
                 if (neckwearItem || outerItem.id !== 'drive-8877') {
+                  const ft = sampleFittedTopAt(x2, y2);
+                  if (ft) {
+                    px[idx] = Math.min(255, Math.round(ft[0] * 0.96));
+                    px[idx + 1] = Math.min(255, Math.round(ft[1] * 0.96));
+                    px[idx + 2] = Math.min(255, Math.round(ft[2] * 0.96));
+                    continue;
+                  }
                   const bs = sampleInnerRgb(x2, y2);
                   px[idx] = Math.min(255, Math.round(bs[0] * 0.94));
                   px[idx + 1] = Math.min(255, Math.round(bs[1] * 0.94));
@@ -2467,6 +2736,14 @@ export const TryOn3DView: React.FC<TryOn3DViewProps> = ({
               if (b - r >= 12 && luma > 115 && x > 275 && x < 365 && y < 405) {
                 if (swInner) {
                   const sShade = Math.max(0.45, Math.min(1.18, luma / 192));
+                  const ft = sampleFittedTopAt(x2, y2);
+                  if (ft) {
+                    const lapelMul = Math.max(0.76, Math.min(1.06, 0.92 + (sShade - 0.94) * 0.42));
+                    px[idx] = Math.min(255, Math.round(ft[0] * lapelMul));
+                    px[idx + 1] = Math.min(255, Math.round(ft[1] * lapelMul));
+                    px[idx + 2] = Math.min(255, Math.round(ft[2] * lapelMul));
+                    continue;
+                  }
                   const bs = sampleInnerRgb(x2, y2);
                   px[idx] = Math.min(255, Math.round(bs[0] * sShade));
                   px[idx + 1] = Math.min(255, Math.round(bs[1] * sShade));
@@ -2538,10 +2815,91 @@ export const TryOn3DView: React.FC<TryOn3DViewProps> = ({
                   const oIdx = (wy2 * W2 + wx2) * 4;
                   const cuffA = (mAt[oIdx + 2] / 255) * inWidth * (1 - knitAbove * 0.85);
                   if (cuffA < 0.02) continue;
-                  const sh = (sAt[oIdx + 2] / 180) * 0.94;
-                  const nr = Math.min(255, Math.round(swTop.rgb[0] * sh));
-                  const ng = Math.min(255, Math.round(swTop.rgb[1] * sh));
-                  const nb = Math.min(255, Math.round(swTop.rgb[2] * sh));
+                  const ft = sampleFittedTopAt(wx2, wy2);
+                  let nr: number;
+                  let ng: number;
+                  let nb: number;
+                  if (ft) {
+                    nr = Math.min(255, Math.round(ft[0] * 0.94));
+                    ng = Math.min(255, Math.round(ft[1] * 0.94));
+                    nb = Math.min(255, Math.round(ft[2] * 0.94));
+                  } else {
+                    const sh = (sAt[oIdx + 2] / 180) * 0.94;
+                    nr = Math.min(255, Math.round(swTop.rgb[0] * sh));
+                    ng = Math.min(255, Math.round(swTop.rgb[1] * sh));
+                    nb = Math.min(255, Math.round(swTop.rgb[2] * sh));
+                  }
+                  px[oIdx] = Math.round(px[oIdx] * (1 - cuffA) + nr * cuffA);
+                  px[oIdx + 1] = Math.round(px[oIdx + 1] * (1 - cuffA) + ng * cuffA);
+                  px[oIdx + 2] = Math.round(px[oIdx + 2] * (1 - cuffA) + nb * cuffA);
+                }
+              }
+            }
+          }
+        } else if (fittedOuterSprite && fittedOuterMeta) {
+          compositeFittedUpperSprite(fittedOuterSprite, {
+            clipForOuter: 'none',
+            applyBeltTuck: true,
+            isLongSleeveItem: fittedOuterMeta.longSleeve,
+            captureLayerCopy: false,
+          });
+          longSleeveFittedSprite = fittedOuterSprite;
+
+          // Collared shirt collar points & wrist cuff peek over pre-fitted patterned crewneck sweater (`drive-9055`)
+          if (
+            fittedOuterMeta.kind === 'crew' &&
+            topItem &&
+            topSil &&
+            topRenderedCopy &&
+            topMask
+          ) {
+            if (topSil.hasCollar) {
+              for (let cy2 = 156 * 2; cy2 < 193 * 2; cy2++) {
+                const cy = cy2 * 0.5;
+                for (let cx2 = 283 * 2; cx2 < 354 * 2; cx2++) {
+                  const cx = cx2 * 0.5;
+                  const mVal = topMask[cy2 * W2 + cx2] / 255;
+                  if (mVal < 0.05) continue;
+                  if (((cx - 318) / 32) ** 2 + ((cy - 171) / 19.5) ** 2 > 1) continue;
+                  if (cy > 178 && (cx < 291 || cx > 345)) continue;
+                  const oIdx = (cy2 * W2 + cx2) * 4;
+                  px[oIdx] = Math.round(px[oIdx] * (1 - mVal) + topRenderedCopy[oIdx] * mVal);
+                  px[oIdx + 1] = Math.round(px[oIdx + 1] * (1 - mVal) + topRenderedCopy[oIdx + 1] * mVal);
+                  px[oIdx + 2] = Math.round(px[oIdx + 2] * (1 - mVal) + topRenderedCopy[oIdx + 2] * mVal);
+                  if (cy >= 184 && cy2 + 4 < H2) {
+                    const sIdx = ((cy2 + 3) * W2 + cx2) * 4;
+                    px[sIdx] = Math.round(px[sIdx] * 0.91);
+                    px[sIdx + 1] = Math.round(px[sIdx + 1] * 0.91);
+                    px[sIdx + 2] = Math.round(px[sIdx + 2] * 0.91);
+                  }
+                }
+              }
+            }
+            if (topSil.longSleeve && topSil.hasCollar) {
+              const swTop = await getGarmentSwatch(topItem);
+              if (cancelled) return;
+              for (let wy2 = 439 * 2; wy2 < 445 * 2; wy2++) {
+                for (let wx2 = 196 * 2; wx2 < 442 * 2; wx2++) {
+                  const wx = wx2 * 0.5;
+                  if (wx >= 232 && wx < 406) continue;
+                  if (watchItem && wx >= 402) continue;
+                  const oIdx = (wy2 * W2 + wx2) * 4;
+                  const cuffA = mAt[oIdx + 2] / 255;
+                  if (cuffA < 0.02) continue;
+                  const ft = sampleFittedTopAt(wx2, wy2);
+                  let nr: number;
+                  let ng: number;
+                  let nb: number;
+                  if (ft) {
+                    nr = Math.min(255, Math.round(ft[0] * 0.95));
+                    ng = Math.min(255, Math.round(ft[1] * 0.95));
+                    nb = Math.min(255, Math.round(ft[2] * 0.95));
+                  } else {
+                    const sh = sAt[oIdx + 2] / 180;
+                    nr = Math.min(255, Math.round(swTop.rgb[0] * sh));
+                    ng = Math.min(255, Math.round(swTop.rgb[1] * sh));
+                    nb = Math.min(255, Math.round(swTop.rgb[2] * sh));
+                  }
                   px[oIdx] = Math.round(px[oIdx] * (1 - cuffA) + nr * cuffA);
                   px[oIdx + 1] = Math.round(px[oIdx + 1] * (1 - cuffA) + ng * cuffA);
                   px[oIdx + 2] = Math.round(px[oIdx + 2] * (1 - cuffA) + nb * cuffA);
@@ -2739,10 +3097,20 @@ export const TryOn3DView: React.FC<TryOn3DViewProps> = ({
                   const oIdx = (wy2 * W2 + wx2) * 4;
                   const cuffA = mAt[oIdx + 2] / 255;
                   if (cuffA < 0.02) continue;
-                  const sh = sAt[oIdx + 2] / 180;
-                  const nr = Math.min(255, Math.round(swTop.rgb[0] * sh));
-                  const ng = Math.min(255, Math.round(swTop.rgb[1] * sh));
-                  const nb = Math.min(255, Math.round(swTop.rgb[2] * sh));
+                  const ft = sampleFittedTopAt(wx2, wy2);
+                  let nr: number;
+                  let ng: number;
+                  let nb: number;
+                  if (ft) {
+                    nr = Math.min(255, Math.round(ft[0] * 0.95));
+                    ng = Math.min(255, Math.round(ft[1] * 0.95));
+                    nb = Math.min(255, Math.round(ft[2] * 0.95));
+                  } else {
+                    const sh = sAt[oIdx + 2] / 180;
+                    nr = Math.min(255, Math.round(swTop.rgb[0] * sh));
+                    ng = Math.min(255, Math.round(swTop.rgb[1] * sh));
+                    nb = Math.min(255, Math.round(swTop.rgb[2] * sh));
+                  }
                   px[oIdx] = Math.round(px[oIdx] * (1 - cuffA) + nr * cuffA);
                   px[oIdx + 1] = Math.round(px[oIdx + 1] * (1 - cuffA) + ng * cuffA);
                   px[oIdx + 2] = Math.round(px[oIdx + 2] * (1 - cuffA) + nb * cuffA);
@@ -2772,6 +3140,24 @@ export const TryOn3DView: React.FC<TryOn3DViewProps> = ({
           }
         }
 
+        const sampleFittedBottomAt = (xx2: number, yy2: number): [number, number, number] | null => {
+          if (!fittedBottomSprite) return null;
+          const dx = xx2 - FITTED_BOTTOM_X0;
+          if (dx < 0 || dx >= fittedBottomSprite.width) return null;
+          const rawDy = yy2 - FITTED_BOTTOM_Y0;
+          const dy =
+            rawDy >= 28
+              ? Math.min(fittedBottomSprite.height - 1, rawDy)
+              : Math.min(fittedBottomSprite.height - 1, 56 - rawDy);
+          const fIdx = (dy * fittedBottomSprite.width + dx) * 4;
+          if (fittedBottomSprite.data[fIdx + 3] < 160) return null;
+          return [
+            fittedBottomSprite.data[fIdx],
+            fittedBottomSprite.data[fIdx + 1],
+            fittedBottomSprite.data[fIdx + 2],
+          ];
+        };
+
         // Pre-tint outer hip waistband above y=428 with selected bottom fabric so zero base-pant step occurs at y=424!
         if (bottomSwatch && !wearingOpenBlazer) {
           for (let gy2 = 404 * 2; gy2 < 429 * 2; gy2++) {
@@ -2786,6 +3172,13 @@ export const TryOn3DView: React.FC<TryOn3DViewProps> = ({
               const bDiff = Math.max(255 - br, 255 - bg, 255 - bb);
               if (bDiff < 24 || isSkinPixel(br, bg, bb)) continue;
               const hipA = smoothstep(24, 48, bDiff) * (1 - pntA);
+              const fb = sampleFittedBottomAt(gx2, gy2);
+              if (fb) {
+                px[idx] = Math.round(px[idx] * (1 - hipA) + fb[0] * hipA);
+                px[idx + 1] = Math.round(px[idx + 1] * (1 - hipA) + fb[1] * hipA);
+                px[idx + 2] = Math.round(px[idx + 2] * (1 - hipA) + fb[2] * hipA);
+                continue;
+              }
               const refSIdx = (refRowY2 * W2 + gx2) * 4;
               const refSh = wearingShorts
                 ? sAt[BAND + refSIdx + 2] / 180
@@ -2894,22 +3287,30 @@ export const TryOn3DView: React.FC<TryOn3DViewProps> = ({
             let gTr = sg;
             let bTr = sb;
             if (bottomSwatch) {
-              const refSIdx = (refRowY2 * W2 + gx2) * 4;
-              const localBotSh = wearingShorts
-                ? sAt[BAND + refSIdx + 2] / 180
-                : sAt[BAND + refSIdx + 1] / 180;
-              const baseRefSh = localBotSh > 0.25 ? localBotSh : 1.04;
+              const fb = sampleFittedBottomAt(gx2, gy2);
               const creaseDelta = (sluma - 113) / 260;
-              const trSh = Math.max(0.45, Math.min(1.22, baseRefSh + creaseDelta));
-              let baseTrR = bottomSwatch.rgb[0];
-              let baseTrG = bottomSwatch.rgb[1];
-              let baseTrB = bottomSwatch.rgb[2];
-              if (bottomSwatch.hasPattern && bottomSwatch.tile) {
-                [baseTrR, baseTrG, baseTrB] = samplePatternTile(bottomSwatch, gx2, gy2, 215 * 2, 432 * 2);
+              if (fb) {
+                const fSh = Math.max(0.62, Math.min(1.16, 1.0 + creaseDelta * 0.7));
+                rTr = Math.min(255, fb[0] * fSh);
+                gTr = Math.min(255, fb[1] * fSh);
+                bTr = Math.min(255, fb[2] * fSh);
+              } else {
+                const refSIdx = (refRowY2 * W2 + gx2) * 4;
+                const localBotSh = wearingShorts
+                  ? sAt[BAND + refSIdx + 2] / 180
+                  : sAt[BAND + refSIdx + 1] / 180;
+                const baseRefSh = localBotSh > 0.25 ? localBotSh : 1.04;
+                const trSh = Math.max(0.45, Math.min(1.22, baseRefSh + creaseDelta));
+                let baseTrR = bottomSwatch.rgb[0];
+                let baseTrG = bottomSwatch.rgb[1];
+                let baseTrB = bottomSwatch.rgb[2];
+                if (bottomSwatch.hasPattern && bottomSwatch.tile) {
+                  [baseTrR, baseTrG, baseTrB] = samplePatternTile(bottomSwatch, gx2, gy2, 215 * 2, 432 * 2);
+                }
+                rTr = Math.min(255, baseTrR * trSh);
+                gTr = Math.min(255, baseTrG * trSh);
+                bTr = Math.min(255, baseTrB * trSh);
               }
-              rTr = Math.min(255, baseTrR * trSh);
-              gTr = Math.min(255, baseTrG * trSh);
-              bTr = Math.min(255, baseTrB * trSh);
             }
 
             const wSum = Math.max(1e-4, mr + mg + mb);
@@ -3074,7 +3475,34 @@ export const TryOn3DView: React.FC<TryOn3DViewProps> = ({
           }
         }
 
-        if (isLongSleeve && longSleeveShapeSprite && longSleeveShapeSw) {
+        if (isLongSleeve && longSleeveFittedSprite) {
+          const spPxW = longSleeveFittedSprite.data;
+          const SW = longSleeveFittedSprite.width;
+          const SH = longSleeveFittedSprite.height;
+          for (let gy2 = 414 * 2; gy2 <= 434 * 2; gy2++) {
+            const dy = gy2 - FITTED_UPPER_Y0;
+            if (dy < 0 || dy >= SH) continue;
+            const gy = gy2 * 0.5;
+            for (let gx2 = 402 * 2; gx2 < 444 * 2; gx2++) {
+              const dx = gx2 - FITTED_UPPER_X0;
+              if (dx < 0 || dx >= SW) continue;
+              const sIdx = (dy * SW + dx) * 4;
+              const cuffA = spPxW[sIdx + 3] / 255;
+              if (cuffA < 0.02) continue;
+              const cIdx = (gy2 * W2 + gx2) * 4;
+              if (gy <= 433) {
+                px[cIdx] = Math.round(px[cIdx] * (1 - cuffA) + spPxW[sIdx] * cuffA);
+                px[cIdx + 1] = Math.round(px[cIdx + 1] * (1 - cuffA) + spPxW[sIdx + 1] * cuffA);
+                px[cIdx + 2] = Math.round(px[cIdx + 2] * (1 - cuffA) + spPxW[sIdx + 2] * cuffA);
+              } else {
+                const shDrop = 1 - 0.14 * cuffA;
+                px[cIdx] = Math.round(px[cIdx] * shDrop);
+                px[cIdx + 1] = Math.round(px[cIdx + 1] * shDrop);
+                px[cIdx + 2] = Math.round(px[cIdx + 2] * shDrop);
+              }
+            }
+          }
+        } else if (isLongSleeve && longSleeveShapeSprite && longSleeveShapeSw) {
           const spPxW = longSleeveShapeSprite.data;
           const SW = longSleeveShapeSprite.width;
           const SH = Math.floor(longSleeveShapeSprite.height / 2);
