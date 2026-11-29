@@ -245,13 +245,6 @@ export const ClosetCatalogView: React.FC<ClosetCatalogViewProps> = ({
             )}
           </button>
 
-          <span
-            className="garment-card__cat-badge"
-            style={{ pointerEvents: 'none' }}
-          >
-            {item.subcategory || item.category}
-          </span>
-
           {item.favorite && (
             <span
               style={{
@@ -324,11 +317,16 @@ export const ClosetCatalogView: React.FC<ClosetCatalogViewProps> = ({
 
           <h3 className="garment-card__name">{item.name}</h3>
 
-          <div
-            className="garment-card__color-row"
-            style={{ justifyContent: 'space-between', gap: 6 }}
-          >
-            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
+          <div className="garment-card__color-row">
+            <span
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 6,
+                minWidth: 0,
+                maxWidth: '100%',
+              }}
+            >
               <span
                 className="garment-card__swatch"
                 style={{ background: item.colorHex }}
@@ -338,19 +336,7 @@ export const ClosetCatalogView: React.FC<ClosetCatalogViewProps> = ({
               </span>
             </span>
             {primaryStyleLabel && (
-              <span
-                style={{
-                  fontSize: 11,
-                  padding: '1px 7px',
-                  borderRadius: 999,
-                  background: 'var(--bg-band)',
-                  border: '1px solid var(--line)',
-                  color: 'var(--ink-2)',
-                  flexShrink: 0,
-                }}
-              >
-                {primaryStyleLabel}
-              </span>
+              <span className="garment-card__style-pill">{primaryStyleLabel}</span>
             )}
           </div>
         </button>

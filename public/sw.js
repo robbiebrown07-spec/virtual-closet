@@ -1,4 +1,4 @@
-const CACHE_NAME = 'virtual-closet-pwa-v21';
+const CACHE_NAME = 'virtual-closet-pwa-v22';
 const CORE_SHELL = [
   './',
   './index.html',
@@ -35,12 +35,21 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
 
-  // Network-first for HTML navigation & live /api/* endpoints so updates appear immediately
-  if (request.mode === 'navigate' || url.pathname.includes('/api/')) {
+  const isCodeOrDoc =
+    request.mode === 'navigate' ||
+    url.pathname.includes('/api/') ||
+    url.pathname.endsWith('.html') ||
+    url.pathname.endsWith('.js') ||
+    url.pathname.endsWith('.css') ||
+    url.pathname.endsWith('.json') ||
+    url.pathname.endsWith('/');
+
+  // Network-first (bypassing stale HTTP cache on navigation) so new deploys appear on the very first load
+  if (isCodeOrDoc) {
     event.respondWith(
-      fetch(request)
+      fetch(request, request.mode === 'navigate' ? { cache: 'no-cache' } : undefined)
         .then((resp) => {
-          if (resp.ok && request.mode === 'navigate') {
+          if (resp && resp.status === 200) {
             const copy = resp.clone();
             void caches.open(CACHE_NAME).then((c) => c.put(request, copy));
           }
@@ -55,7 +64,7 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Stale-while-revalidate for JS/CSS assets, icons, try-on studio sprites, and flat-lay images
+  // Stale-while-revalidate for static images, icons, try-on studio sprites, and flat-lay photos
   event.respondWith(
     caches.match(request).then((cached) => {
       const networkFetch = fetch(request)

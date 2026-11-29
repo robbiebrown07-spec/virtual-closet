@@ -3478,12 +3478,14 @@ export const TryOn3DView: React.FC<TryOn3DViewProps> = ({
                                                 position: 'absolute',
                                                 top: 5,
                                                 left: 5,
+                                                zIndex: 2,
                                                 padding: '2px 6px',
                                                 borderRadius: 999,
                                                 background: 'var(--accent)',
                                                 color: '#ffffff',
                                                 fontSize: 10,
                                                 fontWeight: 700,
+                                                whiteSpace: 'nowrap',
                                               }}
                                             >
                                               ✓ Selected
@@ -3501,6 +3503,7 @@ export const TryOn3DView: React.FC<TryOn3DViewProps> = ({
                                             WebkitLineClamp: 2,
                                             WebkitBoxOrient: 'vertical',
                                             overflow: 'hidden',
+                                            wordBreak: 'break-word',
                                           }}
                                         >
                                           {it.name}
@@ -3513,6 +3516,7 @@ export const TryOn3DView: React.FC<TryOn3DViewProps> = ({
                                             marginTop: 3,
                                             fontSize: 11,
                                             color: 'var(--ink-2)',
+                                            minWidth: 0,
                                           }}
                                         >
                                           <span
@@ -3542,7 +3546,8 @@ export const TryOn3DView: React.FC<TryOn3DViewProps> = ({
                                           display: 'flex',
                                           alignItems: 'center',
                                           justifyContent: 'space-between',
-                                          marginTop: 6,
+                                          marginTop: 'auto',
+                                          paddingTop: 6,
                                         }}
                                       >
                                         <button

@@ -78,7 +78,11 @@ button {
   padding: 0 28px;
 
   @media (max-width: 640px) {
-    padding: 0 16px;
+    padding: 0 14px;
+  }
+
+  @media (max-width: 400px) {
+    padding: 0 12px;
   }
 }
 
@@ -159,9 +163,9 @@ mark.kw-hit {
     @media (max-width: 760px) {
       flex-direction: column;
       align-items: stretch;
-      gap: 10px;
-      padding-top: 10px;
-      padding-bottom: 10px;
+      gap: 9px;
+      padding-top: 9px;
+      padding-bottom: 9px;
     }
   }
 
@@ -169,19 +173,24 @@ mark.kw-hit {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 12px;
+    gap: 8px;
+    min-width: 0;
   }
 
   &__brand {
     display: inline-flex;
     align-items: center;
-    gap: 10px;
-    min-width: 0;
+    gap: 8px;
+    flex-shrink: 0;
     background: none;
     border: none;
     padding: 0;
     text-align: left;
     color: inherit;
+
+    @media (max-width: 480px) {
+      gap: 6px;
+    }
   }
 
   &__title {
@@ -191,6 +200,23 @@ mark.kw-hit {
     letter-spacing: -0.02em;
     color: var(--ink);
     line-height: 1.2;
+    white-space: nowrap;
+
+    @media (max-width: 480px) {
+      font-size: 16px;
+    }
+  }
+
+  &__saved-pill {
+    margin-left: 8px;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--g-green-600);
+    white-space: nowrap;
+
+    @media (max-width: 600px) {
+      display: none;
+    }
   }
 
   &__subtitle {
@@ -210,10 +236,15 @@ mark.kw-hit {
   &__mobile-actions {
     display: none;
     align-items: center;
-    gap: 8px;
+    gap: 6px;
+    flex-shrink: 0;
 
     @media (max-width: 760px) {
       display: inline-flex;
+    }
+
+    @media (max-width: 420px) {
+      gap: 5px;
     }
   }
 
@@ -267,10 +298,16 @@ mark.kw-hit {
       color var(--dur-fast) var(--ease-emphasized);
 
     @media (max-width: 760px) {
-      flex: 1;
-      padding: 8px 10px;
+      flex: 1 1 auto;
+      padding: 8px 9px;
       min-height: 38px;
-      font-size: 12.5px;
+      font-size: 12px;
+    }
+
+    @media (max-width: 420px) {
+      padding: 7px 6px;
+      font-size: 11.5px;
+      gap: 4px;
     }
 
     &:hover {
@@ -314,7 +351,15 @@ mark.kw-hit {
   align-items: center;
   justify-content: center;
   padding: 0;
+  flex-shrink: 0;
   transition: all var(--dur-fast) var(--ease-emphasized);
+
+  @media (max-width: 480px) {
+    width: 34px;
+    height: 34px;
+    min-width: 34px;
+    min-height: 34px;
+  }
 
   &:hover,
   &.is-active {
@@ -584,6 +629,7 @@ mark.kw-hit {
   flex-direction: column;
   text-align: left;
   padding: 0;
+  min-width: 0;
   transition:
     transform var(--dur-fast) var(--ease-emphasized),
     box-shadow var(--dur-fast) var(--ease-emphasized),
@@ -621,6 +667,27 @@ mark.kw-hit {
     transform: scale(1.03);
   }
 
+  &__cat-badge {
+    position: absolute;
+    top: 10px;
+    left: 10px;
+    z-index: 2;
+    max-width: calc(100% - 44px);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 10.5px;
+    font-weight: 600;
+    line-height: 1.3;
+    padding: 3px 8px;
+    border-radius: var(--radius-pill);
+    background: rgba(255, 255, 255, 0.92);
+    color: var(--grey-700);
+    border: 1px solid var(--grey-200);
+    backdrop-filter: blur(4px);
+    pointer-events: none;
+  }
+
   &__top-badges {
     position: absolute;
     top: 10px;
@@ -649,17 +716,22 @@ mark.kw-hit {
     flex-direction: column;
     gap: 6px;
     flex: 1;
+    min-width: 0;
 
     @media (max-width: 600px) {
       padding: 10px 11px 12px;
+      gap: 5px;
     }
   }
 
+  &__meta-top,
   &__designer-row {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 6px;
+    gap: 8px;
+    min-width: 0;
+    width: 100%;
   }
 
   &__designer {
@@ -671,18 +743,28 @@ mark.kw-hit {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+    min-width: 0;
+    flex: 1;
+
+    @media (max-width: 600px) {
+      font-size: 10.5px;
+      letter-spacing: 0.04em;
+    }
   }
 
+  &__size,
   &__size-badge {
     font-family: var(--font-mono);
     font-size: 11px;
     font-weight: 500;
-    padding: 1px 7px;
+    line-height: 1.3;
+    padding: 1px 6px;
     border-radius: 6px;
     background: var(--surface-subtle);
     border: 1px solid var(--line);
     color: var(--ink-2);
     flex-shrink: 0;
+    white-space: nowrap;
   }
 
   &__name {
@@ -695,21 +777,43 @@ mark.kw-hit {
     -webkit-line-clamp: 2;
     -webkit-box-orient: vertical;
     overflow: hidden;
+    word-break: break-word;
 
     @media (max-width: 600px) {
       font-size: 13.5px;
     }
   }
 
+  &__color-row,
   &__specs {
     margin-top: auto;
     padding-top: 6px;
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 6px;
+    justify-content: space-between;
+    gap: 5px 6px;
     font-size: 12px;
     color: var(--ink-2);
+    min-width: 0;
+    width: 100%;
+  }
+
+  &__style-pill {
+    display: inline-flex;
+    align-items: center;
+    white-space: nowrap;
+    font-size: 11px;
+    line-height: 1.35;
+    padding: 2px 7px;
+    border-radius: var(--radius-pill);
+    background: var(--bg-band);
+    border: 1px solid var(--line);
+    color: var(--ink-2);
+    flex-shrink: 0;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 
   &__swatch {
@@ -1213,6 +1317,11 @@ mark.kw-hit {
   background: var(--surface-subtle);
   border: 1px solid var(--line);
   margin-left: 10px;
+  flex-shrink: 0;
+
+  @media (max-width: 480px) {
+    margin-left: 7px;
+  }
 
   &__btn {
     height: 28px;
@@ -1224,7 +1333,14 @@ mark.kw-hit {
     font-size: 12px;
     font-weight: 600;
     cursor: pointer;
+    white-space: nowrap;
     transition: all var(--dur-fast) var(--ease-emphasized);
+
+    @media (max-width: 480px) {
+      height: 26px;
+      padding: 0 8px;
+      font-size: 11.5px;
+    }
 
     &.is-active {
       background: var(--surface);
@@ -1262,6 +1378,25 @@ mark.kw-hit {
   }
 }
 
+.drawer-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  background: rgba(15, 23, 36, 0.44);
+  backdrop-filter: blur(3px);
+  display: flex;
+}
+
+@keyframes vc-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.spin {
+  animation: vc-spin 0.8s linear infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .reveal-module {
     opacity: 1;
@@ -1271,5 +1406,8 @@ mark.kw-hit {
   .nyt-highlight {
     background-size: 100% 88%;
     transition: none;
+  }
+  .spin {
+    animation: none;
   }
 }

@@ -58,14 +58,14 @@ export const TopBar: React.FC<TopBarProps> = ({
       <header className={`topbar ${scrolled ? 'is-scrolled' : ''}`}>
         <div className="container topbar__inner">
           <div className="topbar__brand-row">
-            <div style={{ display: 'flex', alignItems: 'center', minWidth: 0 }}>
+            <div style={{ display: 'flex', alignItems: 'center', minWidth: 0, flexShrink: 0 }}>
               <button
                 id="btn-brand-home"
                 type="button"
                 className="topbar__brand"
                 onClick={() => onSelectView('tryon')}
               >
-                <AppMark size={30} />
+                <AppMark size={26} />
                 <div className="topbar__title">Virtual Closet</div>
               </button>
 
@@ -89,15 +89,7 @@ export const TopBar: React.FC<TopBarProps> = ({
               </div>
 
               {savedPulse && (
-                <span
-                  style={{
-                    marginLeft: 8,
-                    fontSize: 12,
-                    fontWeight: 600,
-                    color: 'var(--g-green-600)',
-                  }}
-                  aria-live="polite"
-                >
+                <span className="topbar__saved-pill" aria-live="polite">
                   Saved
                 </span>
               )}
@@ -128,16 +120,6 @@ export const TopBar: React.FC<TopBarProps> = ({
                   <Smartphone size={15} />
                 </button>
               )}
-              <button
-                id="btn-edit-mobile"
-                type="button"
-                className={`topbar-icon-btn ${editMode ? 'is-active' : ''}`}
-                onClick={onToggleEditMode}
-                title="Toggle inline copy editing"
-                aria-label="Toggle inline copy editing"
-              >
-                <Pencil size={15} />
-              </button>
               <button
                 id="btn-settings-mobile"
                 type="button"
