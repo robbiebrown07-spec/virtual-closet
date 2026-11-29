@@ -117,7 +117,7 @@ const GARMENT_CUE_OPTIONS: Array<{ id: BuilderGarmentCue; label: string }> = [
 
 function tryonUrl(file: string): string {
   const base = import.meta.env.BASE_URL || '/';
-  return `${base.endsWith('/') ? base : `${base}/`}tryon/${file}?v=34`;
+  return `${base.endsWith('/') ? base : `${base}/`}tryon/${file}?v=35`;
 }
 
 const HERO_UPPER_URLS: Record<string, string> = {

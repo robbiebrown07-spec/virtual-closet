@@ -53,7 +53,7 @@ if (fs.existsSync(storePath)) {
         formality: it.formality || undefined,
         notes: it.notes || undefined,
         customStyles: it.customStyles || undefined,
-        flatLayUrl: it.flatLayUrl ? `${it.flatLayUrl.split('?')[0]}?v=34` : '',
+        flatLayUrl: it.flatLayUrl ? `${it.flatLayUrl.split('?')[0]}?v=35` : '',
         flatLayMode: it.flatLayMode || 'studio-cutout',
         source: it.source || 'photo-upload',
         favorite: Boolean(it.favorite),
