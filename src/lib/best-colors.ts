@@ -461,7 +461,8 @@ export type TryOnSlotKey =
   | 'belt'
   | 'watch'
   | 'neckwear'
-  | 'hat';
+  | 'hat'
+  | 'gloves';
 
 export interface CanonicalSubcategoryMatch {
   familyId:
@@ -583,14 +584,10 @@ export function classifyTryOnSlot(item: ClosetItem): TryOnSlotKey | null {
     return 'eyewear';
   }
   if (
-    subOnly.includes('cap') ||
-    subOnly.includes('hat') ||
-    subOnly.includes('beanie') ||
-    subOnly.includes('visor') ||
-    (item.category === 'Accessories' &&
-      (sub.includes('cap') || sub.includes('hat') || sub.includes('beanie') || sub.includes('visor')))
+    subOnly.includes('glove') ||
+    subOnly.includes('gloves')
   ) {
-    return 'hat';
+    return 'gloves';
   }
   if (
     subOnly.includes('watch') ||

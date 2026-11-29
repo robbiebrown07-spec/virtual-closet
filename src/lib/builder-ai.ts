@@ -66,6 +66,7 @@ const ORDERED_SLOTS: TryOnSlotKey[] = [
   'eyewear',
   'neckwear',
   'hat',
+  'gloves',
 ];
 
 function emptySlots(): Record<TryOnSlotKey, string | null> {
@@ -79,6 +80,7 @@ function emptySlots(): Record<TryOnSlotKey, string | null> {
     watch: null,
     neckwear: null,
     hat: null,
+    gloves: null,
   };
 }
 
@@ -349,6 +351,7 @@ export function generateBuilderSuggestions(params: {
     eyewear: [],
     neckwear: [],
     hat: [],
+    gloves: [],
   };
 
   for (const sl of ORDERED_SLOTS) {

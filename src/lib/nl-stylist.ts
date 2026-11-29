@@ -63,6 +63,7 @@ export function emptySlotMap(): Record<TryOnSlotKey, string | null> {
     watch: null,
     neckwear: null,
     hat: null,
+    gloves: null,
   };
 }
 

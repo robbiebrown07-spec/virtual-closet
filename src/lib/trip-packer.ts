@@ -523,6 +523,7 @@ export function generateSuitcasePermutations(params: {
     watch: [],
     neckwear: [],
     hat: [],
+    gloves: [],
   };
 
   for (const it of suitcaseItems) {

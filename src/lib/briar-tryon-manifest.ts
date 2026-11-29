@@ -32,6 +32,13 @@ export const BRIAR_SHAPE_META: Readonly<Record<string, { file: string; box: Bria
   'acc_scarf': { file: 'shape_acc_scarf.webp', box: [460, 230, 360, 480], isOpen: false },
   'acc_belt': { file: 'shape_acc_belt.webp', box: [450, 700, 380, 130], isOpen: false },
   'acc_hat': { file: 'shape_acc_hat.webp', box: [480, 20, 320, 240], isOpen: false },
+  'acc_cap': { file: 'shape_acc_cap.webp', box: [480, 20, 320, 240], isOpen: false },
+  'acc_sunhat': { file: 'shape_acc_sunhat.webp', box: [480, 20, 320, 240], isOpen: false },
+  'acc_fedora': { file: 'shape_acc_fedora.webp', box: [480, 20, 320, 240], isOpen: false },
+  'acc_earmuffs': { file: 'shape_acc_earmuffs.webp', box: [480, 20, 320, 240], isOpen: false },
+  'acc_beanie': { file: 'shape_acc_beanie.webp', box: [480, 20, 320, 240], isOpen: false },
+  'acc_gloves': { file: 'shape_acc_gloves.webp', box: [480, 20, 320, 240], isOpen: false },
+  'acc_scarf_winter': { file: 'shape_acc_scarf_winter.webp', box: [460, 230, 360, 480], isOpen: false },
 };
 
 export const BRIAR_SHOE_META: Readonly<Record<string, { file: string; box: BriarBox }>> = {
@@ -41,6 +48,8 @@ export const BRIAR_SHOE_META: Readonly<Record<string, { file: string; box: Briar
   'sandals': { file: 'shoe_sandals.png', box: [420, 1140, 440, 560] },
   'ankle_boots': { file: 'shoe_ankle_boots.png', box: [420, 1140, 440, 560] },
   'tall_boots': { file: 'shoe_tall_boots.png', box: [420, 1140, 440, 560] },
+  'loafers': { file: 'shoe_loafers.png', box: [420, 1140, 440, 560] },
+  'strappy_heels': { file: 'shoe_strappy_heels.png', box: [420, 1140, 440, 560] },
 };
 
 export interface BriarFittedMeta {
@@ -137,7 +146,7 @@ export const BRIAR_FITTED_ITEMS: Readonly<Record<string, BriarFittedMeta>> = {
   'briar-9441': { file: 'briar-9441.webp', shape: 'minidress_ls', box: [340, 250, 600, 1390], isOpen: false },
   'briar-9442': { file: 'briar-9442.webp', shape: 'jacket', box: [340, 250, 600, 740], isOpen: true },
   'briar-9443': { file: 'briar-9443.webp', shape: 'tank', box: [340, 250, 600, 740], isOpen: false },
-  'briar-9450': { file: 'briar-9450.webp', shape: 'mididress_ss', box: [340, 250, 600, 1390], isOpen: false },
+  'briar-9450': { file: 'briar-9450.webp', shape: 'maxidress', box: [340, 250, 600, 1390], isOpen: false },
   'briar-9452': { file: 'briar-9452.webp', shape: 'buttondown', box: [340, 250, 600, 740], isOpen: false },
   'briar-9454': { file: 'briar-9454.webp', shape: 'maxidress', box: [340, 250, 600, 1390], isOpen: false },
   'briar-9457': { file: 'briar-9457.webp', shape: 'lstee', box: [340, 250, 600, 740], isOpen: false },
