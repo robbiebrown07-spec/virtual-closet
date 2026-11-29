@@ -40,6 +40,7 @@ import {
   outfitMatchesUnifiedFilters,
   type UnifiedFilterState,
 } from '../lib/unified-filters';
+import { GarmentCard } from './GarmentCard';
 import { GarmentFlatLaySvg } from './GarmentFlatLaySvg';
 import type { LightboxImageTarget } from './ImageLightboxModal';
 import { UnifiedFilterBar } from './UnifiedFilterBar';
@@ -2688,18 +2689,7 @@ export const TryOn3DView: React.FC<TryOn3DViewProps> = ({
         </div>
 
         {/* Right Panel: 2-Step Build an Outfit (A. Your Input -> B. AI Suggestions) OR Saved Outfits */}
-        <div
-          style={{
-            minWidth: 0,
-            maxWidth: '100%',
-            overflow: 'hidden',
-            background: 'var(--surface)',
-            border: '1px solid var(--line)',
-            borderRadius: 'var(--radius)',
-            padding: '16px',
-            boxShadow: 'var(--shadow-1)',
-          }}
-        >
+        <div className="builder-right-panel">
           {mode === 'outfits' ? (
             <div style={{ minWidth: 0 }}>
               <div
@@ -3345,257 +3335,87 @@ export const TryOn3DView: React.FC<TryOn3DViewProps> = ({
                         : 'No matching clothes for these filters.'}
                     </div>
                   ) : (
-                    <div
-                      style={{
-                        display: 'grid',
-                        gap: 22,
-                        maxHeight: 520,
-                        overflowY: 'auto',
-                        paddingRight: 4,
-                      }}
-                    >
+                    <div style={{ display: 'grid', gap: 36 }}>
                       {groupedStepAHierarchy.map((grp) => (
-                        <div key={grp.familyId} style={{ display: 'grid', gap: 14 }}>
+                        <section key={grp.familyId} style={{ display: 'grid', gap: 20 }}>
                           <div
                             style={{
                               display: 'flex',
                               alignItems: 'baseline',
                               justifyContent: 'space-between',
-                              gap: 8,
-                              paddingBottom: 6,
+                              gap: 12,
+                              paddingBottom: 10,
                               borderBottom: '1px solid var(--line)',
                             }}
                           >
-                            <h3
+                            <h2
                               style={{
                                 fontFamily: 'var(--font-display)',
-                                fontSize: 16,
-                                fontWeight: 600,
+                                fontSize: 'clamp(19px, 2.2vw, 24px)',
+                                fontWeight: 500,
+                                letterSpacing: '-0.02em',
                                 margin: 0,
                                 color: 'var(--ink)',
                               }}
                             >
                               {grp.categoryLabel}
-                            </h3>
-                            <span style={{ fontSize: 12, color: 'var(--ink-2)' }}>
-                              {grp.totalCount}
+                            </h2>
+                            <span style={{ fontSize: 12.5, color: 'var(--ink-2)' }}>
+                              {grp.totalCount} {grp.totalCount === 1 ? 'piece' : 'pieces'}
                             </span>
                           </div>
 
-                          {grp.subcategories.map((sub) => (
-                            <div key={sub.subcategory} style={{ display: 'grid', gap: 8 }}>
-                              <div
-                                style={{
-                                  fontSize: 11.5,
-                                  fontWeight: 700,
-                                  textTransform: 'uppercase',
-                                  letterSpacing: '0.06em',
-                                  color: 'var(--ink-2)',
-                                }}
-                              >
-                                {sub.subcategory}{' '}
-                                <span style={{ fontWeight: 500, opacity: 0.75 }}>
-                                  · {sub.items.length}
-                                </span>
+                          <div style={{ display: 'grid', gap: 24 }}>
+                            {grp.subcategories.map((sub) => (
+                              <div key={sub.subcategory}>
+                                <div
+                                  style={{
+                                    display: 'flex',
+                                    alignItems: 'center',
+                                    gap: 8,
+                                    marginBottom: 10,
+                                  }}
+                                >
+                                  <h3
+                                    style={{
+                                      fontSize: 12.5,
+                                      fontWeight: 700,
+                                      textTransform: 'uppercase',
+                                      letterSpacing: '0.06em',
+                                      color: 'var(--ink-2)',
+                                      margin: 0,
+                                    }}
+                                  >
+                                    {sub.subcategory}
+                                  </h3>
+                                  <span style={{ fontSize: 12, color: 'var(--ink-2)', opacity: 0.75 }}>
+                                    · {sub.items.length}
+                                  </span>
+                                </div>
+
+                                <div className="closet-grid closet-grid--builder">
+                                  {sub.items.map((it) => {
+                                    const itemSlot = classifyTryOnSlot(it);
+                                    const isSelected = Boolean(
+                                      itemSlot && selectedSlots[itemSlot] === it.id,
+                                    );
+                                    return (
+                                      <GarmentCard
+                                        key={it.id}
+                                        item={it}
+                                        isSelected={isSelected}
+                                        activeFilterStyles={mixerFilters.styles}
+                                        primaryActionLabel={`Select ${it.name}`}
+                                        onPrimaryClick={handleToggleItemSelection}
+                                        onZoomImage={onZoomImage}
+                                      />
+                                    );
+                                  })}
+                                </div>
                               </div>
-
-                              <div
-                                style={{
-                                  display: 'grid',
-                                  gridTemplateColumns: 'repeat(auto-fill, minmax(106px, 1fr))',
-                                  gap: 10,
-                                }}
-                              >
-                                {sub.items.map((it) => {
-                                  const itemSlot = classifyTryOnSlot(it);
-                                  const isSelected = Boolean(
-                                    itemSlot && selectedSlots[itemSlot] === it.id,
-                                  );
-                                  return (
-                                    <div
-                                      key={it.id}
-                                      style={{
-                                        padding: 8,
-                                        borderRadius: 14,
-                                        border: isSelected
-                                          ? '2px solid var(--accent)'
-                                          : '1px solid var(--line)',
-                                        background: isSelected
-                                          ? 'var(--accent-soft)'
-                                          : 'var(--bg)',
-                                        display: 'flex',
-                                        flexDirection: 'column',
-                                        minWidth: 0,
-                                      }}
-                                    >
-                                      <button
-                                        type="button"
-                                        onClick={() => handleToggleItemSelection(it)}
-                                        style={{
-                                          textAlign: 'left',
-                                          background: 'none',
-                                          border: 'none',
-                                          padding: 0,
-                                          cursor: 'pointer',
-                                          minWidth: 0,
-                                        }}
-                                      >
-                                        <div
-                                          style={{
-                                            aspectRatio: '1 / 1',
-                                            background: '#ffffff',
-                                            borderRadius: 10,
-                                            overflow: 'hidden',
-                                            marginBottom: 6,
-                                            position: 'relative',
-                                            display: 'flex',
-                                            alignItems: 'center',
-                                            justifyContent: 'center',
-                                          }}
-                                        >
-                                          {it.flatLayUrl ? (
-                                            <img
-                                              src={it.flatLayUrl}
-                                              alt={it.name}
-                                              loading="lazy"
-                                              style={{
-                                                width: '100%',
-                                                height: '100%',
-                                                objectFit: 'contain',
-                                              }}
-                                            />
-                                          ) : (
-                                            <GarmentFlatLaySvg
-                                              category={it.category}
-                                              subcategory={it.subcategory}
-                                              colorHex={it.colorHex}
-                                              pattern={it.pattern}
-                                            />
-                                          )}
-                                          {isSelected && (
-                                            <span
-                                              style={{
-                                                position: 'absolute',
-                                                top: 5,
-                                                left: 5,
-                                                zIndex: 2,
-                                                padding: '2px 6px',
-                                                borderRadius: 999,
-                                                background: 'var(--accent)',
-                                                color: '#ffffff',
-                                                fontSize: 10,
-                                                fontWeight: 700,
-                                                whiteSpace: 'nowrap',
-                                              }}
-                                            >
-                                              ✓ Selected
-                                            </span>
-                                          )}
-                                        </div>
-
-                                        <div
-                                          style={{
-                                            fontSize: 11.5,
-                                            fontWeight: 600,
-                                            color: 'var(--ink)',
-                                            lineHeight: 1.25,
-                                            display: '-webkit-box',
-                                            WebkitLineClamp: 2,
-                                            WebkitBoxOrient: 'vertical',
-                                            overflow: 'hidden',
-                                            wordBreak: 'break-word',
-                                          }}
-                                        >
-                                          {it.name}
-                                        </div>
-                                        <div
-                                          style={{
-                                            display: 'flex',
-                                            alignItems: 'center',
-                                            gap: 5,
-                                            marginTop: 3,
-                                            fontSize: 11,
-                                            color: 'var(--ink-2)',
-                                            minWidth: 0,
-                                          }}
-                                        >
-                                          <span
-                                            style={{
-                                              width: 9,
-                                              height: 9,
-                                              borderRadius: '50%',
-                                              background: it.colorHex,
-                                              border: '1px solid rgba(0,0,0,0.16)',
-                                              flexShrink: 0,
-                                            }}
-                                          />
-                                          <span
-                                            style={{
-                                              overflow: 'hidden',
-                                              textOverflow: 'ellipsis',
-                                              whiteSpace: 'nowrap',
-                                            }}
-                                          >
-                                            {it.color}
-                                          </span>
-                                        </div>
-                                      </button>
-
-                                      <div
-                                        style={{
-                                          display: 'flex',
-                                          alignItems: 'center',
-                                          justifyContent: 'space-between',
-                                          marginTop: 'auto',
-                                          paddingTop: 6,
-                                        }}
-                                      >
-                                        <button
-                                          type="button"
-                                          onClick={() => onOpenItem(it)}
-                                          style={{
-                                            fontSize: 11.5,
-                                            color: 'var(--ink-2)',
-                                            background: 'none',
-                                            border: 'none',
-                                            textAlign: 'left',
-                                            padding: 0,
-                                            cursor: 'pointer',
-                                          }}
-                                        >
-                                          Details
-                                        </button>
-                                        {it.flatLayUrl && (
-                                          <button
-                                            type="button"
-                                            onClick={() =>
-                                              onZoomImage({
-                                                src: it.flatLayUrl,
-                                                title: it.name,
-                                                subtitle: `${it.designer} · ${it.color}`,
-                                              })
-                                            }
-                                            aria-label={`Zoom ${it.name}`}
-                                            style={{
-                                              background: 'none',
-                                              border: 'none',
-                                              color: 'var(--ink-2)',
-                                              padding: 2,
-                                              cursor: 'pointer',
-                                              display: 'inline-flex',
-                                            }}
-                                          >
-                                            <Maximize2 size={12} />
-                                          </button>
-                                        )}
-                                      </div>
-                                    </div>
-                                  );
-                                })}
-                              </div>
-                            </div>
-                          ))}
-                        </div>
+                            ))}
+                          </div>
+                        </section>
                       ))}
                     </div>
                   )}

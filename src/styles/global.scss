@@ -608,15 +608,40 @@ mark.kw-hit {
   }
 }
 
-// Editorial White-Studio Wardrobe Grid
+// Editorial White-Studio Wardrobe Grid (Shared across Outfit Builder & Full Closet)
 .closet-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(255px, 1fr));
   gap: 22px;
 
+  &--builder {
+    grid-template-columns: repeat(auto-fill, minmax(205px, 1fr));
+    gap: 16px;
+  }
+
   @media (max-width: 600px) {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 12px;
+  }
+}
+
+.builder-right-panel {
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 18px;
+  box-shadow: var(--shadow-1);
+
+  @media (max-width: 760px) {
+    background: transparent;
+    border: none;
+    border-radius: 0;
+    padding: 0;
+    box-shadow: none;
+    overflow: visible;
   }
 }
 
@@ -639,6 +664,11 @@ mark.kw-hit {
     transform: translateY(-2px);
     box-shadow: var(--shadow-2);
     border-color: var(--line-strong);
+  }
+
+  &.is-selected {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 1.5px var(--accent);
   }
 
   // ALWAYS pure #FFFFFF studio backdrop so white-background flat-lays look crisp in light & dark mode!

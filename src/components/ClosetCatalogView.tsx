@@ -2,9 +2,7 @@ import React, { useMemo, useState } from 'react';
 import {
   Archive,
   Camera,
-  Heart,
   MailCheck,
-  Maximize2,
   Plus,
   Sparkles,
 } from 'lucide-react';
@@ -26,7 +24,7 @@ import {
   type UnifiedFilterState,
 } from '../lib/unified-filters';
 import type { LightboxImageTarget } from './ImageLightboxModal';
-import { GarmentFlatLaySvg } from './GarmentFlatLaySvg';
+import { GarmentCard } from './GarmentCard';
 import { UnifiedFilterBar } from './UnifiedFilterBar';
 
 function categoryToFamilyId(cat: 'All' | ClothingCategory): string | null {
@@ -86,7 +84,6 @@ export const ClosetCatalogView: React.FC<ClosetCatalogViewProps> = ({
     return fam ? { ...EMPTY_UNIFIED_FILTERS, itemFamilies: [fam] } : EMPTY_UNIFIED_FILTERS;
   });
   const [showArchived, setShowArchived] = useState<boolean>(false);
-  const [brokenImages, setBrokenImages] = useState<Record<string, boolean>>({});
 
   const archivedSet = useMemo(() => new Set(archivedIds), [archivedIds]);
 
@@ -196,153 +193,18 @@ export const ClosetCatalogView: React.FC<ClosetCatalogViewProps> = ({
     flexShrink: 0,
   });
 
-  const renderGarmentCard = (item: ClosetItem) => {
-    const displayUrl =
-      peekOriginals && item.originalPhotoUrl ? item.originalPhotoUrl : item.flatLayUrl;
-    const showImg = Boolean(displayUrl) && !brokenImages[item.id];
-    const itemStyles = Array.from(itemTaxonomyMap.stylesMap.get(item.id) ?? []);
-    const matchedSelectedStyle = itemStyles.find((id) => filters.styles.includes(id));
-    const primaryStyleLabel = itemStyles.length
-      ? STYLE_DEFINITIONS.find((s) => s.id === (matchedSelectedStyle ?? itemStyles[0]))
-          ?.label.split('/')[0]
-          .trim()
-      : null;
-
-    return (
-      <article key={item.id} id={`card-${item.id}`} className="garment-card" style={{ position: 'relative' }}>
-        <div className="garment-card__stage" style={{ padding: 0 }}>
-          <button
-            type="button"
-            onClick={() => onOpenItem(item)}
-            aria-label={`Open ${item.name}`}
-            style={{
-              width: '100%',
-              height: '100%',
-              padding: 16,
-              border: 'none',
-              background: 'transparent',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              cursor: 'pointer',
-            }}
-          >
-            {showImg ? (
-              <img
-                src={displayUrl}
-                alt={`${item.name} (${item.color}, ${item.designer})`}
-                loading="lazy"
-                style={{ width: '88%', height: '88%', objectFit: 'contain' }}
-                onError={() => setBrokenImages((prev) => ({ ...prev, [item.id]: true }))}
-              />
-            ) : (
-              <GarmentFlatLaySvg
-                category={item.category}
-                subcategory={item.subcategory}
-                colorHex={item.colorHex}
-                pattern={item.pattern}
-              />
-            )}
-          </button>
-
-          {item.favorite && (
-            <span
-              style={{
-                position: 'absolute',
-                top: 10,
-                right: 10,
-                color: 'var(--g-red)',
-                pointerEvents: 'none',
-              }}
-            >
-              <Heart size={15} fill="currentColor" />
-            </span>
-          )}
-
-          {showImg && (
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                onZoomImage({
-                  src: displayUrl,
-                  title: item.name,
-                  subtitle: `${item.designer !== 'Unknown' ? `${item.designer} · ` : ''}${item.color}`,
-                });
-              }}
-              aria-label={`Expand ${item.name}`}
-              title="Expand & zoom"
-              style={{
-                position: 'absolute',
-                bottom: 10,
-                right: 10,
-                width: 32,
-                height: 32,
-                borderRadius: '50%',
-                border: '1px solid var(--line-strong)',
-                background: 'rgba(255, 255, 255, 0.94)',
-                color: '#202124',
-                display: 'inline-flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                boxShadow: '0 1px 4px rgba(0,0,0,0.08)',
-                cursor: 'pointer',
-              }}
-            >
-              <Maximize2 size={14} />
-            </button>
-          )}
-        </div>
-
-        <button
-          type="button"
-          onClick={() => onOpenItem(item)}
-          className="garment-card__body"
-          style={{
-            width: '100%',
-            border: 'none',
-            background: 'transparent',
-            textAlign: 'left',
-            cursor: 'pointer',
-          }}
-        >
-          <div className="garment-card__meta-top">
-            <span className="garment-card__designer">
-              {item.designer !== 'Unknown' ? item.designer : item.category}
-            </span>
-            {item.size && item.size !== 'Unknown' && (
-              <span className="garment-card__size">{item.size}</span>
-            )}
-          </div>
-
-          <h3 className="garment-card__name">{item.name}</h3>
-
-          <div className="garment-card__color-row">
-            <span
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: 6,
-                minWidth: 0,
-                maxWidth: '100%',
-              }}
-            >
-              <span
-                className="garment-card__swatch"
-                style={{ background: item.colorHex }}
-              />
-              <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                {item.color}
-              </span>
-            </span>
-            {primaryStyleLabel && (
-              <span className="garment-card__style-pill">{primaryStyleLabel}</span>
-            )}
-          </div>
-        </button>
-      </article>
-    );
-  };
+  const renderGarmentCard = (item: ClosetItem) => (
+    <GarmentCard
+      key={item.id}
+      item={item}
+      isSelected={activeWornIds.includes(item.id)}
+      activeFilterStyles={filters.styles}
+      peekOriginals={peekOriginals}
+      primaryActionLabel={`Open ${item.name}`}
+      onPrimaryClick={onOpenItem}
+      onZoomImage={onZoomImage}
+    />
+  );
 
   return (
     <section aria-label="Closet catalog" style={{ paddingBottom: 48 }}>
