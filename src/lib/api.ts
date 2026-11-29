@@ -28,7 +28,9 @@ export async function fetchBootstrap(): Promise<BootstrapResponse> {
   } catch {
     const base = import.meta.env.BASE_URL || './';
     const prefix = base.endsWith('/') ? base : `${base}/`;
-    const snap = await requestJson<BootstrapResponse>(`${prefix}data/closet-snapshot.json`);
+    const snap = await requestJson<BootstrapResponse>(`${prefix}data/closet-snapshot.json?v=23`, {
+      cache: 'no-cache',
+    });
     const fixUrl = (u?: string) =>
       u && u.startsWith('/media/') ? `${prefix}${u.slice(1)}` : u ?? '';
     return {
