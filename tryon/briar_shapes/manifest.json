@@ -1,0 +1,336 @@
+{
+  "hair": [
+    480,
+    250,
+    320,
+    340
+  ],
+  "shapes": {
+    "tank": {
+      "box": [
+        340,
+        250,
+        600,
+        740
+      ],
+      "file": "shape_tank.webp",
+      "isOpen": false
+    },
+    "tee": {
+      "box": [
+        340,
+        250,
+        600,
+        740
+      ],
+      "file": "shape_tee.webp",
+      "isOpen": false
+    },
+    "blouse_ss": {
+      "box": [
+        340,
+        250,
+        600,
+        740
+      ],
+      "file": "shape_blouse_ss.webp",
+      "isOpen": false
+    },
+    "buttondown": {
+      "box": [
+        340,
+        250,
+        600,
+        740
+      ],
+      "file": "shape_buttondown.webp",
+      "isOpen": false
+    },
+    "lstee": {
+      "box": [
+        340,
+        250,
+        600,
+        740
+      ],
+      "file": "shape_lstee.webp",
+      "isOpen": false
+    },
+    "vneck": {
+      "box": [
+        340,
+        250,
+        600,
+        740
+      ],
+      "file": "shape_vneck.webp",
+      "isOpen": false
+    },
+    "cardigan": {
+      "box": [
+        340,
+        250,
+        600,
+        740
+      ],
+      "file": "shape_cardigan.webp",
+      "isOpen": true
+    },
+    "blazer": {
+      "box": [
+        340,
+        250,
+        600,
+        740
+      ],
+      "file": "shape_blazer.webp",
+      "isOpen": true
+    },
+    "jacket": {
+      "box": [
+        340,
+        250,
+        600,
+        740
+      ],
+      "file": "shape_jacket.webp",
+      "isOpen": true
+    },
+    "puffer": {
+      "box": [
+        340,
+        250,
+        600,
+        740
+      ],
+      "file": "shape_puffer.webp",
+      "isOpen": true
+    },
+    "vest": {
+      "box": [
+        340,
+        250,
+        600,
+        740
+      ],
+      "file": "shape_vest.webp",
+      "isOpen": true
+    },
+    "coat": {
+      "box": [
+        340,
+        250,
+        600,
+        1080
+      ],
+      "file": "shape_coat.webp",
+      "isOpen": true
+    },
+    "shorts": {
+      "box": [
+        340,
+        680,
+        600,
+        960
+      ],
+      "file": "shape_shorts.webp",
+      "isOpen": false
+    },
+    "miniskirt": {
+      "box": [
+        340,
+        680,
+        600,
+        960
+      ],
+      "file": "shape_miniskirt.webp",
+      "isOpen": false
+    },
+    "midiskirt": {
+      "box": [
+        340,
+        680,
+        600,
+        960
+      ],
+      "file": "shape_midiskirt.webp",
+      "isOpen": false
+    },
+    "slim_pants": {
+      "box": [
+        340,
+        680,
+        600,
+        960
+      ],
+      "file": "shape_slim_pants.webp",
+      "isOpen": false
+    },
+    "wide_pants": {
+      "box": [
+        340,
+        680,
+        600,
+        960
+      ],
+      "file": "shape_wide_pants.webp",
+      "isOpen": false
+    },
+    "minidress_ss": {
+      "box": [
+        340,
+        250,
+        600,
+        1340
+      ],
+      "file": "shape_minidress_ss.webp",
+      "isOpen": false
+    },
+    "minidress_ls": {
+      "box": [
+        340,
+        250,
+        600,
+        1340
+      ],
+      "file": "shape_minidress_ls.webp",
+      "isOpen": false
+    },
+    "mididress_sl": {
+      "box": [
+        340,
+        250,
+        600,
+        1340
+      ],
+      "file": "shape_mididress_sl.webp",
+      "isOpen": false
+    },
+    "mididress_ss": {
+      "box": [
+        340,
+        250,
+        600,
+        1340
+      ],
+      "file": "shape_mididress_ss.webp",
+      "isOpen": false
+    },
+    "maxidress": {
+      "box": [
+        340,
+        250,
+        600,
+        1340
+      ],
+      "file": "shape_maxidress.webp",
+      "isOpen": false
+    },
+    "jumpsuit": {
+      "box": [
+        340,
+        250,
+        600,
+        1340
+      ],
+      "file": "shape_jumpsuit.webp",
+      "isOpen": false
+    },
+    "swimsuit": {
+      "box": [
+        340,
+        250,
+        600,
+        1340
+      ],
+      "file": "shape_swimsuit.webp",
+      "isOpen": false
+    },
+    "acc_scarf": {
+      "box": [
+        460,
+        230,
+        360,
+        480
+      ],
+      "file": "shape_acc_scarf.webp",
+      "isOpen": false
+    },
+    "acc_belt": {
+      "box": [
+        450,
+        700,
+        380,
+        130
+      ],
+      "file": "shape_acc_belt.webp",
+      "isOpen": false
+    },
+    "acc_hat": {
+      "box": [
+        480,
+        20,
+        320,
+        240
+      ],
+      "file": "shape_acc_hat.webp",
+      "isOpen": false
+    }
+  },
+  "shoes": {
+    "heels": {
+      "box": [
+        420,
+        1140,
+        440,
+        560
+      ],
+      "file": "shoe_heels.png"
+    },
+    "sneakers": {
+      "box": [
+        420,
+        1140,
+        440,
+        560
+      ],
+      "file": "shoe_sneakers.png"
+    },
+    "flats": {
+      "box": [
+        420,
+        1140,
+        440,
+        560
+      ],
+      "file": "shoe_flats.png"
+    },
+    "sandals": {
+      "box": [
+        420,
+        1140,
+        440,
+        560
+      ],
+      "file": "shoe_sandals.png"
+    },
+    "ankle_boots": {
+      "box": [
+        420,
+        1140,
+        440,
+        560
+      ],
+      "file": "shoe_ankle_boots.png"
+    },
+    "tall_boots": {
+      "box": [
+        420,
+        1140,
+        440,
+        560
+      ],
+      "file": "shoe_tall_boots.png"
+    }
+  }
+}
