@@ -22,6 +22,8 @@ import { computeOutfitSignature } from '../lib/unified-filters';
 import { GarmentFlatLaySvg } from './GarmentFlatLaySvg';
 
 interface GeminiStylistBarProps {
+  isOpen: boolean;
+  onClose: () => void;
   owner: OwnerId;
   activeTab: PrimaryView;
   items: ClosetItem[];
@@ -60,6 +62,8 @@ const ORDERED_SLOTS: TryOnSlotKey[] = [
 ];
 
 export const GeminiStylistBar: React.FC<GeminiStylistBarProps> = ({
+  isOpen,
+  onClose,
   owner,
   activeTab,
   items,
@@ -218,115 +222,147 @@ export const GeminiStylistBar: React.FC<GeminiStylistBarProps> = ({
     activeInputRef.current?.focus();
   };
 
+  useEffect(() => {
+    if (!isOpen) return;
+    const t = window.setTimeout(() => activeInputRef.current?.focus(), 25);
+    const onEsc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onEsc);
+    return () => {
+      window.clearTimeout(t);
+      window.removeEventListener('keydown', onEsc);
+    };
+  }, [isOpen, openSignal, activeInputRef, onClose]);
+
   const showPanel = expanded && (busy || Boolean(response));
 
+  if (!isOpen) return null;
+
   return (
-    <section
-      aria-label="Unified search and Gemini wardrobe stylist"
-      style={{ marginBottom: 12, minWidth: 0 }}
-    >
-      <form
-        onSubmit={(e) => {
-          e.preventDefault();
-          void runSearch();
-        }}
+    <>
+      <div
+        aria-hidden="true"
+        onClick={onClose}
         style={{
-          display: 'flex',
-          alignItems: 'center',
-          gap: 6,
-          padding: '5px 6px 5px 13px',
-          borderRadius: showPanel ? '20px 20px 0 0' : 999,
+          position: 'fixed',
+          inset: 0,
+          zIndex: 40,
+          background: 'rgba(15, 23, 42, 0.14)',
+        }}
+      />
+      <section
+        role="dialog"
+        aria-label="Search closet or ask Gemini"
+        style={{
+          position: 'fixed',
+          right: 16,
+          left: 16,
+          maxWidth: 520,
+          marginLeft: 'auto',
+          bottom: 'calc(74px + env(safe-area-inset-bottom, 0px))',
+          maxHeight: 'min(74dvh, 560px)',
+          overflowY: 'auto',
+          zIndex: 41,
+          borderRadius: 22,
           background: 'var(--surface)',
           border: '1px solid var(--line-strong)',
-          boxShadow: 'var(--shadow-1)',
+          boxShadow: 'var(--shadow-2)',
           minWidth: 0,
         }}
       >
-        {showPanel ? (
-          <Sparkles size={15} style={{ color: 'var(--accent)', flexShrink: 0 }} />
-        ) : (
-          <Search size={15} style={{ color: 'var(--ink-muted)', flexShrink: 0 }} />
-        )}
-
-        <input
-          id="gemini-global-input"
-          ref={activeInputRef}
-          type="text"
-          value={query}
-          onChange={(e) => updateQuery(e.target.value)}
-          placeholder={`Search ${owner === 'briar' ? "Briar's" : 'your'} closet or ask Gemini…`}
-          aria-label="Search wardrobe or ask Gemini"
-          style={{
-            flex: 1,
-            minWidth: 0,
-            border: 'none',
-            outline: 'none',
-            background: 'transparent',
-            fontSize: 13.5,
-            color: 'var(--ink)',
-            padding: '5px 2px',
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            void runSearch();
           }}
-        />
-
-        {query && (
-          <button
-            type="button"
-            onClick={handleClear}
-            aria-label="Clear search"
-            style={{
-              border: 'none',
-              background: 'transparent',
-              color: 'var(--ink-muted)',
-              padding: 4,
-              cursor: 'pointer',
-              display: 'inline-flex',
-              flexShrink: 0,
-            }}
-          >
-            <X size={14} />
-          </button>
-        )}
-
-        <button
-          type="submit"
-          className="btn btn--primary btn--sm"
-          disabled={busy}
-          style={{ flexShrink: 0, padding: '5px 11px' }}
-          title="Ask Gemini"
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: 6,
+            padding: '7px 8px 7px 14px',
+            borderBottom: showPanel ? '1px solid var(--line)' : 'none',
+            minWidth: 0,
+          }}
         >
-          {busy ? <Loader2 size={13} className="spin" /> : <Sparkles size={13} />}
-          <span>{busy ? 'Styling…' : 'Ask'}</span>
-        </button>
+          {showPanel ? (
+            <Sparkles size={15} style={{ color: 'var(--accent)', flexShrink: 0 }} />
+          ) : (
+            <Search size={15} style={{ color: 'var(--ink-muted)', flexShrink: 0 }} />
+          )}
 
-        {showPanel && (
+          <input
+            id="gemini-global-input"
+            ref={activeInputRef}
+            type="text"
+            value={query}
+            onChange={(e) => updateQuery(e.target.value)}
+            placeholder={`Search ${owner === 'briar' ? "Briar's" : 'your'} closet or ask Gemini…`}
+            aria-label="Search wardrobe or ask Gemini"
+            style={{
+              flex: 1,
+              minWidth: 0,
+              border: 'none',
+              outline: 'none',
+              background: 'transparent',
+              fontSize: 14,
+              color: 'var(--ink)',
+              padding: '5px 2px',
+            }}
+          />
+
+          {query && (
+            <button
+              type="button"
+              onClick={handleClear}
+              aria-label="Clear search"
+              style={{
+                border: 'none',
+                background: 'transparent',
+                color: 'var(--ink-muted)',
+                padding: 4,
+                cursor: 'pointer',
+                display: 'inline-flex',
+                flexShrink: 0,
+              }}
+            >
+              <X size={14} />
+            </button>
+          )}
+
+          <button
+            type="submit"
+            className="btn btn--primary btn--sm"
+            disabled={busy}
+            style={{ flexShrink: 0, padding: '5px 11px' }}
+            title="Ask Gemini"
+          >
+            {busy ? <Loader2 size={13} className="spin" /> : <Sparkles size={13} />}
+            <span>{busy ? 'Styling…' : 'Ask'}</span>
+          </button>
+
           <button
             type="button"
             className="btn btn--sm"
             style={{ padding: '5px 7px', flexShrink: 0 }}
-            onClick={() => setExpanded(false)}
-            title="Close results"
-            aria-label="Close results"
+            onClick={onClose}
+            title="Close search"
+            aria-label="Close search"
           >
             <X size={14} />
           </button>
-        )}
-      </form>
+        </form>
 
-      {showPanel && (
-        <div
-          style={{
-            background: 'var(--surface)',
-            border: '1px solid var(--line-strong)',
-            borderTop: 'none',
-            borderRadius: '0 0 22px 22px',
-            padding: '14px 16px 16px',
-            boxShadow: 'var(--shadow-2)',
-            display: 'flex',
-            flexDirection: 'column',
-            gap: 14,
-            minWidth: 0,
-          }}
-        >
+        {showPanel && (
+          <div
+            style={{
+              padding: '14px 16px 16px',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 14,
+              minWidth: 0,
+            }}
+          >
           {busy && !response && (
             <div style={{ fontSize: 13, color: 'var(--ink-2)', padding: '6px 2px' }}>
               Finding matching pieces and outfit options…
@@ -695,6 +731,7 @@ export const GeminiStylistBar: React.FC<GeminiStylistBarProps> = ({
           )}
         </div>
       )}
-    </section>
+      </section>
+    </>
   );
 };

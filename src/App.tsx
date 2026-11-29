@@ -163,8 +163,9 @@ export const App: React.FC = () => {
       (window.navigator as { standalone?: boolean }).standalone === true
     );
   });
-  const [peekOriginals, setPeekOriginals] = useState(false);
+  const [peekOriginals] = useState(false);
   const [showSamplesWhenNonEmpty, setShowSamplesWhenNonEmpty] = useState(false);
+  const [geminiOpen, setGeminiOpen] = useState<boolean>(() => Boolean(initialUrl.q));
   const [geminiOpenSignal, setGeminiOpenSignal] = useState(0);
   const [geminiQueuedPrompt, setGeminiQueuedPrompt] = useState<{ id: number; text: string } | null>(
     null,
@@ -281,14 +282,14 @@ export const App: React.FC = () => {
 
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
+        setGeminiOpen((v) => !v);
         setGeminiOpenSignal((s) => s + 1);
-        window.scrollTo({ top: 0, behavior: 'smooth' });
         return;
       }
       if (!inInput && e.key === '/' && !zoomTarget) {
         e.preventDefault();
-        window.scrollTo({ top: 0, behavior: 'smooth' });
-        setTimeout(() => searchInputRef.current?.focus(), 20);
+        setGeminiOpen(true);
+        setGeminiOpenSignal((s) => s + 1);
       }
     };
     window.addEventListener('keydown', onKeyDown);
@@ -582,110 +583,6 @@ export const App: React.FC = () => {
 
       <main className="main-content">
         <div className="container">
-          {!loading && (
-            <GeminiStylistBar
-              owner={activeOwner}
-              activeTab={activeView}
-              items={displayedItems}
-              palette={activePalette}
-              activeSlots={ownerState.activeSlots}
-              savedOutfits={ownerState.savedOutfits}
-              rejectedSignatures={ownerState.rejectedOutfitSignatures}
-              trips={ownerState.trips}
-              searchQuery={searchQuery}
-              onChangeSearchQuery={setSearchQuery}
-              externalInputRef={searchInputRef}
-              openSignal={geminiOpenSignal}
-              queuedPrompt={geminiQueuedPrompt}
-              onWearOutfitSlots={(nextSlots) =>
-                updateOverlay((prev) => ({
-                  ...prev,
-                  activeView: 'tryon',
-                  owners: {
-                    ...prev.owners,
-                    [activeOwner]: { ...prev.owners[activeOwner], activeSlots: { ...nextSlots } },
-                  },
-                }))
-              }
-              onSaveOutfitPackage={(name, occasion, slots) =>
-                updateOverlay((prev) => ({
-                  ...prev,
-                  owners: {
-                    ...prev.owners,
-                    [activeOwner]: {
-                      ...prev.owners[activeOwner],
-                      savedOutfits: [
-                        {
-                          id: `outfit-${Date.now()}`,
-                          name,
-                          occasion,
-                          slots: { ...slots },
-                          fit: prev.owners[activeOwner].fit,
-                          createdAt: new Date().toISOString(),
-                        },
-                        ...prev.owners[activeOwner].savedOutfits,
-                      ],
-                    },
-                  },
-                }))
-              }
-              onRejectOutfitSignature={handleRejectOutfitSignature}
-              onAddOutfitToSuitcase={(title, itemIds) =>
-                updateOverlay((prev) => {
-                  const curTrips = prev.owners[activeOwner].trips;
-                  const first = curTrips[0] ?? {
-                    id: `suitcase-${Date.now()}`,
-                    name: 'My Suitcase',
-                    nights: 3,
-                    outfitsNeeded: 4,
-                    location: '',
-                    outfits: [],
-                    itemIds: [],
-                    packedIds: [],
-                  };
-                  const mergedIds = Array.from(new Set([...first.itemIds, ...itemIds]));
-                  const existingOutfits = Array.isArray(first.outfits) ? [...first.outfits] : [];
-                  const emptyIdx = existingOutfits.findIndex((o) => o.itemIds.length === 0);
-                  if (emptyIdx >= 0) {
-                    existingOutfits[emptyIdx] = {
-                      ...existingOutfits[emptyIdx],
-                      label: title,
-                      itemIds,
-                    };
-                  } else {
-                    existingOutfits.push({
-                      id: `to-${Date.now()}`,
-                      label: title,
-                      itemIds,
-                    });
-                  }
-                  const nextOutfitsNeeded = Math.max(
-                    first.outfitsNeeded ?? 4,
-                    existingOutfits.length,
-                  );
-                  const updatedFirst = {
-                    ...first,
-                    itemIds: mergedIds,
-                    outfits: existingOutfits,
-                    outfitsNeeded: nextOutfitsNeeded,
-                  };
-                  return {
-                    ...prev,
-                    owners: {
-                      ...prev.owners,
-                      [activeOwner]: {
-                        ...prev.owners[activeOwner],
-                        trips: [updatedFirst, ...curTrips.slice(1)],
-                      },
-                    },
-                  };
-                })
-              }
-              onTryOnSingleItem={handleTryOnItem}
-              onOpenItem={(it) => setSelectedItemId(it.id)}
-            />
-          )}
-
           {loading ? (
             <div style={{ display: 'flex', justifyContent: 'center', padding: '64px 0' }}>
               <LoadingMark />
@@ -715,8 +612,8 @@ export const App: React.FC = () => {
               onGoInbox={() => setActiveView('inbox')}
               onQuickAddManual={() => void handleQuickAddManual()}
               onAskStylist={(prompt) => {
+                setGeminiOpen(true);
                 setGeminiQueuedPrompt((prev) => ({ id: (prev?.id ?? 0) + 1, text: prompt }));
-                window.scrollTo({ top: 0, behavior: 'smooth' });
               }}
             />
           ) : activeView === 'tryon' ? (
@@ -940,29 +837,121 @@ export const App: React.FC = () => {
         </div>
       )}
 
+      {!loading && (
+        <GeminiStylistBar
+          isOpen={geminiOpen}
+          onClose={() => setGeminiOpen(false)}
+          owner={activeOwner}
+          activeTab={activeView}
+          items={displayedItems}
+          palette={activePalette}
+          activeSlots={ownerState.activeSlots}
+          savedOutfits={ownerState.savedOutfits}
+          rejectedSignatures={ownerState.rejectedOutfitSignatures}
+          trips={ownerState.trips}
+          searchQuery={searchQuery}
+          onChangeSearchQuery={setSearchQuery}
+          externalInputRef={searchInputRef}
+          openSignal={geminiOpenSignal}
+          queuedPrompt={geminiQueuedPrompt}
+          onWearOutfitSlots={(nextSlots) => {
+            updateOverlay((prev) => ({
+              ...prev,
+              activeView: 'tryon',
+              owners: {
+                ...prev.owners,
+                [activeOwner]: { ...prev.owners[activeOwner], activeSlots: { ...nextSlots } },
+              },
+            }));
+            setGeminiOpen(false);
+          }}
+          onSaveOutfitPackage={(name, occasion, slots) =>
+            updateOverlay((prev) => ({
+              ...prev,
+              owners: {
+                ...prev.owners,
+                [activeOwner]: {
+                  ...prev.owners[activeOwner],
+                  savedOutfits: [
+                    {
+                      id: `outfit-${Date.now()}`,
+                      name,
+                      occasion,
+                      slots: { ...slots },
+                      fit: prev.owners[activeOwner].fit,
+                      createdAt: new Date().toISOString(),
+                    },
+                    ...prev.owners[activeOwner].savedOutfits,
+                  ],
+                },
+              },
+            }))
+          }
+          onRejectOutfitSignature={handleRejectOutfitSignature}
+          onAddOutfitToSuitcase={(title, itemIds) =>
+            updateOverlay((prev) => {
+              const curTrips = prev.owners[activeOwner].trips;
+              const first = curTrips[0] ?? {
+                id: `suitcase-${Date.now()}`,
+                name: 'My Suitcase',
+                nights: 3,
+                outfitsNeeded: 4,
+                location: '',
+                outfits: [],
+                itemIds: [],
+                packedIds: [],
+              };
+              const mergedIds = Array.from(new Set([...first.itemIds, ...itemIds]));
+              const existingOutfits = Array.isArray(first.outfits) ? [...first.outfits] : [];
+              const emptyIdx = existingOutfits.findIndex((o) => o.itemIds.length === 0);
+              if (emptyIdx >= 0) {
+                existingOutfits[emptyIdx] = {
+                  ...existingOutfits[emptyIdx],
+                  label: title,
+                  itemIds,
+                };
+              } else {
+                existingOutfits.push({
+                  id: `to-${Date.now()}`,
+                  label: title,
+                  itemIds,
+                });
+              }
+              const nextOutfitsNeeded = Math.max(
+                first.outfitsNeeded ?? 4,
+                existingOutfits.length,
+              );
+              const updatedFirst = {
+                ...first,
+                itemIds: mergedIds,
+                outfits: existingOutfits,
+                outfitsNeeded: nextOutfitsNeeded,
+              };
+              return {
+                ...prev,
+                owners: {
+                  ...prev.owners,
+                  [activeOwner]: {
+                    ...prev.owners[activeOwner],
+                    trips: [updatedFirst, ...curTrips.slice(1)],
+                  },
+                },
+              };
+            })
+          }
+          onTryOnSingleItem={handleTryOnItem}
+          onOpenItem={(it) => {
+            setSelectedItemId(it.id);
+            setGeminiOpen(false);
+          }}
+        />
+      )}
+
       <CornerDock
-        onOpenGemini={() => {
+        isOpen={geminiOpen}
+        onToggleGemini={() => {
+          setGeminiOpen((v) => !v);
           setGeminiOpenSignal((s) => s + 1);
-          window.scrollTo({ top: 0, behavior: 'smooth' });
-        }}
-        peekOriginals={peekOriginals}
-        onTogglePeekOriginals={() => setPeekOriginals((v) => !v)}
-        privacyBlur={privacyBlur}
-        onTogglePrivacyBlur={() =>
-          updateOverlay((prev) => ({ ...prev, privacyBlur: !prev.privacyBlur }))
-        }
-        darkMode={darkMode}
-        onToggleDarkMode={() => updateOverlay((prev) => ({ ...prev, darkMode: !prev.darkMode }))}
-        scratchpadNotes={ownerState.notes || store.scratchpadNotes}
-        onSaveScratchpad={(notes) => {
-          updateOverlay((prev) => ({
-            ...prev,
-            owners: {
-              ...prev.owners,
-              [activeOwner]: { ...prev.owners[activeOwner], notes },
-            },
-          }));
-          void saveStoreMeta({ scratchpadNotes: notes });
         }}
       />
 

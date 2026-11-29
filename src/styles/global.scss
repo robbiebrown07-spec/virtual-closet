@@ -1236,38 +1236,39 @@ mark.kw-hit {
 // Quiet Bottom-Right Floating Corner Dock (Blueprint Section 4)
 .corner-dock {
   position: fixed;
-  right: 18px;
-  bottom: calc(18px + env(safe-area-inset-bottom, 0px));
-  z-index: 38;
+  right: 16px;
+  bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+  z-index: 42;
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  padding: 6px;
-  border-radius: var(--radius-pill);
+  justify-content: center;
+  padding: 4px;
+  border-radius: 50%;
   background: var(--surface);
   border: 1px solid var(--line-strong);
   box-shadow: var(--shadow-2);
 
   &__btn {
-    width: 40px;
-    height: 40px;
+    width: 42px;
+    height: 42px;
     border-radius: 50%;
     border: none;
     background: transparent;
-    color: var(--ink-2);
+    color: var(--accent);
     display: inline-flex;
     align-items: center;
     justify-content: center;
+    cursor: pointer;
     transition: all var(--dur-fast) var(--ease-emphasized);
 
     &:hover {
-      background: var(--surface-subtle);
-      color: var(--ink);
+      background: var(--accent-soft);
+      color: var(--accent);
     }
 
     &.is-active {
-      background: var(--accent-soft);
-      color: var(--accent);
+      background: var(--accent);
+      color: #ffffff;
     }
   }
 }
