@@ -1,5 +1,5 @@
 import React, { useRef, useState } from 'react';
-import { CheckCircle2, Download, KeyRound, Upload, X } from 'lucide-react';
+import { CheckCircle2, Download, KeyRound, Pencil, Smartphone, Upload, X } from 'lucide-react';
 import type { ApiHealthStatus, ClosetStoreData } from '../types';
 
 interface SettingsDrawerProps {
@@ -7,6 +7,10 @@ interface SettingsDrawerProps {
   store: ClosetStoreData;
   showSamplesWhenNonEmpty: boolean;
   onToggleShowSamples: () => void;
+  editMode: boolean;
+  onToggleEditMode: () => void;
+  showInstallButton?: boolean;
+  onOpenInstallApp?: () => void;
   onSaveApiKey: (key: string) => Promise<void>;
   onImportBackup: (data: Partial<ClosetStoreData>) => Promise<void>;
   onClose: () => void;
@@ -17,6 +21,10 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
   store,
   showSamplesWhenNonEmpty,
   onToggleShowSamples,
+  editMode,
+  onToggleEditMode,
+  showInstallButton = false,
+  onOpenInstallApp,
   onSaveApiKey,
   onImportBackup,
   onClose,
@@ -87,6 +95,31 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
         </div>
 
         <div className="detail-sheet__body">
+          {/* Quick App Options (Moved out of TopBar to keep header calm & clean) */}
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+            {showInstallButton && onOpenInstallApp && (
+              <button
+                type="button"
+                className="btn btn--sm btn--primary"
+                onClick={() => {
+                  onClose();
+                  onOpenInstallApp();
+                }}
+              >
+                <Smartphone size={14} />
+                <span>Add App to Phone Home Screen</span>
+              </button>
+            )}
+            <button
+              type="button"
+              className={`btn btn--sm ${editMode ? 'btn--primary' : ''}`}
+              onClick={onToggleEditMode}
+            >
+              <Pencil size={14} />
+              <span>{editMode ? 'Inline Copy Editing: ON' : 'Edit Headlines & Copy'}</span>
+            </button>
+          </div>
+
           {/* AI & Studio Diagnostics */}
           <div
             style={{

@@ -89,7 +89,7 @@ export const BestColorsView: React.FC<BestColorsViewProps> = ({
       let bestId = ALL_SPECTRUM_SQUARES[0].id;
       let bestDist = Infinity;
       for (const sq of ALL_SPECTRUM_SQUARES) {
-        const d = matchItemToHex(it, sq.hex, sq.name);
+        const d = matchItemToHex(it, sq.hex, sq.name, sq.id, sq.family);
         if (d < bestDist) {
           bestDist = d;
           bestId = sq.id;

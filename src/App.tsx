@@ -572,12 +572,8 @@ export const App: React.FC = () => {
         activeView={activeView}
         onSelectView={setActiveView}
         pendingEmailsCount={pendingEmails.length}
-        editMode={editMode}
-        onToggleEditMode={() => setEditMode((v) => !v)}
         onOpenSettings={() => setSettingsOpen(true)}
         onAddClothing={() => setActiveView('upload')}
-        showInstallButton={!isStandalonePwa}
-        onOpenInstallApp={() => setInstallModalOpen(true)}
         savedPulse={savedPulse}
       />
 
@@ -987,6 +983,10 @@ export const App: React.FC = () => {
           store={store}
           showSamplesWhenNonEmpty={showSamplesWhenNonEmpty}
           onToggleShowSamples={() => setShowSamplesWhenNonEmpty((v) => !v)}
+          editMode={editMode}
+          onToggleEditMode={() => setEditMode((v) => !v)}
+          showInstallButton={!isStandalonePwa}
+          onOpenInstallApp={() => setInstallModalOpen(true)}
           onSaveApiKey={async (key) => {
             const res = await saveGeminiApiKey(key);
             setHealth(res.health);

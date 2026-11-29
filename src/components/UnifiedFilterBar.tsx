@@ -1,11 +1,11 @@
 import React, { useMemo, useState } from 'react';
-import { Check, ChevronDown, RotateCcw, Sparkles, X } from 'lucide-react';
+import { Check, ChevronDown, RotateCcw, SlidersHorizontal, Sparkles, X } from 'lucide-react';
 import type { ClosetItem } from '../types';
 import { matchItemToPalette, type OwnerColorPalette, type TryOnSlotKey } from '../lib/best-colors';
 import {
   classifyItemFamilyAndSub,
   COLOR_SHADE_DEFS,
-   COMBINATION_STYLE_DEFINITIONS,
+  COMBINATION_STYLE_DEFINITIONS,
   countActiveUnifiedFilters,
   EMPTY_UNIFIED_FILTERS,
   FORMALITY_DEFS,
@@ -37,23 +37,19 @@ interface UnifiedFilterBarProps {
   palette: OwnerColorPalette;
   filters: UnifiedFilterState;
   onChange: (next: UnifiedFilterState) => void;
-  /**
-   * When used in Outfit Builder's slot-by-slot mixer, selecting a Clothing Item
-   * family or sub-item also jumps the active mannequin slot directly to that category!
-   */
   slotBoundMode?: {
     activeSlot: TryOnSlotKey;
     activeSubcategory: string;
     onSelectSlotAndSub: (slot: TryOnSlotKey, subcategory: string) => void;
   };
+  /** Hide the Clothing Item dropdown when top-level Category/Subcategory pills are already displayed above */
+  hideItemSection?: boolean;
   trailingActions?: React.ReactNode;
   onResetExtra?: () => void;
   hasExtraActive?: boolean;
 }
 
-const MECE_SECTIONS: Array<{ id: MeceFilterSectionId; label: string }> = [
-  { id: 'item', label: 'Clothing Item' },
-  { id: 'color', label: 'Color' },
+const SECONDARY_SECTIONS: Array<{ id: MeceFilterSectionId; label: string }> = [
   { id: 'material', label: 'Material' },
   { id: 'pattern', label: 'Pattern' },
   { id: 'style', label: 'Style' },
@@ -67,6 +63,7 @@ export const UnifiedFilterBar: React.FC<UnifiedFilterBarProps> = ({
   filters,
   onChange,
   slotBoundMode,
+  hideItemSection = false,
   trailingActions,
   onResetExtra,
   hasExtraActive = false,
@@ -214,9 +211,23 @@ export const UnifiedFilterBar: React.FC<UnifiedFilterBarProps> = ({
     flexShrink: 0,
   });
 
+  const primarySections: Array<{ id: MeceFilterSectionId; label: string }> = hideItemSection
+    ? [{ id: 'color', label: 'Color' }]
+    : [
+        { id: 'item', label: 'Clothing Item' },
+        { id: 'color', label: 'Color' },
+      ];
+
+  const secondaryActiveCount = SECONDARY_SECTIONS.reduce(
+    (sum, s) => sum + sectionActiveCount(s.id),
+    0,
+  );
+  const isSecondaryOpen =
+    openSection !== null && SECONDARY_SECTIONS.some((s) => s.id === openSection);
+
   return (
     <div style={{ display: 'grid', gap: 8, minWidth: 0 }}>
-      {/* Top Standardized MECE Category Rail */}
+      {/* Clean Top Filter Rail: Category/Item + Color + Single "Filters" Button */}
       <div
         role="toolbar"
         aria-label="Wardrobe filters"
@@ -230,7 +241,7 @@ export const UnifiedFilterBar: React.FC<UnifiedFilterBarProps> = ({
           maxWidth: '100%',
         }}
       >
-        {MECE_SECTIONS.map((sec) => {
+        {primarySections.map((sec) => {
           const cnt = sectionActiveCount(sec.id);
           const isOpen = openSection === sec.id;
           const highlighted = isOpen || cnt > 0;
@@ -289,6 +300,65 @@ export const UnifiedFilterBar: React.FC<UnifiedFilterBarProps> = ({
           );
         })}
 
+        {/* Single Collapsed "Filters" Button for Material, Pattern, Style, Season & Brand */}
+        <button
+          type="button"
+          aria-expanded={isSecondaryOpen}
+          onClick={() => {
+            if (isSecondaryOpen) {
+              setOpenSection(null);
+            } else {
+              const firstActive = SECONDARY_SECTIONS.find((s) => sectionActiveCount(s.id) > 0);
+              setOpenSection(firstActive ? firstActive.id : 'material');
+            }
+          }}
+          style={{
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: 5,
+            height: 34,
+            padding: '0 12px',
+            borderRadius: 999,
+            fontSize: 12.5,
+            fontWeight: isSecondaryOpen || secondaryActiveCount > 0 ? 600 : 500,
+            border:
+              isSecondaryOpen || secondaryActiveCount > 0
+                ? '1px solid var(--accent)'
+                : '1px solid var(--line)',
+            background:
+              isSecondaryOpen || secondaryActiveCount > 0
+                ? 'var(--accent-soft)'
+                : 'var(--surface)',
+            color:
+              isSecondaryOpen || secondaryActiveCount > 0 ? 'var(--accent)' : 'var(--ink)',
+            cursor: 'pointer',
+            whiteSpace: 'nowrap',
+            flexShrink: 0,
+          }}
+        >
+          <SlidersHorizontal size={13} />
+          <span>Filters</span>
+          {secondaryActiveCount > 0 && (
+            <span
+              style={{
+                minWidth: 18,
+                height: 18,
+                padding: '0 5px',
+                borderRadius: 999,
+                background: 'var(--accent)',
+                color: '#ffffff',
+                fontSize: 11,
+                fontWeight: 700,
+                display: 'inline-flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+              }}
+            >
+              {secondaryActiveCount}
+            </span>
+          )}
+        </button>
+
         {(totalActive > 0 || hasExtraActive) && (
           <button
             type="button"
@@ -325,7 +395,7 @@ export const UnifiedFilterBar: React.FC<UnifiedFilterBarProps> = ({
         {trailingActions}
       </div>
 
-      {/* Quick Sub-Category Strip when 1 Clothing Family is Selected (e.g., Shirts -> Polos, T-Shirts, Oxfords…) */}
+      {/* Quick Sub-Category Strip when 1 Clothing Family is Selected */}
       {singleSelectedFamily && (
         <div
           style={{
@@ -371,7 +441,7 @@ export const UnifiedFilterBar: React.FC<UnifiedFilterBarProps> = ({
         </div>
       )}
 
-      {/* Expanded Detailed Sub-Category Panel */}
+      {/* Expanded Filter Panel */}
       {openSection && (
         <div
           style={{
@@ -391,19 +461,49 @@ export const UnifiedFilterBar: React.FC<UnifiedFilterBarProps> = ({
               alignItems: 'center',
               justifyContent: 'space-between',
               gap: 8,
+              flexWrap: 'wrap',
             }}
           >
-            <span
-              style={{
-                fontSize: 11.5,
-                fontWeight: 700,
-                textTransform: 'uppercase',
-                letterSpacing: '0.06em',
-                color: 'var(--accent)',
-              }}
-            >
-              {MECE_SECTIONS.find((s) => s.id === openSection)?.label}
-            </span>
+            {isSecondaryOpen ? (
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 5,
+                  overflowX: 'auto',
+                  maxWidth: 'calc(100% - 64px)',
+                  paddingBottom: 2,
+                }}
+              >
+                {SECONDARY_SECTIONS.map((sec) => {
+                  const cnt = sectionActiveCount(sec.id);
+                  const act = openSection === sec.id;
+                  return (
+                    <button
+                      key={sec.id}
+                      type="button"
+                      onClick={() => setOpenSection(sec.id)}
+                      style={pillBtnStyle(act)}
+                    >
+                      <span>{sec.label}</span>
+                      {cnt > 0 && <span style={{ fontWeight: 700 }}>({cnt})</span>}
+                    </button>
+                  );
+                })}
+              </div>
+            ) : (
+              <span
+                style={{
+                  fontSize: 11.5,
+                  fontWeight: 700,
+                  textTransform: 'uppercase',
+                  letterSpacing: '0.06em',
+                  color: 'var(--accent)',
+                }}
+              >
+                {openSection === 'item' ? 'Clothing Item' : 'Color'}
+              </span>
+            )}
             <button
               type="button"
               onClick={() => setOpenSection(null)}
@@ -417,6 +517,7 @@ export const UnifiedFilterBar: React.FC<UnifiedFilterBarProps> = ({
                 fontSize: 11.5,
                 fontWeight: 600,
                 cursor: 'pointer',
+                flexShrink: 0,
               }}
             >
               Done

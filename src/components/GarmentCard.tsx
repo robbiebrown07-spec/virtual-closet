@@ -31,14 +31,12 @@ export const GarmentCard: React.FC<GarmentCardProps> = ({
   const showImg = Boolean(displayUrl) && !imgBroken;
 
   const primaryStyleLabel = useMemo(() => {
+    if (!activeFilterStyles.length) return null;
     const itemStyles = inferItemStyles(item);
     if (!itemStyles.length) return null;
     const matched = itemStyles.find((id) => activeFilterStyles.includes(id));
-    return (
-      STYLE_DEFINITIONS.find((s) => s.id === (matched ?? itemStyles[0]))
-        ?.label.split('/')[0]
-        .trim() ?? null
-    );
+    if (!matched) return null;
+    return STYLE_DEFINITIONS.find((s) => s.id === matched)?.label.split('/')[0].trim() ?? null;
   }, [item, activeFilterStyles]);
 
   const designerLabel = item.designer && item.designer !== 'Unknown' ? item.designer : '';

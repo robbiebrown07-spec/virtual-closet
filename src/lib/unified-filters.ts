@@ -287,12 +287,13 @@ const NEUTRAL_SHADE_IDS = new Set(
 );
 
 export function inferItemColorShades(item: ClosetItem): string[] {
-  const txt = `${item.color} ${item.secondaryColor ?? ''} ${item.name}`.toLowerCase();
+  const col = `${item.color} ${item.secondaryColor ?? ''}`.toLowerCase();
+  const txt = col.trim() ? col : item.name.toLowerCase();
   const fam = (item.colorFamily || '').toLowerCase();
   const out = new Set<string>();
 
   if (/\bnavy\b|midnight|indigo/.test(txt) || fam === 'navy') out.add('navy');
-  if (/light blue|sky|ice blue|powder blue|baby blue|chambray|celeste/.test(txt)) {
+  if (/light blue|sky|ice blue|powder blue|baby blue|chambray|celeste|periwinkle/.test(txt)) {
     out.add('sky-blue');
   }
   if (
@@ -302,23 +303,26 @@ export function inferItemColorShades(item: ClosetItem): string[] {
   ) {
     out.add('royal-blue');
   }
-  if (/\bwhite\b|ivory|optic/.test(txt)) out.add('white');
-  if (/cream|oatmeal|ecru|off-white|ivory|natural|bone/.test(txt)) out.add('cream');
+  if (/\bwhite\b|ivory|optic/.test(txt) && !/off-white/.test(txt)) out.add('white');
+  if (/cream|oatmeal|ecru|off-white|natural|bone/.test(txt)) out.add('cream');
   if (fam === 'white / cream' && !out.has('white') && !out.has('cream')) out.add('white');
 
   if (/charcoal|graphite|dark grey|dark gray|gunmetal/.test(txt)) out.add('charcoal');
   if (/\bblack\b|onyx|jet/.test(txt)) out.add('black');
   if (
-    (/grey|gray|silver|heather|ash|pewter/.test(txt) || fam === 'grey / black') &&
+    (/\bgrey\b|\bgray\b|silver|heather grey|heather gray|ash|pewter/.test(txt) ||
+      fam === 'grey / black') &&
     !out.has('charcoal') &&
     !out.has('black')
   ) {
     out.add('light-grey');
   }
 
-  if (/olive|sage|moss|army|khaki green|celadon|seafoam|mint/.test(txt)) out.add('olive-sage');
+  if (/olive|sage|moss|army|khaki green|celadon|seafoam|mint|spruce|eucalyptus/.test(txt)) {
+    out.add('olive-sage');
+  }
   if (
-    /forest|hunter|pine|emerald|kelly|dark green|\bgreen\b|teal/.test(txt) &&
+    /forest|hunter|pine|emerald|kelly|dark green|\bgreen\b/.test(txt) &&
     !out.has('olive-sage')
   ) {
     out.add('forest-green');
@@ -327,8 +331,10 @@ export function inferItemColorShades(item: ClosetItem): string[] {
     out.add('olive-sage');
   }
 
-  if (/\btan\b|khaki|camel|sand|beige|stone|taupe|chino/.test(txt)) out.add('tan-camel');
-  if (/\bbrown\b|cognac|espresso|chocolate|walnut|mahogany|tortoise|amber/.test(txt)) {
+  if (/\btan\b|khaki|camel|sand|beige|stone|taupe/.test(txt) && !/tan brown/.test(txt)) {
+    out.add('tan-camel');
+  }
+  if (/\bbrown\b|chestnut|cognac|espresso|chocolate|walnut|mahogany|tortoise|amber/.test(txt)) {
     out.add('brown-cognac');
   }
   if (fam === 'brown / tan' && !out.has('tan-camel') && !out.has('brown-cognac')) {
@@ -336,7 +342,7 @@ export function inferItemColorShades(item: ClosetItem): string[] {
   }
 
   if (/burgundy|maroon|wine|merlot|oxblood|plum|aubergine/.test(txt)) out.add('burgundy');
-  if (/\bred\b|crimson|scarlet|pink|coral|salmon|rose|blush|berry/.test(txt)) {
+  if (/\bred\b|crimson|scarlet|pink|coral|salmon|rose|blush|berry/.test(txt) && !/burgundy/.test(txt)) {
     out.add('red-pink');
   }
   if (/rust|terracotta|burnt|orange|mustard|gold|yellow|ochre|copper/.test(txt)) {
@@ -351,7 +357,7 @@ export function inferItemColorShades(item: ClosetItem): string[] {
     out.add('red-pink');
   }
 
-  if (/purple|lavender|lilac|violet|mauve/.test(txt)) out.add('purple-mauve');
+  if (/purple|lavender|lilac|violet|mauve|fig/.test(txt)) out.add('purple-mauve');
 
   if (out.size === 0) {
     const b = detectGarmentColorBucket(item);
@@ -363,9 +369,8 @@ export function inferItemColorShades(item: ClosetItem): string[] {
     else if (b === 'green') out.add('olive-sage');
     else if (b === 'camel' || b === 'sand') out.add('tan-camel');
     else if (b === 'brown') out.add('brown-cognac');
-    else if (b === 'burgundy') out.add('burgundy');
     else if (b === 'rust') out.add('rust-gold');
-    else out.add('royal-blue');
+    else out.add('navy');
   }
 
   return Array.from(out);

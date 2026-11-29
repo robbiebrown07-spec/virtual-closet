@@ -267,7 +267,119 @@ export interface SwatchMatchResult {
   isStrongMatch: boolean;
 }
 
-export function matchItemToHex(item: ClosetItem, targetHex: string, targetName: string): number {
+function inferSemanticColorGroup(
+  item: ClosetItem,
+):
+  | 'white'
+  | 'cream'
+  | 'tan_beige'
+  | 'brown'
+  | 'grey'
+  | 'black'
+  | 'green'
+  | 'navy'
+  | 'blue'
+  | 'yellow'
+  | 'orange_rust'
+  | 'pink'
+  | 'red_burgundy'
+  | 'purple'
+  | null {
+  const col = (item.color || '').toLowerCase();
+  const txt = `${col} ${item.name.toLowerCase()}`;
+
+  // Prioritize explicit item.color first so e.g. "White" with "Green Stripe" or "Club Navy" with "Red Plaid" stays true to its primary ground color!
+  if (/^\s*(white|off-white|ivory|optic white)\b/.test(col)) return 'white';
+  if (/^\s*(cream|oatmeal|ecru|bone)\b/.test(col)) return 'cream';
+  if (/\b(pink|blush|rose)\b/.test(col)) return 'pink';
+  if (/\b(mauve|plum|purple|lavender|violet|aubergine|fig|blackberry)\b/.test(col)) return 'purple';
+  if (/\b(burgundy|oxblood|maroon|wine)\b/.test(col)) return 'red_burgundy';
+  if (/\b(terracotta|rust|brick|burnt orange|orange|coral)\b/.test(col)) return 'orange_rust';
+  if (/\b(red|crimson|scarlet)\b/.test(col)) return 'red_burgundy';
+  if (/\b(yellow|lemon|canary|mustard|ochre|gold)\b/.test(col)) return 'yellow';
+  if (/\b(olive|sage|moss|forest|hunter|pine|spruce|mint|seafoam|eucalyptus|lime|green)\b/.test(col) && !/\bnavy\b/.test(col)) {
+    return 'green';
+  }
+  if (/\b(navy|midnight|indigo)\b/.test(col)) return 'navy';
+  if (/\b(blue|sky|chambray|slate blue|cobalt|royal|periwinkle|teal|denim|aqua|cyan)\b/.test(col)) {
+    return 'blue';
+  }
+  if (/\b(brown|chestnut|espresso|chocolate|walnut|cognac|tortoise|tortoiseshell)\b/.test(col)) {
+    return 'brown';
+  }
+  if (/\b(beige|sand|khaki|tan|camel|taupe|stone|chino)\b/.test(col)) return 'tan_beige';
+  if (/\b(black|onyx|jet)\b/.test(col) && !/\bgrey|gray\b/.test(col)) return 'black';
+  if (/\b(grey|gray|charcoal|gunmetal|pewter|silver|ash)\b/.test(col)) return 'grey';
+
+  // Fallback to item name if color was generic/multitonal
+  if (/\b(pink|blush|rose)\b/.test(txt)) return 'pink';
+  if (/\b(olive|sage|forest|green)\b/.test(txt)) return 'green';
+  if (/\b(navy)\b/.test(txt)) return 'navy';
+  if (/\b(blue|chambray)\b/.test(txt)) return 'blue';
+  return null;
+}
+
+function semanticPenaltyForSquare(
+  sem: ReturnType<typeof inferSemanticColorGroup>,
+  sqId: string,
+  sqFamily: string,
+): number {
+  if (!sem) return 0;
+  switch (sem) {
+    case 'white':
+      return ['stark-white', 'ivory', 'cream'].includes(sqId) ? 0 : 60;
+    case 'cream':
+      return ['cream', 'ivory', 'oatmeal', 'sand'].includes(sqId) ? 0 : 60;
+    case 'tan_beige':
+      return ['oatmeal', 'sand', 'khaki', 'camel', 'taupe'].includes(sqId) ? 0 : 60;
+    case 'brown':
+      return ['espresso', 'camel', 'taupe', 'amber-brown'].includes(sqId) ? 0 : 60;
+    case 'grey':
+      return sqFamily === 'Greys & Blacks' && sqId !== 'jet-black' ? 0 : 60;
+    case 'black':
+      return ['off-black', 'jet-black', 'charcoal'].includes(sqId) ? 0 : 60;
+    case 'green':
+      return sqFamily === 'Greens' || sqId === 'deep-teal' ? 0 : 60;
+    case 'navy':
+      if (['navy', 'midnight', 'indigo', 'steel-navy', 'denim'].includes(sqId)) return 0;
+      if (sqFamily === 'Blues & Teals') return 18;
+      return 60;
+    case 'blue':
+      return sqFamily === 'Blues & Teals' ? 0 : 60;
+    case 'yellow':
+      return ['highlighter-yellow', 'canary-yellow', 'pastel-lemon', 'ochre', 'mustard'].includes(
+        sqId,
+      )
+        ? 0
+        : 60;
+    case 'orange_rust':
+      return ['terracotta', 'rust', 'salmon-clay', 'neon-coral', 'safety-orange', 'brick', 'ochre'].includes(
+        sqId,
+      )
+        ? 0
+        : 60;
+    case 'pink':
+      return ['icy-pink', 'dusty-rose', 'bubblegum-pink', 'neon-coral', 'salmon-clay'].includes(sqId)
+        ? 0
+        : 60;
+    case 'red_burgundy':
+      return ['firetruck-red', 'neon-coral', 'brick', 'oxblood', 'burgundy', 'salmon-clay', 'muted-wine'].includes(
+        sqId,
+      )
+        ? 0
+        : 60;
+    case 'purple':
+      return sqFamily === 'Purples' || sqId === 'burgundy' ? 0 : 60;
+  }
+}
+
+export function matchItemToHex(
+  item: ClosetItem,
+  targetHex: string,
+  targetName: string,
+  targetSquareId?: string,
+  targetFamily?: string,
+): number {
   const itemLab = hexToLab(item.colorHex);
   const sLab = hexToLab(targetHex);
   const dL = itemLab[0] - sLab[0];
@@ -277,6 +389,11 @@ export function matchItemToHex(item: ClosetItem, targetHex: string, targetName: 
   const colorLower = `${item.color} ${item.name}`.toLowerCase();
   const swLower = targetName.toLowerCase();
   if (colorLower.includes(swLower)) dist *= 0.55;
+
+  if (targetSquareId && targetFamily) {
+    const sem = inferSemanticColorGroup(item);
+    dist += semanticPenaltyForSquare(sem, targetSquareId, targetFamily);
+  }
   return dist;
 }
 
@@ -284,25 +401,41 @@ export function matchItemToPalette(
   item: ClosetItem,
   palette: OwnerColorPalette,
 ): SwatchMatchResult | null {
+  const sqById = new Map(ALL_SPECTRUM_SQUARES.map((s) => [s.id, s]));
   const bestSquares = ALL_SPECTRUM_SQUARES.filter(
     (sq) => (palette.spectrumOverrides?.[sq.id] ?? sq.robbie) === 'best',
   );
-  const allSwatches: Array<{ swatch: PaletteSwatch; groupTitle: string }> = [];
+  const allSwatches: Array<{ swatch: PaletteSwatch; groupTitle: string; family: string }> = [];
   for (const g of palette.groups) {
     for (const s of g.swatches) {
-      allSwatches.push({ swatch: s, groupTitle: g.title });
+      const refSq = sqById.get(s.id);
+      allSwatches.push({
+        swatch: s,
+        groupTitle: g.title,
+        family: refSq?.family ?? g.title,
+      });
     }
   }
   for (const bsq of bestSquares) {
     if (!allSwatches.some((x) => x.swatch.id === bsq.id)) {
-      allSwatches.push({ swatch: { id: bsq.id, name: bsq.name, hex: bsq.hex }, groupTitle: bsq.family });
+      allSwatches.push({
+        swatch: { id: bsq.id, name: bsq.name, hex: bsq.hex },
+        groupTitle: bsq.family,
+        family: bsq.family,
+      });
     }
   }
   if (allSwatches.length === 0) return null;
 
   let best: SwatchMatchResult | null = null;
   for (const entry of allSwatches) {
-    const dist = matchItemToHex(item, entry.swatch.hex, entry.swatch.name);
+    const dist = matchItemToHex(
+      item,
+      entry.swatch.hex,
+      entry.swatch.name,
+      entry.swatch.id,
+      entry.family,
+    );
     if (!best || dist < best.distance) {
       best = {
         swatch: entry.swatch,

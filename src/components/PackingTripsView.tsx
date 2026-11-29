@@ -3,6 +3,7 @@ import {
   ArrowRight,
   Briefcase,
   Check,
+  Clipboard,
   Cloud,
   CloudRain,
   CloudSnow,
@@ -102,9 +103,10 @@ type PermutationFilter =
   | 'Relaxed'
   | 'Smart Casual';
 
-const CATEGORY_BUCKETS: Array<{ label: string; match: ClothingCategory[] }> = [
-  { label: 'Tops', match: ['Tops'] },
-  { label: 'Layers', match: ['Sweaters & Knits', 'Outerwear', 'Tailoring & Formal'] },
+const PACK_CHECKLIST_GROUPS: Array<{ label: string; match: ClothingCategory[] }> = [
+  { label: 'Shirts & Tops', match: ['Tops'] },
+  { label: 'Sweaters & Knits', match: ['Sweaters & Knits'] },
+  { label: 'Jackets & Tailoring', match: ['Outerwear', 'Tailoring & Formal'] },
   { label: 'Bottoms', match: ['Bottoms'] },
   { label: 'Shoes', match: ['Shoes'] },
   { label: 'Accessories', match: ['Accessories'] },
@@ -320,18 +322,72 @@ export const PackingTripsView: React.FC<PackingTripsViewProps> = ({
     return counts;
   }, [outfitSlots]);
 
-  const categoryCounts = useMemo(() => {
-    return CATEGORY_BUCKETS.map((b) => ({
-      label: b.label,
-      count: suitcaseItems.filter((it) => b.match.includes(it.category)).length,
-    }));
-  }, [suitcaseItems]);
+  const [packEditMode, setPackEditMode] = useState<boolean>(false);
+  const [copiedNotesToast, setCopiedNotesToast] = useState<boolean>(false);
 
   const packedSet = useMemo(() => new Set(activeTrip?.packedIds ?? []), [activeTrip]);
   const packedCount = useMemo(
     () => suitcaseItems.filter((i) => packedSet.has(i.id)).length,
     [suitcaseItems, packedSet],
   );
+
+  const groupedPackSections = useMemo(() => {
+    const assigned = new Set<string>();
+    const sections = PACK_CHECKLIST_GROUPS.map((grp) => {
+      const grpItems = suitcaseItems.filter((it) => {
+        if (grp.match.includes(it.category)) {
+          assigned.add(it.id);
+          return true;
+        }
+        return false;
+      });
+      return {
+        label: grp.label,
+        items: grpItems,
+        packedInGroup: grpItems.filter((it) => packedSet.has(it.id)).length,
+      };
+    }).filter((s) => s.items.length > 0);
+
+    const uncategorized = suitcaseItems.filter((it) => !assigned.has(it.id));
+    if (uncategorized.length > 0) {
+      sections.push({
+        label: 'Other Essentials',
+        items: uncategorized,
+        packedInGroup: uncategorized.filter((it) => packedSet.has(it.id)).length,
+      });
+    }
+    return sections;
+  }, [suitcaseItems, packedSet]);
+
+  const handleSetAllPacked = (packAll: boolean) => {
+    updateActiveTrip((curr) => ({
+      ...curr,
+      packedIds: packAll ? suitcaseItems.map((it) => it.id) : [],
+    }));
+  };
+
+  const handleCopyPackListToNotes = async () => {
+    if (!activeTrip || suitcaseItems.length === 0) return;
+    const lines: string[] = [
+      `${activeTrip.name}${activeTrip.location ? ` — ${activeTrip.location}` : ''} (${packedCount}/${suitcaseItems.length} packed)`,
+      '',
+    ];
+    for (const sec of groupedPackSections) {
+      lines.push(`${sec.label.toUpperCase()} (${sec.packedInGroup}/${sec.items.length})`);
+      for (const it of sec.items) {
+        const box = packedSet.has(it.id) ? '☑' : '☐';
+        lines.push(`${box} ${it.name} (${it.color})`);
+      }
+      lines.push('');
+    }
+    try {
+      await navigator.clipboard.writeText(lines.join('\n').trim());
+      setCopiedNotesToast(true);
+      window.setTimeout(() => setCopiedNotesToast(false), 2200);
+    } catch {
+      // ignore clipboard errors
+    }
+  };
 
   // Map which day(s) each permutation is currently assigned to
   const permDayAssignments = useMemo(() => {
@@ -1591,7 +1647,7 @@ export const PackingTripsView: React.FC<PackingTripsViewProps> = ({
                   },
                   {
                     id: 'suitcase' as SuitcaseTab,
-                    label: 'Packing List',
+                    label: 'Pack Bag',
                     badge:
                       packedCount > 0
                         ? `${packedCount}/${suitcaseItems.length} ✓`
@@ -2730,261 +2786,369 @@ export const PackingTripsView: React.FC<PackingTripsViewProps> = ({
                   </div>
                 ) : (
                   <div>
-                    {/* Category Count Strip + Quick Actions */}
+                    {/* Visual Packing Progress + 1-Tap Actions */}
                     <div
                       style={{
-                        display: 'flex',
-                        flexWrap: 'wrap',
-                        alignItems: 'center',
-                        justifyContent: 'space-between',
-                        gap: 10,
-                        marginBottom: 14,
+                        padding: '14px 16px',
+                        borderRadius: 18,
+                        border: '1px solid var(--line)',
+                        background: 'var(--bg)',
+                        marginBottom: 18,
                       }}
                     >
-                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-                        {categoryCounts.map((b) => (
-                          <span
-                            key={b.label}
+                      <div
+                        style={{
+                          display: 'flex',
+                          flexWrap: 'wrap',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          gap: 10,
+                          marginBottom: 10,
+                        }}
+                      >
+                        <div>
+                          <div
                             style={{
-                              display: 'inline-flex',
-                              alignItems: 'center',
-                              gap: 5,
-                              padding: '4px 10px',
-                              borderRadius: 999,
-                              background: 'var(--bg)',
-                              border: '1px solid var(--line)',
-                              fontSize: 12,
-                              color: b.count > 0 ? 'var(--ink)' : 'var(--ink-2)',
+                              fontFamily: 'var(--font-display)',
+                              fontSize: 16,
+                              fontWeight: 600,
+                              color: 'var(--ink)',
                             }}
                           >
-                            <span>{b.label}</span>
-                            <strong style={{ fontFamily: 'var(--font-mono)' }}>{b.count}</strong>
-                          </span>
-                        ))}
-                        <span
+                            {packedCount} / {suitcaseItems.length} packed
+                          </div>
+                          <div style={{ fontSize: 12, color: 'var(--ink-2)', marginTop: 2 }}>
+                            Tap any row to check items off as they go into your bag.
+                          </div>
+                        </div>
+
+                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+                          <button
+                            type="button"
+                            className="btn btn--sm"
+                            onClick={() => void handleCopyPackListToNotes()}
+                            style={{
+                              borderColor: copiedNotesToast ? '#1e8e3e' : undefined,
+                              color: copiedNotesToast ? '#1e8e3e' : undefined,
+                            }}
+                          >
+                            {copiedNotesToast ? <Check size={13} /> : <Clipboard size={13} />}
+                            <span>{copiedNotesToast ? 'Copied!' : 'Copy to Notes'}</span>
+                          </button>
+
+                          <button
+                            type="button"
+                            className="btn btn--sm"
+                            onClick={() =>
+                              handleSetAllPacked(packedCount < suitcaseItems.length)
+                            }
+                          >
+                            <span>
+                              {packedCount < suitcaseItems.length ? 'Check All' : 'Reset Checks'}
+                            </span>
+                          </button>
+
+                          <button
+                            type="button"
+                            className="btn btn--sm"
+                            onClick={() => setPackEditMode((v) => !v)}
+                            style={{
+                              borderColor: packEditMode ? 'var(--accent)' : undefined,
+                              background: packEditMode ? 'var(--accent-soft)' : undefined,
+                              color: packEditMode ? 'var(--accent)' : undefined,
+                            }}
+                          >
+                            <span>{packEditMode ? 'Done Editing' : 'Edit List'}</span>
+                          </button>
+                        </div>
+                      </div>
+
+                      {/* Progress Bar */}
+                      <div
+                        style={{
+                          height: 8,
+                          borderRadius: 999,
+                          background: 'var(--bg-band)',
+                          overflow: 'hidden',
+                          border: '1px solid var(--line)',
+                        }}
+                      >
+                        <div
                           style={{
-                            fontSize: 12,
-                            color: 'var(--ink-2)',
-                            alignSelf: 'center',
-                            marginLeft: 4,
+                            width: `${Math.round((packedCount / Math.max(1, suitcaseItems.length)) * 100)}%`,
+                            height: '100%',
+                            background: '#34a853',
+                            borderRadius: 999,
+                            transition: 'width 220ms cubic-bezier(0.2, 0, 0, 1)',
+                          }}
+                        />
+                      </div>
+
+                      {packEditMode && (
+                        <div
+                          style={{
+                            display: 'flex',
+                            flexWrap: 'wrap',
+                            gap: 8,
+                            marginTop: 12,
+                            paddingTop: 12,
+                            borderTop: '1px solid var(--line)',
                           }}
                         >
-                          Packed {packedCount}/{suitcaseItems.length}
-                        </span>
-                      </div>
-
-                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
-                        <button
-                          type="button"
-                          className="btn btn--sm"
-                          onClick={() => setSuitcaseTab('select')}
-                        >
-                          <Plus size={13} />
-                          <span>Add More Items</span>
-                        </button>
-                        <button
-                          type="button"
-                          className="btn btn--primary btn--sm"
-                          onClick={() => handleRunSmartPack('fill')}
-                        >
-                          <Sparkles size={13} />
-                          <span>Fill In Missing Pieces</span>
-                        </button>
-                      </div>
+                          <button
+                            type="button"
+                            className="btn btn--sm"
+                            onClick={() => setSuitcaseTab('select')}
+                          >
+                            <Plus size={13} />
+                            <span>Add More Items</span>
+                          </button>
+                          <button
+                            type="button"
+                            className="btn btn--primary btn--sm"
+                            onClick={() => handleRunSmartPack('fill')}
+                          >
+                            <Sparkles size={13} />
+                            <span>Fill In Missing Pieces</span>
+                          </button>
+                        </div>
+                      )}
                     </div>
 
-                    <p style={{ fontSize: 12, color: 'var(--ink-2)', margin: '0 0 12px' }}>
-                      Check items off as they go into your physical bag. Pinned items stay locked during recommendations, or tap <strong>Swap</strong> for an instant alternative.
-                    </p>
-
-                    <div style={{ display: 'grid', gap: 8 }}>
-                      {suitcaseItems.map((it) => {
-                        const isPacked = packedSet.has(it.id);
-                        const isPinned = pinnedSet.has(it.id);
-                        const useCount = itemOutfitUseCount.get(it.id) ?? 0;
-
-                        return (
+                    {/* Category-Grouped Thumb-Friendly Checklist */}
+                    <div style={{ display: 'grid', gap: 18 }}>
+                      {groupedPackSections.map((sec) => (
+                        <div key={sec.label}>
                           <div
-                            key={it.id}
                             style={{
                               display: 'flex',
-                              flexWrap: 'wrap',
                               alignItems: 'center',
-                              gap: 10,
-                              padding: '8px 12px',
-                              borderRadius: 14,
-                              border: isPacked
-                                ? '1px solid rgba(30, 142, 62, 0.35)'
-                                : '1px solid var(--line)',
-                              background: isPacked ? 'rgba(52, 168, 83, 0.06)' : 'var(--bg)',
+                              justifyContent: 'space-between',
+                              marginBottom: 8,
+                              padding: '0 4px',
                             }}
                           >
-                            <button
-                              type="button"
-                              aria-label={
-                                isPacked ? `Unmark ${it.name} packed` : `Mark ${it.name} packed`
-                              }
-                              onClick={() => togglePacked(it.id)}
+                            <span
                               style={{
-                                width: 24,
-                                height: 24,
-                                borderRadius: 7,
-                                border: isPacked
-                                  ? 'none'
-                                  : '1.5px solid var(--line-strong)',
-                                background: isPacked ? '#1e8e3e' : 'var(--surface)',
-                                color: '#ffffff',
-                                display: 'inline-flex',
-                                alignItems: 'center',
-                                justifyContent: 'center',
-                                cursor: 'pointer',
-                                flexShrink: 0,
+                                fontSize: 12,
+                                fontWeight: 700,
+                                letterSpacing: '0.07em',
+                                textTransform: 'uppercase',
+                                color: 'var(--ink-2)',
                               }}
                             >
-                              {isPacked && <Check size={14} />}
-                            </button>
-
-                            <button
-                              type="button"
-                              onClick={() => {
-                                const src = itemImgSrc(it);
-                                if (src) {
-                                  onZoomImage({
-                                    src,
-                                    title: it.name,
-                                    subtitle: `${it.designer} · ${it.color}`,
-                                  });
-                                } else {
-                                  onOpenItem(it);
-                                }
-                              }}
+                              {sec.label}
+                            </span>
+                            <span
                               style={{
-                                width: 46,
-                                height: 46,
-                                borderRadius: 10,
-                                border: '1px solid var(--line)',
-                                background: '#ffffff',
-                                padding: 3,
-                                cursor: 'zoom-in',
-                                flexShrink: 0,
-                              }}
-                              title="Zoom photo"
-                            >
-                              <ItemThumb item={it} />
-                            </button>
-
-                            <button
-                              type="button"
-                              onClick={() => onOpenItem(it)}
-                              style={{
-                                flex: '1 1 160px',
-                                minWidth: 0,
-                                textAlign: 'left',
-                                background: 'transparent',
-                                border: 'none',
-                                padding: 0,
-                                cursor: 'pointer',
+                                fontSize: 12,
+                                fontFamily: 'var(--font-mono)',
+                                color:
+                                  sec.packedInGroup === sec.items.length
+                                    ? '#1e8e3e'
+                                    : 'var(--ink-2)',
+                                fontWeight: 600,
                               }}
                             >
-                              <div
-                                style={{
-                                  fontSize: 13.5,
-                                  fontWeight: 600,
-                                  color: 'var(--ink)',
-                                  textDecoration: isPacked ? 'line-through' : 'none',
-                                  opacity: isPacked ? 0.72 : 1,
-                                  overflow: 'hidden',
-                                  textOverflow: 'ellipsis',
-                                  whiteSpace: 'nowrap',
-                                }}
-                              >
-                                {it.name}
-                              </div>
-                              <div style={{ fontSize: 12, color: 'var(--ink-2)' }}>
-                                {it.designer} · {it.color} · {it.subcategory || it.category}
-                              </div>
-                            </button>
-
-                            {useCount > 0 && (
-                              <span
-                                style={{
-                                  padding: '3px 8px',
-                                  borderRadius: 999,
-                                  background: 'var(--accent-soft)',
-                                  color: 'var(--accent)',
-                                  fontSize: 11,
-                                  fontWeight: 600,
-                                  flexShrink: 0,
-                                }}
-                              >
-                                In {useCount} {useCount === 1 ? 'outfit' : 'outfits'}
-                              </span>
-                            )}
-
-                            <div
-                              style={{
-                                display: 'inline-flex',
-                                alignItems: 'center',
-                                gap: 6,
-                                flexShrink: 0,
-                              }}
-                            >
-                              <button
-                                type="button"
-                                className="btn btn--sm"
-                                onClick={() => handleTogglePinItem(it.id)}
-                                title={
-                                  isPinned
-                                    ? 'Pinned: kept when remixing recommendations'
-                                    : 'Pin item so AI keeps it during updates'
-                                }
-                                style={{
-                                  height: 30,
-                                  padding: '0 9px',
-                                  borderColor: isPinned ? 'var(--accent)' : undefined,
-                                  background: isPinned ? 'var(--accent-soft)' : undefined,
-                                  color: isPinned ? 'var(--accent)' : undefined,
-                                }}
-                              >
-                                <Pin size={12} />
-                                <span>{isPinned ? 'Pinned' : 'Pin'}</span>
-                              </button>
-
-                              <button
-                                type="button"
-                                className="btn btn--sm"
-                                onClick={() => handleSwapSingleItem(it.id)}
-                                title="Swap this piece for another closet option matching your trip"
-                                style={{ height: 30, padding: '0 9px' }}
-                              >
-                                <RefreshCw size={12} />
-                                <span>Swap</span>
-                              </button>
-
-                              <button
-                                type="button"
-                                aria-label={`Remove ${it.name} from suitcase`}
-                                onClick={() => toggleItemInSuitcase(it.id)}
-                                style={{
-                                  width: 30,
-                                  height: 30,
-                                  borderRadius: '50%',
-                                  border: '1px solid var(--line)',
-                                  background: 'var(--surface)',
-                                  color: 'var(--ink-2)',
-                                  display: 'inline-flex',
-                                  alignItems: 'center',
-                                  justifyContent: 'center',
-                                  cursor: 'pointer',
-                                  flexShrink: 0,
-                                }}
-                              >
-                                <X size={13} />
-                              </button>
-                            </div>
+                              {sec.packedInGroup}/{sec.items.length}
+                            </span>
                           </div>
-                        );
-                      })}
+
+                          <div style={{ display: 'grid', gap: 8 }}>
+                            {sec.items.map((it) => {
+                              const isPacked = packedSet.has(it.id);
+                              const isPinned = pinnedSet.has(it.id);
+                              const useCount = itemOutfitUseCount.get(it.id) ?? 0;
+
+                              return (
+                                <div
+                                  key={it.id}
+                                  role={!packEditMode ? 'checkbox' : undefined}
+                                  aria-checked={!packEditMode ? isPacked : undefined}
+                                  tabIndex={!packEditMode ? 0 : undefined}
+                                  onClick={
+                                    !packEditMode ? () => togglePacked(it.id) : undefined
+                                  }
+                                  onKeyDown={
+                                    !packEditMode
+                                      ? (e) => {
+                                          if (e.key === ' ' || e.key === 'Enter') {
+                                            e.preventDefault();
+                                            togglePacked(it.id);
+                                          }
+                                        }
+                                      : undefined
+                                  }
+                                  style={{
+                                    display: 'flex',
+                                    flexWrap: 'wrap',
+                                    alignItems: 'center',
+                                    gap: 12,
+                                    minHeight: 62,
+                                    padding: '8px 14px',
+                                    borderRadius: 14,
+                                    border: isPacked
+                                      ? '1.5px solid rgba(30, 142, 62, 0.42)'
+                                      : '1px solid var(--line)',
+                                    background: isPacked
+                                      ? 'rgba(52, 168, 83, 0.08)'
+                                      : 'var(--bg)',
+                                    cursor: !packEditMode ? 'pointer' : 'default',
+                                    userSelect: 'none',
+                                  }}
+                                >
+                                  <button
+                                    type="button"
+                                    aria-label={
+                                      isPacked
+                                        ? `Unmark ${it.name} packed`
+                                        : `Mark ${it.name} packed`
+                                    }
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      togglePacked(it.id);
+                                    }}
+                                    style={{
+                                      width: 28,
+                                      height: 28,
+                                      borderRadius: 8,
+                                      border: isPacked
+                                        ? 'none'
+                                        : '1.5px solid var(--line-strong)',
+                                      background: isPacked ? '#1e8e3e' : 'var(--surface)',
+                                      color: '#ffffff',
+                                      display: 'inline-flex',
+                                      alignItems: 'center',
+                                      justifyContent: 'center',
+                                      cursor: 'pointer',
+                                      flexShrink: 0,
+                                    }}
+                                  >
+                                    {isPacked && <Check size={16} />}
+                                  </button>
+
+                                  <div
+                                    style={{
+                                      width: 46,
+                                      height: 46,
+                                      borderRadius: 10,
+                                      border: '1px solid var(--line)',
+                                      background: '#ffffff',
+                                      padding: 3,
+                                      flexShrink: 0,
+                                    }}
+                                  >
+                                    <ItemThumb item={it} />
+                                  </div>
+
+                                  <div
+                                    style={{
+                                      flex: '1 1 150px',
+                                      minWidth: 0,
+                                    }}
+                                  >
+                                    <div
+                                      style={{
+                                        fontSize: 14,
+                                        fontWeight: 600,
+                                        color: 'var(--ink)',
+                                        textDecoration: isPacked ? 'line-through' : 'none',
+                                        opacity: isPacked ? 0.68 : 1,
+                                        overflow: 'hidden',
+                                        textOverflow: 'ellipsis',
+                                        whiteSpace: 'nowrap',
+                                      }}
+                                    >
+                                      {it.name}
+                                    </div>
+                                    <div style={{ fontSize: 12, color: 'var(--ink-2)' }}>
+                                      {it.designer !== 'Unknown' ? `${it.designer} · ` : ''}
+                                      {it.color}
+                                    </div>
+                                  </div>
+
+                                  {useCount > 0 && !packEditMode && (
+                                    <span
+                                      style={{
+                                        padding: '3px 8px',
+                                        borderRadius: 999,
+                                        background: 'var(--accent-soft)',
+                                        color: 'var(--accent)',
+                                        fontSize: 11,
+                                        fontWeight: 600,
+                                        flexShrink: 0,
+                                      }}
+                                    >
+                                      {useCount}× worn
+                                    </span>
+                                  )}
+
+                                  {packEditMode && (
+                                    <div
+                                      style={{
+                                        display: 'inline-flex',
+                                        alignItems: 'center',
+                                        gap: 6,
+                                        flexShrink: 0,
+                                      }}
+                                      onClick={(e) => e.stopPropagation()}
+                                    >
+                                      <button
+                                        type="button"
+                                        className="btn btn--sm"
+                                        onClick={() => handleTogglePinItem(it.id)}
+                                        style={{
+                                          height: 32,
+                                          padding: '0 10px',
+                                          borderColor: isPinned ? 'var(--accent)' : undefined,
+                                          background: isPinned
+                                            ? 'var(--accent-soft)'
+                                            : undefined,
+                                          color: isPinned ? 'var(--accent)' : undefined,
+                                        }}
+                                      >
+                                        <Pin size={12} />
+                                        <span>{isPinned ? 'Pinned' : 'Pin'}</span>
+                                      </button>
+
+                                      <button
+                                        type="button"
+                                        className="btn btn--sm"
+                                        onClick={() => handleSwapSingleItem(it.id)}
+                                        style={{ height: 32, padding: '0 10px' }}
+                                      >
+                                        <RefreshCw size={12} />
+                                        <span>Swap</span>
+                                      </button>
+
+                                      <button
+                                        type="button"
+                                        aria-label={`Remove ${it.name} from suitcase`}
+                                        onClick={() => toggleItemInSuitcase(it.id)}
+                                        style={{
+                                          width: 32,
+                                          height: 32,
+                                          borderRadius: '50%',
+                                          border: '1px solid var(--line)',
+                                          background: 'var(--surface)',
+                                          color: 'var(--ink-2)',
+                                          display: 'inline-flex',
+                                          alignItems: 'center',
+                                          justifyContent: 'center',
+                                          cursor: 'pointer',
+                                          flexShrink: 0,
+                                        }}
+                                      >
+                                        <X size={13} />
+                                      </button>
+                                    </div>
+                                  )}
+                                </div>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      ))}
                     </div>
                   </div>
                 )}

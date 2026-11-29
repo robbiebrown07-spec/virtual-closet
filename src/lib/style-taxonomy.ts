@@ -509,19 +509,36 @@ function hexToRgbLocal(hex: string): [number, number, number] {
 }
 
 export function detectGarmentColorBucket(item: ClosetItem): string {
-  const txt = `${item.colorFamily} ${item.color} ${item.name}`.toLowerCase();
+  const col = (item.color || '').toLowerCase();
+  const txt = `${col} ${item.colorFamily} ${item.name}`.toLowerCase();
   const rgb = hexToRgbLocal(item.colorHex);
   const luma = 0.299 * rgb[0] + 0.587 * rgb[1] + 0.114 * rgb[2];
-  if (luma > 212 || /\b(white|ivory|cream)\b/.test(txt)) return 'white';
+  if (/^\s*(white|off-white|ivory|cream)\b/.test(col)) return 'white';
+  if (/\b(pink|blush|rose|coral|burgundy|rust|wine|red|terracotta|maroon|oxblood|brick)\b/.test(col)) {
+    return 'rust';
+  }
+  if (/\b(olive|sage|forest|green|moss|emerald|spruce|mint|seafoam)\b/.test(col) && !/\bnavy\b/.test(col)) {
+    return 'green';
+  }
+  if (/\b(navy|indigo|midnight)\b/.test(col)) return 'navy';
+  if (/\b(blue|slate blue|chambray|sky|cobalt|teal|denim|periwinkle)\b/.test(col)) return 'blue';
+  if (/\b(oatmeal|beige|stone|sand|ecru)\b/.test(col)) return 'sand';
+  if (/\b(camel|tan|khaki|taupe)\b/.test(col)) return 'camel';
+  if (/\b(brown|chestnut|espresso|walnut|chocolate|tortoise|cognac)\b/.test(col)) return 'brown';
+  if (/\b(black|onyx)\b/.test(col) && !/\bgrey|gray\b/.test(col)) return 'black';
+  if (/\b(grey|gray|charcoal|gunmetal|pewter|silver)\b/.test(col)) return 'grey';
+
+  if (/\b(white|ivory|cream)\b/.test(txt)) return 'white';
   if (/\b(oatmeal|beige|stone|sand|ecru)\b/.test(txt)) return 'sand';
   if (/\b(camel|tan|khaki|cognac)\b/.test(txt)) return 'camel';
-  if (/\b(brown|espresso|walnut|chocolate|tortoise)\b/.test(txt)) return 'brown';
+  if (/\b(brown|chestnut|espresso|walnut|chocolate|tortoise)\b/.test(txt)) return 'brown';
   if (/\b(navy|indigo|midnight)\b/.test(txt)) return 'navy';
   if (/\b(blue|slate|chambray|sky|cobalt|teal)\b/.test(txt)) return 'blue';
   if (/\b(olive|sage|forest|green|moss|emerald)\b/.test(txt)) return 'green';
   if (/\b(burgundy|rust|wine|red|terracotta|maroon|pink|blush|coral)\b/.test(txt)) return 'rust';
-  if (luma < 45 || /\b(black|onyx)\b/.test(txt)) return 'black';
-  if (/\b(grey|gray|charcoal|heather|silver)\b/.test(txt)) return 'grey';
+  if (luma > 218) return 'white';
+  if (luma < 40 || /\b(black|onyx)\b/.test(txt)) return 'black';
+  if (/\b(grey|gray|charcoal|silver)\b/.test(txt)) return 'grey';
   return 'neutral';
 }
 

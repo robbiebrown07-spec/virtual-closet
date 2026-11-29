@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Minus, Plus, RotateCcw, X, ZoomIn } from 'lucide-react';
+import { Minus, Plus, X } from 'lucide-react';
 
 export interface LightboxImageTarget {
   src: string;
@@ -22,7 +22,6 @@ function clamp(val: number, min: number, max: number): number {
 export const ImageLightboxModal: React.FC<ImageLightboxModalProps> = ({ target, onClose }) => {
   const [scale, setScale] = useState<number>(1);
   const [offset, setOffset] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
-  const [studioWhiteBg, setStudioWhiteBg] = useState<boolean>(true);
   const [isGesturing, setIsGesturing] = useState<boolean>(false);
 
   const stageRef = useRef<HTMLDivElement | null>(null);
@@ -282,24 +281,6 @@ export const ImageLightboxModal: React.FC<ImageLightboxModalProps> = ({ target, 
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0 }}>
           <button
             type="button"
-            onClick={() => setStudioWhiteBg((v) => !v)}
-            style={{
-              height: 36,
-              padding: '0 12px',
-              borderRadius: 999,
-              border: '1px solid rgba(255,255,255,0.22)',
-              background: studioWhiteBg ? '#ffffff' : 'rgba(255,255,255,0.1)',
-              color: studioWhiteBg ? '#202124' : '#ffffff',
-              fontSize: 12,
-              fontWeight: 600,
-              cursor: 'pointer',
-            }}
-          >
-            {studioWhiteBg ? 'White Mat' : 'Dark Mat'}
-          </button>
-
-          <button
-            type="button"
             onClick={onClose}
             aria-label="Close expanded image"
             style={{
@@ -345,10 +326,10 @@ export const ImageLightboxModal: React.FC<ImageLightboxModalProps> = ({ target, 
             transform: `translate3d(${offset.x}px, ${offset.y}px, 0) scale(${scale})`,
             transformOrigin: 'center center',
             transition: isGesturing ? 'none' : 'transform 140ms cubic-bezier(0.2, 0, 0, 1)',
-            background: studioWhiteBg ? '#ffffff' : 'transparent',
+            background: '#ffffff',
             borderRadius: 16,
-            padding: studioWhiteBg ? 12 : 0,
-            boxShadow: studioWhiteBg ? '0 18px 48px rgba(0,0,0,0.45)' : 'none',
+            padding: 12,
+            boxShadow: '0 18px 48px rgba(0,0,0,0.45)',
             maxWidth: '92vw',
             maxHeight: '76dvh',
             display: 'flex',
@@ -361,8 +342,8 @@ export const ImageLightboxModal: React.FC<ImageLightboxModalProps> = ({ target, 
             alt={target.title}
             draggable={false}
             style={{
-              maxWidth: studioWhiteBg ? 'calc(92vw - 24px)' : '92vw',
-              maxHeight: studioWhiteBg ? 'calc(76dvh - 24px)' : '76dvh',
+              maxWidth: 'calc(92vw - 24px)',
+              maxHeight: 'calc(76dvh - 24px)',
               width: 'auto',
               height: 'auto',
               objectFit: 'contain',
@@ -373,15 +354,14 @@ export const ImageLightboxModal: React.FC<ImageLightboxModalProps> = ({ target, 
         </div>
       </div>
 
-      {/* Bottom Thumb-Friendly Zoom Controls */}
+      {/* Simple Zoom Out / Zoom In Bar */}
       <div
         style={{
           display: 'flex',
-          flexWrap: 'wrap',
           alignItems: 'center',
           justifyContent: 'center',
-          gap: 8,
-          padding: '10px 16px max(14px, env(safe-area-inset-bottom))',
+          gap: 16,
+          padding: '12px 16px max(16px, env(safe-area-inset-bottom))',
           borderTop: '1px solid rgba(255,255,255,0.12)',
           background: 'rgba(15, 17, 21, 0.85)',
           flexShrink: 0,
@@ -393,47 +373,21 @@ export const ImageLightboxModal: React.FC<ImageLightboxModalProps> = ({ target, 
           disabled={scale <= MIN_SCALE}
           aria-label="Zoom out"
           style={{
-            width: 38,
-            height: 38,
+            width: 46,
+            height: 46,
             borderRadius: 999,
-            border: '1px solid rgba(255,255,255,0.2)',
-            background: 'rgba(255,255,255,0.1)',
+            border: '1px solid rgba(255,255,255,0.24)',
+            background: 'rgba(255,255,255,0.12)',
             color: '#ffffff',
-            opacity: scale <= MIN_SCALE ? 0.4 : 1,
+            opacity: scale <= MIN_SCALE ? 0.38 : 1,
             display: 'inline-flex',
             alignItems: 'center',
             justifyContent: 'center',
             cursor: scale <= MIN_SCALE ? 'default' : 'pointer',
           }}
         >
-          <Minus size={16} />
+          <Minus size={20} />
         </button>
-
-        {[1, 2, 3, 4].map((preset) => {
-          const active = Math.abs(scale - preset) < 0.22;
-          return (
-            <button
-              key={preset}
-              type="button"
-              onClick={() => (preset === 1 ? resetZoom() : applyScale(preset))}
-              style={{
-                minWidth: 44,
-                height: 36,
-                padding: '0 10px',
-                borderRadius: 999,
-                border: active ? '1.5px solid #8ab4f8' : '1px solid rgba(255,255,255,0.18)',
-                background: active ? 'rgba(138, 180, 248, 0.22)' : 'rgba(255,255,255,0.08)',
-                color: active ? '#8ab4f8' : '#f1f3f4',
-                fontFamily: 'var(--font-mono)',
-                fontSize: 12,
-                fontWeight: 700,
-                cursor: 'pointer',
-              }}
-            >
-              {preset}×
-            </button>
-          );
-        })}
 
         <button
           type="button"
@@ -441,62 +395,21 @@ export const ImageLightboxModal: React.FC<ImageLightboxModalProps> = ({ target, 
           disabled={scale >= MAX_SCALE}
           aria-label="Zoom in"
           style={{
-            width: 38,
-            height: 38,
+            width: 46,
+            height: 46,
             borderRadius: 999,
-            border: '1px solid rgba(255,255,255,0.2)',
-            background: 'rgba(255,255,255,0.1)',
+            border: '1px solid rgba(255,255,255,0.24)',
+            background: 'rgba(255,255,255,0.12)',
             color: '#ffffff',
-            opacity: scale >= MAX_SCALE ? 0.4 : 1,
+            opacity: scale >= MAX_SCALE ? 0.38 : 1,
             display: 'inline-flex',
             alignItems: 'center',
             justifyContent: 'center',
             cursor: scale >= MAX_SCALE ? 'default' : 'pointer',
           }}
         >
-          <Plus size={16} />
+          <Plus size={20} />
         </button>
-
-        <span
-          style={{
-            fontFamily: 'var(--font-mono)',
-            fontSize: 12,
-            color: 'rgba(241, 243, 244, 0.8)',
-            minWidth: 52,
-            textAlign: 'center',
-            display: 'inline-flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            gap: 4,
-          }}
-        >
-          <ZoomIn size={13} />
-          {Math.round(scale * 100)}%
-        </span>
-
-        {scale > 1.02 && (
-          <button
-            type="button"
-            onClick={resetZoom}
-            style={{
-              height: 36,
-              padding: '0 12px',
-              borderRadius: 999,
-              border: '1px solid rgba(255,255,255,0.22)',
-              background: 'rgba(255,255,255,0.12)',
-              color: '#ffffff',
-              fontSize: 12,
-              fontWeight: 600,
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: 5,
-              cursor: 'pointer',
-            }}
-          >
-            <RotateCcw size={13} />
-            Reset
-          </button>
-        )}
       </div>
     </div>
   );

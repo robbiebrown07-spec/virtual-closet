@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Pencil, Plus, Settings, Smartphone } from 'lucide-react';
+import { Plus, Settings } from 'lucide-react';
 import type { OwnerId, PrimaryView } from '../types';
 import { AppMark } from './AppMark';
 
@@ -9,12 +9,8 @@ interface TopBarProps {
   activeView: PrimaryView;
   onSelectView: (view: PrimaryView) => void;
   pendingEmailsCount: number;
-  editMode: boolean;
-  onToggleEditMode: () => void;
   onOpenSettings: () => void;
   onAddClothing?: () => void;
-  showInstallButton?: boolean;
-  onOpenInstallApp?: () => void;
   savedPulse?: boolean;
 }
 
@@ -24,12 +20,8 @@ export const TopBar: React.FC<TopBarProps> = ({
   activeView,
   onSelectView,
   pendingEmailsCount,
-  editMode,
-  onToggleEditMode,
   onOpenSettings,
   onAddClothing,
-  showInstallButton = false,
-  onOpenInstallApp,
   savedPulse = false,
 }) => {
   const [scrolled, setScrolled] = useState(false);
@@ -108,24 +100,12 @@ export const TopBar: React.FC<TopBarProps> = ({
                   <Plus size={16} />
                 </button>
               )}
-              {showInstallButton && onOpenInstallApp && (
-                <button
-                  id="btn-install-mobile"
-                  type="button"
-                  className="topbar-icon-btn"
-                  onClick={onOpenInstallApp}
-                  title="Add Virtual Closet to Home Screen"
-                  aria-label="Add to Home Screen"
-                >
-                  <Smartphone size={15} />
-                </button>
-              )}
               <button
                 id="btn-settings-mobile"
                 type="button"
                 className="topbar-icon-btn"
                 onClick={onOpenSettings}
-                title="Settings & Backup"
+                title="Settings & App Options"
                 aria-label="Settings"
               >
                 <Settings size={16} />
@@ -171,34 +151,12 @@ export const TopBar: React.FC<TopBarProps> = ({
                   <Plus size={16} />
                 </button>
               )}
-              {showInstallButton && onOpenInstallApp && (
-                <button
-                  id="btn-install-desktop"
-                  type="button"
-                  className="topbar-icon-btn"
-                  onClick={onOpenInstallApp}
-                  title="Add Virtual Closet to Phone Home Screen"
-                  aria-label="Add to Phone Home Screen"
-                >
-                  <Smartphone size={15} />
-                </button>
-              )}
-              <button
-                id="btn-edit-desktop"
-                type="button"
-                className={`topbar-icon-btn ${editMode ? 'is-active' : ''}`}
-                onClick={onToggleEditMode}
-                title="Toggle inline headline/copy editing"
-                aria-label="Toggle inline copy editing"
-              >
-                <Pencil size={15} />
-              </button>
               <button
                 id="btn-settings-desktop"
                 type="button"
                 className="topbar-icon-btn"
                 onClick={onOpenSettings}
-                title="Settings & Backup"
+                title="Settings & App Options"
                 aria-label="Settings"
               >
                 <Settings size={16} />
