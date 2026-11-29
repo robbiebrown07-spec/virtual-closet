@@ -2047,15 +2047,15 @@ export const PackingTripsView: React.FC<PackingTripsViewProps> = ({
                                         key={it.id}
                                         style={{
                                           position: 'relative',
-                                          width: 72,
+                                          width: 64,
+                                          height: 64,
                                           borderRadius: 12,
                                           background: '#ffffff',
                                           border: '1px solid var(--line)',
                                           padding: 5,
                                           display: 'flex',
-                                          flexDirection: 'column',
                                           alignItems: 'center',
-                                          gap: 3,
+                                          justifyContent: 'center',
                                         }}
                                       >
                                         <button
@@ -2074,7 +2074,7 @@ export const PackingTripsView: React.FC<PackingTripsViewProps> = ({
                                           }}
                                           style={{
                                             width: '100%',
-                                            aspectRatio: '1 / 1',
+                                            height: '100%',
                                             border: 'none',
                                             background: 'transparent',
                                             padding: 0,
@@ -2084,18 +2084,6 @@ export const PackingTripsView: React.FC<PackingTripsViewProps> = ({
                                         >
                                           <ItemThumb item={it} />
                                         </button>
-                                        <span
-                                          style={{
-                                            fontSize: 10,
-                                            color: '#3c4043',
-                                            maxWidth: '100%',
-                                            overflow: 'hidden',
-                                            textOverflow: 'ellipsis',
-                                            whiteSpace: 'nowrap',
-                                          }}
-                                        >
-                                          {it.subcategory || it.category}
-                                        </span>
 
                                         {reuseCount > 1 && (
                                           <span
@@ -3190,7 +3178,31 @@ export const PackingTripsView: React.FC<PackingTripsViewProps> = ({
                               alignItems: 'center',
                             }}
                           >
-                            <span>{cand.subcategory || cand.category}</span>
+                            <span
+                              style={{
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: 4,
+                                minWidth: 0,
+                                overflow: 'hidden',
+                                textOverflow: 'ellipsis',
+                                whiteSpace: 'nowrap',
+                              }}
+                            >
+                              <span
+                                style={{
+                                  width: 8,
+                                  height: 8,
+                                  borderRadius: '50%',
+                                  background: cand.colorHex,
+                                  border: '1px solid rgba(0,0,0,0.16)',
+                                  flexShrink: 0,
+                                }}
+                              />
+                              <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                                {cand.color}
+                              </span>
+                            </span>
                             <span
                               style={{
                                 fontWeight: 700,

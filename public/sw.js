@@ -1,4 +1,4 @@
-const CACHE_NAME = 'virtual-closet-pwa-v23';
+const CACHE_NAME = 'virtual-closet-pwa-v24';
 const CORE_SHELL = [
   './',
   './index.html',
@@ -19,12 +19,18 @@ self.addEventListener('install', (event) => {
 
 self.addEventListener('activate', (event) => {
   event.waitUntil(
-    caches
-      .keys()
-      .then((keys) =>
-        Promise.all(keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k))),
-      )
-      .then(() => self.clients.claim()),
+    (async () => {
+      const keys = await caches.keys();
+      const oldKeys = keys.filter((k) => k !== CACHE_NAME);
+      await Promise.all(oldKeys.map((k) => caches.delete(k)));
+      await self.clients.claim();
+      if (oldKeys.some((k) => /-v(1\d|20|21)$/.test(k))) {
+        const winClients = await self.clients.matchAll({ type: 'window' });
+        for (const client of winClients) {
+          client.navigate(client.url).catch(() => undefined);
+        }
+      }
+    })(),
   );
 });
 

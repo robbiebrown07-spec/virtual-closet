@@ -3779,62 +3779,39 @@ export const TryOn3DView: React.FC<TryOn3DViewProps> = ({
                                   onClick={() => onOpenItem(item)}
                                   title={`${item.name}${locked ? ' (Selected in Step A)' : ''}`}
                                   style={{
-                                    width: 58,
+                                    width: 54,
+                                    height: 54,
                                     flexShrink: 0,
                                     padding: 5,
                                     borderRadius: 10,
                                     background: '#ffffff',
                                     border: locked
-                                      ? '1.5px solid var(--accent)'
+                                      ? '2px solid var(--accent)'
                                       : '1px solid var(--line)',
                                     cursor: 'pointer',
                                     display: 'flex',
-                                    flexDirection: 'column',
                                     alignItems: 'center',
-                                    gap: 3,
+                                    justifyContent: 'center',
                                   }}
                                 >
-                                  <div
-                                    style={{
-                                      width: 44,
-                                      height: 44,
-                                      display: 'flex',
-                                      alignItems: 'center',
-                                      justifyContent: 'center',
-                                    }}
-                                  >
-                                    {item.flatLayUrl ? (
-                                      <img
-                                        src={item.flatLayUrl}
-                                        alt={item.name}
-                                        style={{
-                                          width: '100%',
-                                          height: '100%',
-                                          objectFit: 'contain',
-                                        }}
-                                      />
-                                    ) : (
-                                      <GarmentFlatLaySvg
-                                        category={item.category}
-                                        subcategory={item.subcategory}
-                                        colorHex={item.colorHex}
-                                        pattern={item.pattern}
-                                      />
-                                    )}
-                                  </div>
-                                  <span
-                                    style={{
-                                      fontSize: 10,
-                                      fontWeight: locked ? 700 : 500,
-                                      color: locked ? 'var(--accent)' : '#5f6368',
-                                      maxWidth: '100%',
-                                      overflow: 'hidden',
-                                      textOverflow: 'ellipsis',
-                                      whiteSpace: 'nowrap',
-                                    }}
-                                  >
-                                    {locked ? 'Your Pick' : item.subcategory || item.category}
-                                  </span>
+                                  {item.flatLayUrl ? (
+                                    <img
+                                      src={item.flatLayUrl}
+                                      alt={item.name}
+                                      style={{
+                                        width: '100%',
+                                        height: '100%',
+                                        objectFit: 'contain',
+                                      }}
+                                    />
+                                  ) : (
+                                    <GarmentFlatLaySvg
+                                      category={item.category}
+                                      subcategory={item.subcategory}
+                                      colorHex={item.colorHex}
+                                      pattern={item.pattern}
+                                    />
+                                  )}
                                 </button>
                               ))}
                             </div>

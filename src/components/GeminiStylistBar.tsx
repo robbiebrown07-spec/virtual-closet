@@ -494,59 +494,37 @@ export const GeminiStylistBar: React.FC<GeminiStylistBarProps> = ({
                                 onClick={() => onOpenItem(p)}
                                 title={`${p.name} (${p.color})`}
                                 style={{
-                                  width: 62,
+                                  width: 54,
+                                  height: 54,
                                   flexShrink: 0,
-                                  padding: 4,
+                                  padding: 5,
                                   borderRadius: 10,
                                   border: '1px solid var(--line)',
                                   background: '#ffffff',
                                   cursor: 'pointer',
                                   display: 'flex',
-                                  flexDirection: 'column',
                                   alignItems: 'center',
-                                  gap: 3,
+                                  justifyContent: 'center',
                                 }}
                               >
-                                <div
-                                  style={{
-                                    width: 48,
-                                    height: 48,
-                                    display: 'flex',
-                                    alignItems: 'center',
-                                    justifyContent: 'center',
-                                  }}
-                                >
-                                  {p.flatLayUrl ? (
-                                    <img
-                                      src={p.flatLayUrl}
-                                      alt={p.name}
-                                      style={{
-                                        width: '100%',
-                                        height: '100%',
-                                        objectFit: 'contain',
-                                      }}
-                                    />
-                                  ) : (
-                                    <GarmentFlatLaySvg
-                                      category={p.category}
-                                      subcategory={p.subcategory}
-                                      colorHex={p.colorHex}
-                                      pattern={p.pattern}
-                                    />
-                                  )}
-                                </div>
-                                <span
-                                  style={{
-                                    fontSize: 11,
-                                    color: '#3c4043',
-                                    maxWidth: '100%',
-                                    overflow: 'hidden',
-                                    textOverflow: 'ellipsis',
-                                    whiteSpace: 'nowrap',
-                                  }}
-                                >
-                                  {p.subcategory || p.category}
-                                </span>
+                                {p.flatLayUrl ? (
+                                  <img
+                                    src={p.flatLayUrl}
+                                    alt={p.name}
+                                    style={{
+                                      width: '100%',
+                                      height: '100%',
+                                      objectFit: 'contain',
+                                    }}
+                                  />
+                                ) : (
+                                  <GarmentFlatLaySvg
+                                    category={p.category}
+                                    subcategory={p.subcategory}
+                                    colorHex={p.colorHex}
+                                    pattern={p.pattern}
+                                  />
+                                )}
                               </button>
                             ))}
                           </div>
