@@ -364,8 +364,8 @@ async function invokeGemini(params: {
   for (const model of params.models) {
     const candidateUrls = isVertexKey
       ? [
-          `https://aiplatform.googleapis.com/v1beta1/publishers/google/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(devKey)}`,
           `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(devKey)}`,
+          `https://aiplatform.googleapis.com/v1beta1/publishers/google/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(devKey)}`,
         ]
       : [
           `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(devKey)}`,
