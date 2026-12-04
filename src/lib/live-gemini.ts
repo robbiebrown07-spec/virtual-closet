@@ -39,12 +39,18 @@ function basePrefix(): string {
 
 export function publicTryOnAssetUrl(relPath: string): string {
   const clean = relPath.startsWith('/') ? relPath.slice(1) : relPath;
-  return `${basePrefix()}${clean}?v=38`;
+  return `${basePrefix()}${clean}?v=39`;
 }
 
-export function getMasterAvatarUrl(owner: OwnerId, glassesOn = false): string {
+export function getMasterAvatarUrl(
+  owner: OwnerId,
+  glassesOn = false,
+  ponytailOn = false,
+): string {
   if (owner === 'briar') {
-    return publicTryOnAssetUrl('tryon/masters/briar_master.jpg');
+    return publicTryOnAssetUrl(
+      ponytailOn ? 'tryon/masters/briar_master_ponytail.jpg' : 'tryon/masters/briar_master.jpg',
+    );
   }
   return publicTryOnAssetUrl(
     glassesOn ? 'tryon/masters/robbie_master_on.jpg' : 'tryon/masters/robbie_master_off.jpg',
@@ -347,49 +353,55 @@ async function invokeGemini(params: {
 
   if (!devKey) {
     throw new GeminiQuotaOrKeyError(
-      'Paste your Gemini API key once in Settings (top-right gear) to unlock live AI generation—it syncs privately to Briar’s phone too.',
+      'Open Virtual Closet using your synced household link to enable live AI outfit generation.',
       { isMissingKey: true },
     );
   }
 
   let lastQuota = false;
   let lastMsg = 'Gemini request failed';
+  const isVertexKey = devKey.startsWith('AQ.');
   for (const model of params.models) {
-    try {
-      const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
-      const resp = await fetch(url, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'x-goog-api-key': devKey,
-        },
-        signal: AbortSignal.timeout(55_000),
-        body: JSON.stringify({
-          contents: [{ role: 'user', parts: params.parts }],
-          generationConfig: params.generationConfig,
-        }),
-      });
-      const data = (await resp.json().catch(() => ({}))) as RawGeminiResponse & {
-        error?: { message?: string };
-      };
-      if (resp.ok) {
-        const outParts = data.candidates?.[0]?.content?.parts ?? [];
-        if (outParts.length > 0) {
-          return { modelUsed: model, parts: outParts };
+    const candidateUrls = isVertexKey
+      ? [
+          `https://aiplatform.googleapis.com/v1beta1/publishers/google/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(devKey)}`,
+          `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(devKey)}`,
+        ]
+      : [
+          `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(devKey)}`,
+        ];
+    for (const url of candidateUrls) {
+      try {
+        const resp = await fetch(url, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          signal: AbortSignal.timeout(55_000),
+          body: JSON.stringify({
+            contents: [{ role: 'user', parts: params.parts }],
+            generationConfig: params.generationConfig,
+          }),
+        });
+        const data = (await resp.json().catch(() => ({}))) as RawGeminiResponse & {
+          error?: { message?: string };
+        };
+        if (resp.ok) {
+          const outParts = data.candidates?.[0]?.content?.parts ?? [];
+          if (outParts.length > 0) {
+            return { modelUsed: model, parts: outParts };
+          }
+        } else {
+          if (resp.status === 429) lastQuota = true;
+          lastMsg = data.error?.message || `HTTP ${resp.status}`;
         }
-      } else {
-        if (resp.status === 429) lastQuota = true;
-        lastMsg = data.error?.message || `HTTP ${resp.status}`;
-        if (resp.status === 400 || resp.status === 401 || resp.status === 403) break;
+      } catch (e) {
+        lastMsg = e instanceof Error ? e.message : 'Network timeout';
       }
-    } catch (e) {
-      lastMsg = e instanceof Error ? e.message : 'Network timeout';
     }
   }
 
   throw new GeminiQuotaOrKeyError(
     lastQuota
-      ? 'AI Studio Free-Tier quota reached for image generation. Enable Tier-1 Pay-As-You-Go in Google AI Studio (~$0.04/render) for unlimited live renders.'
+      ? 'Image generation quota reached — enable the Vertex AI API on your Google Cloud project for live outfit renders.'
       : lastMsg,
     { isQuota: lastQuota },
   );
@@ -482,6 +494,7 @@ interface StarterOutfitEntry {
   styling?: Record<string, string>;
   imageUrl: string;
   glassesImageUrl?: string;
+  ponytailImageUrl?: string;
 }
 
 let starterManifestPromise: Promise<StarterOutfitEntry[]> | null = null;
@@ -519,11 +532,30 @@ export function computeAiTryOnCacheKey(
     const id = slots[sl];
     if (!id) continue;
     const st = slotStyling?.[sl];
-    const stPart = st && st !== 'standard' && st !== 'open' && st !== 'straight-uncuffed' && st !== 'classic-knot' && st !== 'forward'
-      ? `@${st}`
-      : st === 'loose-drape' || st === 'closed' || st === 'single-cuff' || st === 'sleeves-rolled' || st === 'buttons-loosened' || st === 'draped-shoulders' || st === 'french-tuck' || st === 'full-tuck' || st === 'untucked' || st === 'front-knot' || st === 'parisian-loop' || st === 'over-shoulders' || st === 'sleeves-pushed' || st === 'backward'
+    const stPart =
+      st &&
+      st !== 'standard' &&
+      st !== 'open' &&
+      st !== 'straight-uncuffed' &&
+      st !== 'classic-knot' &&
+      st !== 'forward'
         ? `@${st}`
-        : '';
+        : st === 'loose-drape' ||
+            st === 'closed' ||
+            st === 'single-cuff' ||
+            st === 'sleeves-rolled' ||
+            st === 'buttons-loosened' ||
+            st === 'draped-shoulders' ||
+            st === 'french-tuck' ||
+            st === 'full-tuck' ||
+            st === 'untucked' ||
+            st === 'front-knot' ||
+            st === 'parisian-loop' ||
+            st === 'over-shoulders' ||
+            st === 'sleeves-pushed' ||
+            st === 'backward'
+          ? `@${st}`
+          : '';
     parts.push(`${sl}:${id}${stPart}`);
   }
   return parts.join('|');
@@ -534,6 +566,7 @@ export async function lookupStarterTryOnUrl(
   slots: Record<string, string | null>,
   slotStyling?: Record<string, string>,
   glassesOn = false,
+  ponytailOn = false,
 ): Promise<string | null> {
   const entries = await fetchStarterManifest();
   const targetKey = computeAiTryOnCacheKey(owner, slots, slotStyling);
@@ -541,9 +574,12 @@ export async function lookupStarterTryOnUrl(
     if (entry.owner !== owner) continue;
     const entryKey = computeAiTryOnCacheKey(entry.owner, entry.slots, entry.styling);
     if (entryKey === targetKey) {
-      const rel = owner === 'robbie' && glassesOn && entry.glassesImageUrl
-        ? entry.glassesImageUrl
-        : entry.imageUrl;
+      const rel =
+        owner === 'robbie' && glassesOn && entry.glassesImageUrl
+          ? entry.glassesImageUrl
+          : owner === 'briar' && ponytailOn && entry.ponytailImageUrl
+            ? entry.ponytailImageUrl
+            : entry.imageUrl;
       return publicTryOnAssetUrl(rel);
     }
   }
@@ -560,23 +596,25 @@ export async function loadCachedAiTryOn(
   cacheKey: string,
   owner: OwnerId,
   glassesOn: boolean,
+  ponytailOn = false,
 ): Promise<string | null> {
-  const rec = await loadIdbValue<CachedTryOnRecord>(`tryon_v2_${cacheKey}`);
+  const hairSuffix = owner === 'briar' && ponytailOn ? '|pony:1' : '';
+  const rec = await loadIdbValue<CachedTryOnRecord>(`tryon_v3_${cacheKey}${hairSuffix}`);
   if (!rec) return null;
   if (owner === 'robbie' && glassesOn && rec.onUrl) return rec.onUrl;
   return rec.offUrl;
 }
 
 /**
- * Lightweight client-side Face-Lock & 0ms Robbie Glasses Twin generator!
- * Aligns our locked 512px head portrait onto the rendered 960x1285 full-body image
- * using multi-scale normalized cross-correlation in a tiny offscreen canvas (~60ms)
- * so facial identity never drifts and Robbie's Glasses toggle is instant.
+ * High-resolution (1440x1920) client-side Face-Lock & 0ms Robbie Glasses Twin generator!
+ * Aligns our locked 768x768 head portraits onto the 1440x1920 full-body image using pure inner-skin NCC
+ * so facial identity never drifts, eyes stay crisp white, and zooming in 3x stays tack-sharp.
  */
 async function buildFaceLockedPair(
   rawDataUrl: string,
   owner: OwnerId,
   skipUpperFaceLock: boolean,
+  ponytailOn = false,
 ): Promise<{ offUrl: string; onUrl?: string }> {
   if (skipUpperFaceLock) {
     return { offUrl: rawDataUrl, onUrl: rawDataUrl };
@@ -593,8 +631,8 @@ async function buildFaceLockedPair(
   const bodyImg = await loadImg(rawDataUrl);
   if (!bodyImg) return { offUrl: rawDataUrl };
 
-  const W = 960;
-  const H = 1285;
+  const W = 1440;
+  const H = 1920;
   const baseCanvas = document.createElement('canvas');
   baseCanvas.width = W;
   baseCanvas.height = H;
@@ -612,31 +650,34 @@ async function buildFaceLockedPair(
       loadImg(publicTryOnAssetUrl('tryon/masters/robbie_head_off_512.webp')),
       loadImg(publicTryOnAssetUrl('tryon/masters/robbie_head_on_512.webp')),
     ]);
-    if (!hOff || !hOn) return { offUrl: baseCanvas.toDataURL('image/webp', 0.88) };
+    if (!hOff || !hOn) return { offUrl: baseCanvas.toDataURL('image/webp', 0.92) };
 
-    // Fast coarse-to-fine NCC on grayscale inner face in ROI x:[330..630], y:[35..280]
-    const roiX = 340, roiY = 40, roiW = 280, roiH = 240;
+    const roiX = 490,
+      roiY = 45,
+      roiW = 460,
+      roiH = 390;
     const roiData = bCtx.getImageData(roiX, roiY, roiW, roiH).data;
     const roiGray = new Float32Array(roiW * roiH);
     for (let i = 0; i < roiW * roiH; i++) {
-      roiGray[i] = 0.299 * roiData[i * 4] + 0.587 * roiData[i * 4 + 1] + 0.114 * roiData[i * 4 + 2];
+      roiGray[i] =
+        0.299 * roiData[i * 4] + 0.587 * roiData[i * 4 + 1] + 0.114 * roiData[i * 4 + 2];
     }
 
-    // Template from 512x512 head: inner brows+eyes+nose+mouth [145..365, 140..380] -> 220x240
+    // Pure inner-skin template on 768x768 head: [232..532, 218..558] -> 300x340
     const tC = document.createElement('canvas');
     let bestScore = -1;
-    let bestScale = 0.42;
-    let bestLx = 70;
-    let bestLy = 40;
+    let bestScale = 0.46;
+    let bestLx = 120;
+    let bestLy = 60;
 
-    for (let s = 0.37; s <= 0.48; s += 0.01) {
-      const tw = Math.round(220 * s);
-      const th = Math.round(240 * s);
+    for (let s = 0.36; s <= 0.54; s += 0.015) {
+      const tw = Math.round(300 * s);
+      const th = Math.round(340 * s);
       tC.width = tw;
       tC.height = th;
       const tCtx = tC.getContext('2d');
       if (!tCtx) continue;
-      tCtx.drawImage(hOff, 145, 140, 220, 240, 0, 0, tw, th);
+      tCtx.drawImage(hOff, 232, 218, 300, 340, 0, 0, tw, th);
       const td = tCtx.getImageData(0, 0, tw, th).data;
       const tg = new Float32Array(tw * th);
       let tMean = 0;
@@ -653,8 +694,8 @@ async function buildFaceLockedPair(
       }
       const tStd = Math.sqrt(tVar) || 1;
 
-      for (let ly = 10; ly <= roiH - th - 10; ly += 3) {
-        for (let lx = 20; lx <= roiW - tw - 20; lx += 3) {
+      for (let ly = 10; ly <= roiH - th - 10; ly += 4) {
+        for (let lx = 20; lx <= roiW - tw - 20; lx += 4) {
           let rMean = 0;
           for (let r = 0; r < th; r += 2) {
             const rowOff = (ly + r) * roiW + lx;
@@ -662,7 +703,8 @@ async function buildFaceLockedPair(
           }
           const cnt = Math.ceil(th / 2) * Math.ceil(tw / 2);
           rMean /= cnt;
-          let num = 0, rVar = 0;
+          let num = 0,
+            rVar = 0;
           for (let r = 0; r < th; r += 2) {
             const rowOff = (ly + r) * roiW + lx;
             const tOff = r * tw;
@@ -691,12 +733,11 @@ async function buildFaceLockedPair(
       const oCtx = out.getContext('2d')!;
       oCtx.drawImage(baseCanvas, 0, 0);
 
-      const sw = Math.round(512 * bestScale);
-      const sh = Math.round(512 * bestScale);
-      const ox = Math.round(roiX + bestLx - 145 * bestScale);
-      const oy = Math.round(roiY + bestLy - 140 * bestScale);
+      const sw = Math.round(768 * bestScale);
+      const sh = Math.round(768 * bestScale);
+      const ox = Math.round(roiX + bestLx - 232 * bestScale);
+      const oy = Math.round(roiY + bestLy - 218 * bestScale);
 
-      // Build soft oval feathered face+glasses patch on offscreen canvas so zero neck/collar seam appears
       const pC = document.createElement('canvas');
       pC.width = sw;
       pC.height = sh;
@@ -705,20 +746,20 @@ async function buildFaceLockedPair(
       pCtx.globalCompositeOperation = 'destination-in';
       const grad = pCtx.createRadialGradient(
         sw * 0.5,
-        sh * 0.46,
-        sw * 0.16,
+        sh * 0.49,
+        sw * 0.14,
         sw * 0.5,
-        sh * 0.46,
-        sw * 0.34,
+        sh * 0.49,
+        sw * 0.3,
       );
       grad.addColorStop(0, 'rgba(0,0,0,1)');
-      grad.addColorStop(0.76, 'rgba(0,0,0,0.96)');
+      grad.addColorStop(0.75, 'rgba(0,0,0,0.95)');
       grad.addColorStop(1, 'rgba(0,0,0,0)');
       pCtx.fillStyle = grad;
       pCtx.fillRect(0, 0, sw, sh);
 
       oCtx.drawImage(pC, ox, oy);
-      return out.toDataURL('image/webp', 0.88);
+      return out.toDataURL('image/webp', 0.92);
     };
 
     return {
@@ -727,27 +768,38 @@ async function buildFaceLockedPair(
     };
   }
 
-  // Briar subtle inner-face & refined-nose lock
-  const bHead = await loadImg(publicTryOnAssetUrl('tryon/masters/briar_head_512.webp'));
-  if (!bHead) return { offUrl: baseCanvas.toDataURL('image/webp', 0.88) };
+  // Briar high-res inner-face lock (strictly inside cheeks/forehead so zero stray hair strand ever appears!)
+  const bHead = await loadImg(
+    publicTryOnAssetUrl(
+      ponytailOn ? 'tryon/masters/briar_head_ponytail_512.webp' : 'tryon/masters/briar_head_512.webp',
+    ),
+  );
+  if (!bHead) return { offUrl: baseCanvas.toDataURL('image/webp', 0.92) };
 
-  const roiX = 330, roiY = 30, roiW = 300, roiH = 260;
+  const roiX = 500,
+    roiY = 35,
+    roiW = 440,
+    roiH = 390;
   const roiData = bCtx.getImageData(roiX, roiY, roiW, roiH).data;
   const roiGray = new Float32Array(roiW * roiH);
   for (let i = 0; i < roiW * roiH; i++) {
     roiGray[i] = 0.299 * roiData[i * 4] + 0.587 * roiData[i * 4 + 1] + 0.114 * roiData[i * 4 + 2];
   }
 
+  // Pure inner-skin template on 768x768 head: [280..488, 214..470] -> 208x256
   const tC = document.createElement('canvas');
-  let bestScore = -1, bestScale = 0.62, bestLx = 80, bestLy = 40;
-  for (let s = 0.54; s <= 0.72; s += 0.015) {
-    const tw = Math.round(190 * s);
-    const th = Math.round(205 * s);
+  let bestScore = -1,
+    bestScale = 0.58,
+    bestLx = 130,
+    bestLy = 60;
+  for (let s = 0.42; s <= 0.66; s += 0.015) {
+    const tw = Math.round(208 * s);
+    const th = Math.round(256 * s);
     tC.width = tw;
     tC.height = th;
     const tCtx = tC.getContext('2d');
     if (!tCtx) continue;
-    tCtx.drawImage(bHead, 160, 130, 190, 205, 0, 0, tw, th);
+    tCtx.drawImage(bHead, 280, 214, 208, 256, 0, 0, tw, th);
     const td = tCtx.getImageData(0, 0, tw, th).data;
     const tg = new Float32Array(tw * th);
     let tMean = 0;
@@ -763,8 +815,8 @@ async function buildFaceLockedPair(
       tVar += tg[i] * tg[i];
     }
     const tStd = Math.sqrt(tVar) || 1;
-    for (let ly = 10; ly <= roiH - th - 10; ly += 3) {
-      for (let lx = 20; lx <= roiW - tw - 20; lx += 3) {
+    for (let ly = 10; ly <= roiH - th - 10; ly += 4) {
+      for (let lx = 20; lx <= roiW - tw - 20; lx += 4) {
         let rMean = 0;
         for (let r = 0; r < th; r += 2) {
           const rowOff = (ly + r) * roiW + lx;
@@ -772,7 +824,8 @@ async function buildFaceLockedPair(
         }
         const cnt = Math.ceil(th / 2) * Math.ceil(tw / 2);
         rMean /= cnt;
-        let num = 0, rVar = 0;
+        let num = 0,
+          rVar = 0;
         for (let r = 0; r < th; r += 2) {
           const rowOff = (ly + r) * roiW + lx;
           const tOff = r * tw;
@@ -798,10 +851,10 @@ async function buildFaceLockedPair(
   out.height = H;
   const oCtx = out.getContext('2d')!;
   oCtx.drawImage(baseCanvas, 0, 0);
-  const sw = Math.round(512 * bestScale);
-  const sh = Math.round(512 * bestScale);
-  const ox = Math.round(roiX + bestLx - 160 * bestScale);
-  const oy = Math.round(roiY + bestLy - 130 * bestScale);
+  const sw = Math.round(768 * bestScale);
+  const sh = Math.round(768 * bestScale);
+  const ox = Math.round(roiX + bestLx - 280 * bestScale);
+  const oy = Math.round(roiY + bestLy - 214 * bestScale);
 
   const pC = document.createElement('canvas');
   pC.width = sw;
@@ -811,20 +864,20 @@ async function buildFaceLockedPair(
   pCtx.globalCompositeOperation = 'destination-in';
   const grad = pCtx.createRadialGradient(
     sw * 0.5,
-    sh * 0.47,
-    sw * 0.11,
+    sh * 0.45,
+    sw * 0.1,
     sw * 0.5,
-    sh * 0.47,
-    sw * 0.23,
+    sh * 0.45,
+    sw * 0.215,
   );
   grad.addColorStop(0, 'rgba(0,0,0,1)');
-  grad.addColorStop(0.7, 'rgba(0,0,0,0.92)');
+  grad.addColorStop(0.72, 'rgba(0,0,0,0.93)');
   grad.addColorStop(1, 'rgba(0,0,0,0)');
   pCtx.fillStyle = grad;
   pCtx.fillRect(0, 0, sw, sh);
   oCtx.drawImage(pC, ox, oy);
 
-  return { offUrl: out.toDataURL('image/webp', 0.88) };
+  return { offUrl: out.toDataURL('image/webp', 0.92) };
 }
 
 export async function generateAiVirtualTryOn(params: {
@@ -833,22 +886,31 @@ export async function generateAiVirtualTryOn(params: {
   slots: Record<string, string | null>;
   slotStyling?: Record<string, string>;
   glassesOn?: boolean;
+  ponytailOn?: boolean;
   forceRegenerate?: boolean;
 }): Promise<{ imageUrl: string; source: 'starter' | 'cache' | 'live' }> {
-  const { owner, itemsById, slots, slotStyling, glassesOn = false, forceRegenerate = false } = params;
+  const {
+    owner,
+    itemsById,
+    slots,
+    slotStyling,
+    glassesOn = false,
+    ponytailOn = false,
+    forceRegenerate = false,
+  } = params;
   const cacheKey = computeAiTryOnCacheKey(owner, slots, slotStyling);
 
   if (!forceRegenerate) {
-    const starter = await lookupStarterTryOnUrl(owner, slots, slotStyling, glassesOn);
+    const starter = await lookupStarterTryOnUrl(owner, slots, slotStyling, glassesOn, ponytailOn);
     if (starter) return { imageUrl: starter, source: 'starter' };
 
-    const cached = await loadCachedAiTryOn(cacheKey, owner, glassesOn);
+    const cached = await loadCachedAiTryOn(cacheKey, owner, glassesOn, ponytailOn);
     if (cached) return { imageUrl: cached, source: 'cache' };
   }
 
-  // Assemble master avatar + selected item flat-lays
-  const masterUrl = getMasterAvatarUrl(owner, false);
-  const masterPart = await urlToInlineImagePart(masterUrl, 1024, 0.9);
+  // Assemble master avatar (matching Briar's Hair Down vs Ponytail choice!) + selected item flat-lays
+  const masterUrl = getMasterAvatarUrl(owner, false, ponytailOn);
+  const masterPart = await urlToInlineImagePart(masterUrl, 1280, 0.92);
   if (!masterPart) {
     throw new Error('Could not load studio master avatar image');
   }
@@ -872,7 +934,7 @@ export async function generateAiVirtualTryOn(params: {
 
     let imgRefLabel = '';
     if (imgUrlToUse) {
-      const part = await urlToInlineImagePart(imgUrlToUse, 768, 0.88);
+      const part = await urlToInlineImagePart(imgUrlToUse, 896, 0.9);
       if (part) {
         parts.push(part);
         imgRefLabel = ` (shown in Image ${imgIdx++})`;
@@ -894,7 +956,6 @@ export async function generateAiVirtualTryOn(params: {
     );
   }
 
-  // Fill sensible neutral defaults if user only picked a top without bottoms or shoes so the avatar is fully dressed!
   const hasTop = Boolean(slots.top || slots.outer);
   const hasDress = Boolean(slots.top && isDressOrOnePiece(itemsById.get(slots.top)));
   const hasBottom = Boolean(slots.bottom) || hasDress;
@@ -907,8 +968,8 @@ export async function generateAiVirtualTryOn(params: {
   if (!hasBottom) {
     missingDefaults.push(
       owner === 'robbie'
-        ? 'keep the neutral slim-tailored charcoal-taupe chinos from Image 1 (lower hip waist, straight uncuffed hems)'
-        : 'keep the neutral tailored dark grey shorts from Image 1',
+        ? 'keep the neutral slim-tailored 32x32 charcoal-taupe chinos from Image 1 (natural hip waist, straight uncuffed hems)'
+        : 'keep the neutral tailored dark charcoal shorts from Image 1',
     );
   }
   if (!hasShoes) {
@@ -917,22 +978,26 @@ export async function generateAiVirtualTryOn(params: {
 
   const ownerRules =
     owner === 'robbie'
-      ? `STRICT FIT & SHOE RULES FOR ROBBIE:
-1. Keep the EXACT lean, slim-tailored athletic build from Image 1—never make jackets, shirts, sweaters, or pant legs boxy or bulky.
+      ? `STRICT SIZE, FIT & SHOE RULES FOR ROBBIE (5'11", 175 lbs, 32x32 pants, Medium slim-fit tops):
+1. Keep the EXACT balanced athletic-lean build from Image 1 (5'11", 175 lbs, natural athletic shoulders, chest, and legs—never overly thin/skinny and never bulky), wearing Medium slim-fit tops and 32x32 slim-tailored pants. Keep the whites of his eyes clean bright white.
 2. Pants and jeans sit at a natural slightly lower hip-level waistline and ALWAYS have straight UNCUFFED hems unless 'Rolled Cuff' is explicitly requested above.
 3. Match the exact shoe sole color and thickness from the shoe reference photo/details—NEVER invent thick white rubber bottoms on shoes that do not have them.`
       : `STRICT STYLING & LIKENESS RULES FOR BRIAR:
-1. Keep the EXACT woman from Image 1—identical face, natural nose, warm joyful smile, sleek near-center part, longer chest-length medium chestnut-brown hair with soft loose waves, and exact natural proportions.
+1. Keep the EXACT woman from Image 1—identical face, warm joyful smile, ${
+          ponytailOn
+            ? 'hair brushed smoothly back into a natural ponytail resting softly over her left collarbone (right side of image)'
+            : 'sleek near-center part and chest-length medium chestnut-brown wavy hair with smooth outer hair silhouette (zero stray strands)'
+        }, and warm sun-kissed slender toned legs matching her arms and face.
 2. Follow every styling directive above faithfully (tuck, open/closed layering, sleeve roll, or scarf knot/drape).`;
 
-  const prompt = `Full-body head-to-toe e-commerce virtual try-on studio photograph on a pure solid #FFFFFF white background (3:4 portrait aspect ratio).
+  const prompt = `High-resolution full-body head-to-toe e-commerce virtual try-on studio photograph on a pure solid #FFFFFF white background (3:4 portrait aspect ratio).
 Keep the EXACT person, face, hair, skin tone, straight-on standing pose, camera distance, and full head-to-toe framing from Image 1.
 Dress them in these exact wardrobe items:
 ${itemDescriptions.join('\n')}
 ${missingDefaults.length > 0 ? `For unselected slots: ${missingDefaults.join('; ')}.` : ''}
 
 ${ownerRules}
-Render realistic fabric texture, natural collar/lapel/waistband layering, and soft floor contact shadow on pure #FFFFFF white.`;
+Render crisp high-resolution fabric texture, natural collar/lapel/waistband layering, and soft floor contact shadow on pure #FFFFFF white.`;
 
   parts.push({ text: prompt });
 
@@ -952,15 +1017,16 @@ Render realistic fabric texture, natural collar/lapel/waistband layering, and so
   const normalizedUrl = await compressBase64ToWebpDataUrl(
     imgPart.inlineData.mimeType,
     imgPart.inlineData.data,
-    960,
-    1285,
-    0.88,
+    1440,
+    1920,
+    0.92,
   );
 
   const skipUpperFaceLock = Boolean(slots.eyewear || slots.hat);
-  const locked = await buildFaceLockedPair(normalizedUrl, owner, skipUpperFaceLock);
+  const locked = await buildFaceLockedPair(normalizedUrl, owner, skipUpperFaceLock, ponytailOn);
 
-  await saveIdbValue<CachedTryOnRecord>(`tryon_v2_${cacheKey}`, {
+  const hairSuffix = owner === 'briar' && ponytailOn ? '|pony:1' : '';
+  await saveIdbValue<CachedTryOnRecord>(`tryon_v3_${cacheKey}${hairSuffix}`, {
     offUrl: locked.offUrl,
     onUrl: locked.onUrl,
     createdAt: new Date().toISOString(),

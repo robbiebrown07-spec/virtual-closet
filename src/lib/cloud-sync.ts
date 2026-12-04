@@ -412,6 +412,7 @@ function mergeSingleOwnerState(
       ? { ...(local.slotStyling ?? {}), ...(remote.slotStyling ?? {}) }
       : { ...(remote.slotStyling ?? {}), ...(local.slotStyling ?? {}) },
     glassesOn: remoteIsNewer ? (remote.glassesOn ?? local.glassesOn) : (local.glassesOn ?? remote.glassesOn),
+    ponytailOn: remoteIsNewer ? (remote.ponytailOn ?? local.ponytailOn) : (local.ponytailOn ?? remote.ponytailOn),
     interviewSessions,
     fit: remoteIsNewer ? remote.fit : local.fit,
     notes: remoteIsNewer && remote.notes ? remote.notes : local.notes || remote.notes || '',

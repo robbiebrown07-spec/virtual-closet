@@ -7,7 +7,6 @@ import {
   CloudSun,
   Eye,
   Flag,
-  KeyRound,
   Layers,
   MapPin,
   Maximize2,
@@ -60,6 +59,7 @@ import {
 import { GarmentCard } from './GarmentCard';
 import { GarmentFlatLaySvg } from './GarmentFlatLaySvg';
 import type { LightboxImageTarget } from './ImageLightboxModal';
+import { InlineZoomStage } from './InlineZoomStage';
 import { UnifiedFilterBar } from './UnifiedFilterBar';
 
 interface TryOn3DViewProps {
@@ -69,12 +69,14 @@ interface TryOn3DViewProps {
   selectedSlots: Record<string, string | null>;
   slotStyling?: Record<string, string>;
   glassesOn?: boolean;
+  ponytailOn?: boolean;
   fit: 'slim' | 'tailored' | 'relaxed';
   savedOutfits: SavedOutfit[];
   rejectedSignatures: string[];
   onChangeSlots: (next: Record<string, string | null>) => void;
   onChangeSlotStyling?: (next: Record<string, string>) => void;
   onToggleGlasses?: (next: boolean) => void;
+  onTogglePonytail?: (next: boolean) => void;
   onChangeFit: (next: 'slim' | 'tailored' | 'relaxed') => void;
   onSaveOutfit: (
     name: string,
@@ -88,7 +90,6 @@ interface TryOn3DViewProps {
   onFlagItem?: (item: ClosetItem) => void;
   onZoomImage: (target: LightboxImageTarget) => void;
   onAddClothing?: () => void;
-  onOpenSettings?: () => void;
 }
 
 type TryOnMode = 'mixer' | 'outfits';
@@ -135,11 +136,13 @@ export const TryOn3DView: React.FC<TryOn3DViewProps> = ({
   selectedSlots,
   slotStyling = {},
   glassesOn = false,
+  ponytailOn = false,
   savedOutfits,
   rejectedSignatures,
   onChangeSlots,
   onChangeSlotStyling,
   onToggleGlasses,
+  onTogglePonytail,
   onChangeFit,
   onSaveOutfit,
   onRejectOutfitSignature,
@@ -148,10 +151,10 @@ export const TryOn3DView: React.FC<TryOn3DViewProps> = ({
   onFlagItem,
   onZoomImage,
   onAddClothing,
-  onOpenSettings,
 }) => {
   const [mode, setMode] = useState<TryOnMode>('mixer');
   const [builderStep, setBuilderStep] = useState<BuilderStep>('input');
+  const [stageZoom, setStageZoom] = useState<number>(1);
 
   // Step A: Your Input (Outfit Goal + Wardrobe Browser)
   const [goalFormality, setGoalFormality] = useState<BuilderFormalityChoice>('Any');
@@ -393,6 +396,8 @@ export const TryOn3DView: React.FC<TryOn3DViewProps> = ({
     [owner, effectiveAvatarSlots, effectiveSlotStyling],
   );
 
+  const fullVariantTag = `${owner === 'robbie' && glassesOn ? 'g1' : 'g0'}|${owner === 'briar' && ponytailOn ? 'p1' : 'p0'}`;
+
   const triggerLiveTryOnRender = useCallback(
     async (forceRegenerate = false) => {
       if (avatarDisplayedCount === 0) return;
@@ -405,15 +410,16 @@ export const TryOn3DView: React.FC<TryOn3DViewProps> = ({
           slots: effectiveAvatarSlots,
           slotStyling: effectiveSlotStyling,
           glassesOn,
+          ponytailOn,
           forceRegenerate,
         });
         setRenderedTryOnUrl(res.imageUrl);
-        setRenderedForKey(`${currentCacheKey}|g:${owner === 'robbie' && glassesOn ? 1 : 0}`);
+        setRenderedForKey(`${currentCacheKey}|${fullVariantTag}`);
       } catch (err) {
         if (err instanceof GeminiQuotaOrKeyError) {
           setRenderNotice({
             text: err.message,
-            needsKey: true,
+            needsKey: false,
           });
         } else {
           setRenderNotice({
@@ -431,7 +437,9 @@ export const TryOn3DView: React.FC<TryOn3DViewProps> = ({
       effectiveAvatarSlots,
       effectiveSlotStyling,
       glassesOn,
+      ponytailOn,
       currentCacheKey,
+      fullVariantTag,
     ],
   );
 
@@ -451,7 +459,7 @@ export const TryOn3DView: React.FC<TryOn3DViewProps> = ({
       return;
     }
 
-    const fullViewKey = `${currentCacheKey}|g:${owner === 'robbie' && glassesOn ? 1 : 0}`;
+    const fullViewKey = `${currentCacheKey}|${fullVariantTag}`;
 
     void (async () => {
       const starter = await lookupStarterTryOnUrl(
@@ -459,6 +467,7 @@ export const TryOn3DView: React.FC<TryOn3DViewProps> = ({
         effectiveAvatarSlots,
         effectiveSlotStyling,
         glassesOn,
+        ponytailOn,
       );
       if (cancelled) return;
       if (starter) {
@@ -469,7 +478,7 @@ export const TryOn3DView: React.FC<TryOn3DViewProps> = ({
         return;
       }
 
-      const cached = await loadCachedAiTryOn(currentCacheKey, owner, glassesOn);
+      const cached = await loadCachedAiTryOn(currentCacheKey, owner, glassesOn, ponytailOn);
       if (cancelled) return;
       if (cached) {
         setRenderedTryOnUrl(cached);
@@ -500,36 +509,27 @@ export const TryOn3DView: React.FC<TryOn3DViewProps> = ({
   }, [
     avatarDisplayedCount,
     currentCacheKey,
+    fullVariantTag,
     owner,
     glassesOn,
+    ponytailOn,
     effectiveAvatarSlots,
     effectiveSlotStyling,
     triggerLiveTryOnRender,
   ]);
 
-  const masterAvatarUrl = useMemo(() => getMasterAvatarUrl(owner, glassesOn), [owner, glassesOn]);
-  const fullViewKeyNow = `${currentCacheKey}|g:${owner === 'robbie' && glassesOn ? 1 : 0}`;
+  const masterAvatarUrl = useMemo(
+    () => getMasterAvatarUrl(owner, glassesOn, ponytailOn),
+    [owner, glassesOn, ponytailOn],
+  );
+  const fullViewKeyNow = `${currentCacheKey}|${fullVariantTag}`;
   const isShowingRenderedOutfit =
     avatarDisplayedCount > 0 && Boolean(renderedTryOnUrl) && renderedForKey === fullViewKeyNow;
   const activeStageImgUrl = isShowingRenderedOutfit && renderedTryOnUrl ? renderedTryOnUrl : masterAvatarUrl;
 
   const handleZoomCurrentTryOn = useCallback(() => {
-    onZoomImage({
-      src: activeStageImgUrl,
-      title:
-        owner === 'briar'
-          ? avatarDisplayedCount > 0
-            ? 'Briar’s Virtual Try-On'
-            : 'Briar’s Studio Avatar'
-          : avatarDisplayedCount > 0
-            ? 'Robbie’s Virtual Try-On'
-            : 'Robbie’s Studio Avatar',
-      subtitle:
-        avatarDisplayedCount > 0
-          ? avatarDisplayedEntries.map((e) => e.item.name).join(' · ')
-          : 'Select any clothes to try them on',
-    });
-  }, [activeStageImgUrl, owner, avatarDisplayedCount, avatarDisplayedEntries, onZoomImage]);
+    setStageZoom((prev) => (prev < 1.9 ? 2.3 : prev < 3.1 ? 3.3 : 1));
+  }, []);
 
   // Equipped items that offer optional "How to Wear" customization pills
   const customizableEquippedItems = useMemo(() => {
@@ -898,6 +898,22 @@ export const TryOn3DView: React.FC<TryOn3DViewProps> = ({
                 <span>{glassesOn ? 'Glasses: On' : 'Glasses: Off'}</span>
               </button>
             )}
+            {owner === 'briar' && onTogglePonytail && (
+              <button
+                type="button"
+                className="btn btn--sm"
+                style={{
+                  height: 32,
+                  padding: '0 10px',
+                  background: ponytailOn ? '#e8f0fe' : '#f8f9fa',
+                  color: ponytailOn ? '#1a73e8' : '#202124',
+                  borderColor: ponytailOn ? '#aecbfa' : '#dadce0',
+                }}
+                onClick={() => onTogglePonytail(!ponytailOn)}
+              >
+                <span>{ponytailOn ? 'Hair: Ponytail' : 'Hair: Down'}</span>
+              </button>
+            )}
             {avatarDisplayedCount > 0 && !isShowingRenderedOutfit && !renderingAi ? (
               <button
                 type="button"
@@ -913,10 +929,16 @@ export const TryOn3DView: React.FC<TryOn3DViewProps> = ({
                 type="button"
                 className="btn btn--primary btn--sm"
                 style={{ height: 32, padding: '0 12px' }}
-                onClick={handleZoomCurrentTryOn}
+                onClick={() => {
+                  avatarStageCardRef.current?.scrollIntoView({
+                    behavior: 'smooth',
+                    block: 'center',
+                  });
+                  setStageZoom((prev) => (prev < 1.9 ? 2.3 : prev));
+                }}
               >
                 <Maximize2 size={12} />
-                <span>Expand</span>
+                <span>Zoom</span>
               </button>
             )}
           </div>
@@ -1106,15 +1128,38 @@ export const TryOn3DView: React.FC<TryOn3DViewProps> = ({
                 </button>
               )}
 
+              {owner === 'briar' && onTogglePonytail && (
+                <button
+                  id="btn-briar-hair-toggle"
+                  type="button"
+                  className="btn btn--sm"
+                  style={{
+                    background: ponytailOn ? '#e8f0fe' : '#f8f9fa',
+                    color: ponytailOn ? '#1a73e8' : '#202124',
+                    borderColor: ponytailOn ? '#aecbfa' : '#dadce0',
+                  }}
+                  onClick={() => onTogglePonytail(!ponytailOn)}
+                  title="Switch Briar's hair between down and ponytail"
+                >
+                  <Sparkles size={13} />
+                  <span>{ponytailOn ? 'Hair: Ponytail' : 'Hair: Down'}</span>
+                </button>
+              )}
+
               <button
+                id="btn-tryon-inline-zoom"
                 type="button"
                 className="btn btn--sm"
-                style={{ background: '#f8f9fa', color: '#202124', borderColor: '#dadce0' }}
+                style={{
+                  background: stageZoom > 1.01 ? '#e8f0fe' : '#f8f9fa',
+                  color: stageZoom > 1.01 ? '#1a73e8' : '#202124',
+                  borderColor: stageZoom > 1.01 ? '#aecbfa' : '#dadce0',
+                }}
                 onClick={handleZoomCurrentTryOn}
-                title="Expand & zoom try-on preview"
+                title="Zoom sharp within this window (click again to zoom closer or reset)"
               >
                 <Maximize2 size={13} />
-                <span>Zoom</span>
+                <span>{stageZoom > 1.01 ? `Zoom ${stageZoom.toFixed(1)}×` : 'Zoom'}</span>
               </button>
 
               {avatarDisplayedCount > 0 && (
@@ -1189,53 +1234,33 @@ export const TryOn3DView: React.FC<TryOn3DViewProps> = ({
             </form>
           )}
 
-          {/* Pure #FFFFFF Studio Avatar / AI Virtual Try-On Stage */}
-          <div
-            onClick={handleZoomCurrentTryOn}
-            style={{
-              position: 'relative',
-              cursor: 'zoom-in',
-              userSelect: 'none',
-              background: '#ffffff',
-              display: 'flex',
-              justifyContent: 'center',
-              alignItems: 'center',
-              borderRadius: 16,
-              overflow: 'hidden',
-              minHeight: 360,
-            }}
-            title="Tap to expand & zoom"
+          {/* Pure #FFFFFF Ultra-HD Studio Avatar / AI Virtual Try-On Stage with In-Window Zoom & Pan */}
+          <InlineZoomStage
+            key={owner}
+            src={activeStageImgUrl}
+            alt={
+              owner === 'briar'
+                ? 'Briar studio virtual try-on avatar'
+                : 'Robbie studio virtual try-on avatar'
+            }
+            aspectRatio="3 / 4"
+            minHeight={365}
+            maxHeight="min(60dvh, 530px)"
+            dimmed={renderingAi}
+            zoom={stageZoom}
+            onChangeZoom={setStageZoom}
           >
-            <img
-              src={activeStageImgUrl}
-              alt={
-                owner === 'briar'
-                  ? 'Briar studio virtual try-on avatar'
-                  : 'Robbie studio virtual try-on avatar'
-              }
-              style={{
-                width: 'auto',
-                maxWidth: '100%',
-                maxHeight: 'min(58dvh, 520px)',
-                aspectRatio: '640 / 857',
-                height: 'auto',
-                display: 'block',
-                objectFit: 'contain',
-                background: '#ffffff',
-                opacity: renderingAi ? 0.65 : 1,
-                transition: 'opacity 180ms ease',
-              }}
-            />
-
             {/* Selected Pieces Overlay Dock when clothes are picked */}
             {avatarDisplayedCount > 0 && !isShowingRenderedOutfit && (
               <div
+                data-no-stage-drag="true"
                 onClick={(e) => e.stopPropagation()}
                 style={{
                   position: 'absolute',
                   bottom: 10,
                   left: 10,
                   right: 10,
+                  zIndex: 5,
                   padding: '8px 10px',
                   borderRadius: 14,
                   background: 'rgba(255, 255, 255, 0.95)',
@@ -1299,6 +1324,7 @@ export const TryOn3DView: React.FC<TryOn3DViewProps> = ({
 
             {isShowingRenderedOutfit && !renderingAi && (
               <button
+                data-no-stage-drag="true"
                 type="button"
                 className="btn btn--sm"
                 onClick={(e) => {
@@ -1310,6 +1336,7 @@ export const TryOn3DView: React.FC<TryOn3DViewProps> = ({
                   position: 'absolute',
                   bottom: 10,
                   right: 10,
+                  zIndex: 5,
                   background: 'rgba(255,255,255,0.92)',
                   color: '#3c4043',
                   borderColor: '#dadce0',
@@ -1322,7 +1349,7 @@ export const TryOn3DView: React.FC<TryOn3DViewProps> = ({
                 <span>Re-render</span>
               </button>
             )}
-          </div>
+          </InlineZoomStage>
 
           {/* Subtle Optional "How to Wear" Styling Customization Pills */}
           {customizableEquippedItems.length > 0 && onChangeSlotStyling && (
@@ -1412,7 +1439,6 @@ export const TryOn3DView: React.FC<TryOn3DViewProps> = ({
             </div>
           )}
 
-          {/* Friendly Key / Quota Guidance if Live AI Render Needs Key */}
           {renderNotice && (
             <div
               style={{
@@ -1424,25 +1450,9 @@ export const TryOn3DView: React.FC<TryOn3DViewProps> = ({
                 color: '#3c4043',
                 fontSize: 12,
                 lineHeight: 1.4,
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                gap: 8,
-                flexWrap: 'wrap',
               }}
             >
-              <span style={{ flex: '1 1 180px' }}>{renderNotice.text}</span>
-              {renderNotice.needsKey && onOpenSettings && (
-                <button
-                  type="button"
-                  className="btn btn--sm"
-                  style={{ background: '#ffffff', color: '#202124', borderColor: '#dadce0' }}
-                  onClick={onOpenSettings}
-                >
-                  <KeyRound size={12} />
-                  <span>Open Settings</span>
-                </button>
-              )}
+              <span>{renderNotice.text}</span>
             </div>
           )}
         </div>

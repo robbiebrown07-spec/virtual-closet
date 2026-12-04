@@ -81,6 +81,7 @@ export interface OwnerOverlayState {
   activeSlots: Record<string, string | null>;
   slotStyling?: Record<string, string>;
   glassesOn?: boolean;
+  ponytailOn?: boolean;
   interviewSessions?: BriarInterviewSession[];
   fit: 'slim' | 'tailored' | 'relaxed';
   notes: string;
@@ -141,6 +142,7 @@ function emptyOwnerOverlay(
     activeSlots: defaultSlots,
     slotStyling: {},
     glassesOn: false,
+    ponytailOn: false,
     interviewSessions: [],
     fit: 'tailored',
     notes: '',

@@ -1,5 +1,5 @@
-import React, { useMemo, useState } from 'react';
-import { Flag, Heart, Maximize2 } from 'lucide-react';
+import React, { useCallback, useMemo, useRef, useState } from 'react';
+import { Flag, Heart, Maximize2, RotateCcw } from 'lucide-react';
 import type { ClosetItem } from '../types';
 import { inferItemStyles, STYLE_DEFINITIONS } from '../lib/style-taxonomy';
 import type { LightboxImageTarget } from './ImageLightboxModal';
@@ -13,7 +13,7 @@ interface GarmentCardProps {
   showExtendedMeta?: boolean;
   primaryActionLabel?: string;
   onPrimaryClick: (item: ClosetItem) => void;
-  onZoomImage: (target: LightboxImageTarget) => void;
+  onZoomImage?: (target: LightboxImageTarget) => void;
   onFlagItem?: (item: ClosetItem) => void;
 }
 
@@ -33,10 +33,31 @@ export const GarmentCard: React.FC<GarmentCardProps> = ({
   showExtendedMeta = false,
   primaryActionLabel,
   onPrimaryClick,
-  onZoomImage,
   onFlagItem,
 }) => {
   const [imgBroken, setImgBroken] = useState(false);
+  const [cardZoom, setCardZoom] = useState<number>(1);
+  const [pan, setPan] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
+  const stageRef = useRef<HTMLDivElement | null>(null);
+  const dragRef = useRef<{
+    active: boolean;
+    moved: boolean;
+    startX: number;
+    startY: number;
+    origX: number;
+    origY: number;
+  }>({ active: false, moved: false, startX: 0, startY: 0, origX: 0, origY: 0 });
+
+  const clampPan = useCallback((px: number, py: number, targetZ: number) => {
+    const el = stageRef.current;
+    if (!el || targetZ <= 1.01) return { x: 0, y: 0 };
+    const maxX = ((targetZ - 1) * el.clientWidth) / 2;
+    const maxY = ((targetZ - 1) * el.clientHeight) / 2;
+    return {
+      x: Math.max(-maxX, Math.min(maxX, px)),
+      y: Math.max(-maxY, Math.min(maxY, py)),
+    };
+  }, []);
 
   const activeVariantImg = useMemo(() => {
     if (!item.defaultWearVariantId || !item.wearVariants?.length) return '';
@@ -89,21 +110,74 @@ export const GarmentCard: React.FC<GarmentCardProps> = ({
         ...(isFlagged && !isSelected ? { borderColor: '#f28b82' } : {}),
       }}
     >
-      <div className="garment-card__stage" style={{ padding: 0 }}>
+      <div
+        ref={stageRef}
+        className="garment-card__stage"
+        style={{
+          padding: 0,
+          overflow: 'hidden',
+          touchAction: cardZoom > 1.01 ? 'none' : 'pan-y',
+        }}
+        onPointerDown={(e) => {
+          if (cardZoom <= 1.01) return;
+          if ((e.target as HTMLElement).closest('button[data-card-action]')) return;
+          dragRef.current = {
+            active: true,
+            moved: false,
+            startX: e.clientX,
+            startY: e.clientY,
+            origX: pan.x,
+            origY: pan.y,
+          };
+          e.currentTarget.setPointerCapture(e.pointerId);
+        }}
+        onPointerMove={(e) => {
+          if (!dragRef.current.active || cardZoom <= 1.01) return;
+          const dx = e.clientX - dragRef.current.startX;
+          const dy = e.clientY - dragRef.current.startY;
+          if (Math.abs(dx) > 4 || Math.abs(dy) > 4) {
+            dragRef.current.moved = true;
+          }
+          if (dragRef.current.moved) {
+            setPan(clampPan(dragRef.current.origX + dx, dragRef.current.origY + dy, cardZoom));
+          }
+        }}
+        onPointerUp={(e) => {
+          if (!dragRef.current.active) return;
+          dragRef.current.active = false;
+          if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+            e.currentTarget.releasePointerCapture(e.pointerId);
+          }
+        }}
+      >
         <button
           type="button"
-          onClick={() => onPrimaryClick(item)}
+          onClick={() => {
+            if (dragRef.current.moved) {
+              dragRef.current.moved = false;
+              return;
+            }
+            if (cardZoom > 1.01) {
+              const nextZ = cardZoom < 2.8 ? 3.1 : 1;
+              setCardZoom(nextZ);
+              setPan((prev) => clampPan(prev.x, prev.y, nextZ));
+              return;
+            }
+            onPrimaryClick(item);
+          }}
           aria-label={primaryActionLabel ?? item.name}
           style={{
+            position: 'relative',
             width: '100%',
             height: '100%',
-            padding: 16,
+            padding: cardZoom > 1.01 ? 0 : 16,
             border: 'none',
             background: 'transparent',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
-            cursor: 'pointer',
+            cursor: cardZoom > 1.01 ? 'grab' : 'pointer',
+            overflow: 'hidden',
           }}
         >
           {showImg ? (
@@ -111,7 +185,24 @@ export const GarmentCard: React.FC<GarmentCardProps> = ({
               src={displayUrl}
               alt={`${item.name} (${item.color}${designerLabel ? `, ${designerLabel}` : ''})`}
               loading="lazy"
-              style={{ width: '88%', height: '88%', objectFit: 'contain' }}
+              draggable={false}
+              style={
+                cardZoom > 1.01
+                  ? {
+                      position: 'absolute',
+                      width: `${cardZoom * 100}%`,
+                      height: `${cardZoom * 100}%`,
+                      maxWidth: 'none',
+                      maxHeight: 'none',
+                      left: `calc(50% - ${cardZoom * 50}% + ${pan.x}px)`,
+                      top: `calc(50% - ${cardZoom * 50}% + ${pan.y}px)`,
+                      objectFit: 'contain',
+                      transform: 'none',
+                      transition: 'none',
+                      pointerEvents: 'none',
+                    }
+                  : { width: '88%', height: '88%', objectFit: 'contain' }
+              }
               onError={() => setImgBroken(true)}
             />
           ) : (
@@ -206,6 +297,7 @@ export const GarmentCard: React.FC<GarmentCardProps> = ({
         {onFlagItem && (
           <button
             type="button"
+            data-card-action="true"
             onClick={(e) => {
               e.stopPropagation();
               onFlagItem(item);
@@ -216,6 +308,7 @@ export const GarmentCard: React.FC<GarmentCardProps> = ({
               position: 'absolute',
               bottom: 10,
               left: 10,
+              zIndex: 3,
               width: 32,
               height: 32,
               borderRadius: '50%',
@@ -236,34 +329,53 @@ export const GarmentCard: React.FC<GarmentCardProps> = ({
         {showImg && (
           <button
             type="button"
+            data-card-action="true"
             onClick={(e) => {
               e.stopPropagation();
-              onZoomImage({
-                src: displayUrl,
-                title: item.name,
-                subtitle: `${designerLabel ? `${designerLabel} · ` : ''}${item.color}`,
-              });
+              if (cardZoom > 1.01) {
+                setCardZoom(1);
+                setPan({ x: 0, y: 0 });
+              } else {
+                setCardZoom(2.3);
+                setPan({ x: 0, y: 0 });
+              }
             }}
-            aria-label={`Expand ${item.name}`}
-            title="Expand & zoom"
+            aria-label={cardZoom > 1.01 ? `Reset zoom on ${item.name}` : `Zoom in on ${item.name}`}
+            title={
+              cardZoom > 1.01
+                ? 'Reset card zoom to 1x'
+                : 'Zoom sharp within card (drag to inspect fabric)'
+            }
             style={{
               position: 'absolute',
               bottom: 10,
               right: 10,
-              width: 32,
+              zIndex: 3,
+              width: cardZoom > 1.01 ? 'auto' : 32,
+              padding: cardZoom > 1.01 ? '0 9px' : 0,
               height: 32,
-              borderRadius: '50%',
-              border: '1px solid var(--line-strong)',
-              background: 'rgba(255, 255, 255, 0.94)',
-              color: '#202124',
+              borderRadius: 999,
+              border: cardZoom > 1.01 ? '1px solid #aecbfa' : '1px solid var(--line-strong)',
+              background: cardZoom > 1.01 ? '#e8f0fe' : 'rgba(255, 255, 255, 0.94)',
+              color: cardZoom > 1.01 ? '#1a73e8' : '#202124',
+              fontSize: 11,
+              fontWeight: 600,
               display: 'inline-flex',
               alignItems: 'center',
               justifyContent: 'center',
+              gap: 4,
               boxShadow: '0 1px 4px rgba(0,0,0,0.08)',
               cursor: 'pointer',
             }}
           >
-            <Maximize2 size={14} />
+            {cardZoom > 1.01 ? (
+              <>
+                <RotateCcw size={12} />
+                <span>{cardZoom.toFixed(1)}×</span>
+              </>
+            ) : (
+              <Maximize2 size={14} />
+            )}
           </button>
         )}
       </div>

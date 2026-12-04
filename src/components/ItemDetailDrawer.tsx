@@ -44,6 +44,7 @@ import {
 } from '../lib/style-taxonomy';
 import type { LightboxImageTarget } from './ImageLightboxModal';
 import { GarmentFlatLaySvg } from './GarmentFlatLaySvg';
+import { InlineZoomStage } from './InlineZoomStage';
 
 const CUSTOM_SUBCATEGORY_VALUE = '__custom__';
 
@@ -83,7 +84,7 @@ interface ItemDetailDrawerProps {
   item: ClosetItem;
   isArchived: boolean;
   onToggleArchive: (id: string) => void;
-  onZoomImage: (target: LightboxImageTarget) => void;
+  onZoomImage?: (target: LightboxImageTarget) => void;
   onClose: () => void;
   onPrev?: () => void;
   onNext?: () => void;
@@ -101,7 +102,6 @@ export const ItemDetailDrawer: React.FC<ItemDetailDrawerProps> = ({
   item,
   isArchived,
   onToggleArchive,
-  onZoomImage,
   onClose,
   onPrev,
   onNext,
@@ -112,6 +112,7 @@ export const ItemDetailDrawer: React.FC<ItemDetailDrawerProps> = ({
   onDelete,
 }) => {
   const [stageMode, setStageMode] = useState<string>(item.defaultWearVariantId || 'flatlay');
+  const [stageZoom, setStageZoom] = useState<number>(1);
   const [busyMsg, setBusyMsg] = useState<string | null>(null);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
   const [imgBroken, setImgBroken] = useState(false);
@@ -169,6 +170,7 @@ export const ItemDetailDrawer: React.FC<ItemDetailDrawerProps> = ({
     setNotes(item.notes ?? '');
     setCustomStyles(item.customStyles ?? []);
     setStageMode(item.defaultWearVariantId || 'flatlay');
+    setStageZoom(1);
     setImgBroken(false);
     setToastMsg(null);
   }, [item.id]);
@@ -414,21 +416,8 @@ export const ItemDetailDrawer: React.FC<ItemDetailDrawerProps> = ({
           ? activeCustomVariant.imageUrl
           : item.flatLayUrl;
 
-  const openZoom = () => {
-    if (!activeImgUrl || imgBroken) return;
-    const modeLabel =
-      stageMode === 'original'
-        ? 'Original Photo'
-        : stageMode === 'label'
-          ? 'Label Tag'
-          : activeCustomVariant
-            ? activeCustomVariant.label
-            : 'Studio Flat-Lay';
-    onZoomImage({
-      src: activeImgUrl,
-      title: name || item.name,
-      subtitle: `${designer !== 'Unknown' ? `${designer} · ` : ''}${color} · ${modeLabel}`,
-    });
+  const stepStageZoom = () => {
+    setStageZoom((prev) => (prev < 1.9 ? 2.3 : prev < 3.1 ? 3.3 : 1));
   };
 
   const sourceLabel =
@@ -660,33 +649,42 @@ export const ItemDetailDrawer: React.FC<ItemDetailDrawerProps> = ({
 
         <div className="detail-sheet__stage" style={{ position: 'relative' }}>
           {activeImgUrl && !imgBroken ? (
-            <>
-              <img
-                src={activeImgUrl}
-                alt={`${item.name} — ${stageMode} view`}
-                onClick={openZoom}
-                style={{ cursor: 'zoom-in' }}
-                title="Tap to expand & zoom"
-                onError={() => setImgBroken(true)}
-              />
+            <InlineZoomStage
+              key={`${item.id}-${stageMode}`}
+              src={activeImgUrl}
+              alt={`${item.name} — ${stageMode} view`}
+              aspectRatio="1 / 1"
+              minHeight={280}
+              maxHeight="350px"
+              zoom={stageZoom}
+              onChangeZoom={setStageZoom}
+              onError={() => setImgBroken(true)}
+            >
               <button
+                id="btn-detail-inline-zoom"
                 type="button"
-                onClick={openZoom}
+                data-no-stage-drag="true"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  stepStageZoom();
+                }}
                 className="btn btn--sm"
                 style={{
                   position: 'absolute',
                   top: 12,
                   right: 12,
-                  background: 'rgba(255,255,255,0.94)',
-                  color: '#202124',
-                  borderColor: '#dadce0',
+                  zIndex: 6,
+                  background: stageZoom > 1.01 ? '#e8f0fe' : 'rgba(255,255,255,0.94)',
+                  color: stageZoom > 1.01 ? '#1a73e8' : '#202124',
+                  borderColor: stageZoom > 1.01 ? '#aecbfa' : '#dadce0',
                   boxShadow: '0 2px 6px rgba(0,0,0,0.08)',
                 }}
+                title="Zoom sharp within this drawer (drag to pan)"
               >
                 <Maximize2 size={13} />
-                <span>Expand &amp; Zoom</span>
+                <span>{stageZoom > 1.01 ? `Zoom ${stageZoom.toFixed(1)}×` : 'Zoom'}</span>
               </button>
-            </>
+            </InlineZoomStage>
           ) : (
             <div style={{ width: 220, height: 220 }}>
               <GarmentFlatLaySvg

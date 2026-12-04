@@ -1017,6 +1017,7 @@ export const App: React.FC = () => {
               selectedSlots={ownerState.activeSlots}
               slotStyling={ownerState.slotStyling ?? {}}
               glassesOn={Boolean(ownerState.glassesOn)}
+              ponytailOn={Boolean(ownerState.ponytailOn)}
               fit={ownerState.fit}
               savedOutfits={ownerState.savedOutfits}
               rejectedSignatures={ownerState.rejectedOutfitSignatures}
@@ -1044,6 +1045,15 @@ export const App: React.FC = () => {
                   owners: {
                     ...prev.owners,
                     [activeOwner]: { ...prev.owners[activeOwner], glassesOn: nextGlasses },
+                  },
+                }))
+              }
+              onTogglePonytail={(nextPony) =>
+                updateOverlay((prev) => ({
+                  ...prev,
+                  owners: {
+                    ...prev.owners,
+                    [activeOwner]: { ...prev.owners[activeOwner], ponytailOn: nextPony },
                   },
                 }))
               }
@@ -1112,7 +1122,6 @@ export const App: React.FC = () => {
               onFlagItem={(it) => setFlagModalTarget({ owner: activeOwner, item: it })}
               onZoomImage={setZoomTarget}
               onAddClothing={() => setActiveView('upload')}
-              onOpenSettings={() => setSettingsOpen(true)}
             />
           ) : activeView === 'colors' ? (
             <BestColorsView

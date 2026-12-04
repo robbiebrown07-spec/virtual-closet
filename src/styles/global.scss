@@ -1185,7 +1185,7 @@ mark.kw-hit {
     display: flex;
     align-items: center;
     justify-content: center;
-    padding: 24px;
+    padding: 12px 16px 46px;
     border-bottom: 1px solid var(--line);
     position: relative;
 
@@ -1198,9 +1198,10 @@ mark.kw-hit {
 
   &__stage-controls {
     position: absolute;
-    bottom: 14px;
+    bottom: 10px;
     left: 14px;
     right: 14px;
+    z-index: 6;
     display: flex;
     align-items: center;
     justify-content: space-between;
