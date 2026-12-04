@@ -4,12 +4,15 @@ import type { ClosetItem } from '../types';
 import { matchItemToPalette, type OwnerColorPalette, type TryOnSlotKey } from '../lib/best-colors';
 import {
   classifyItemFamilyAndSub,
+  COLOR_FAMILY_DEFS,
   COLOR_SHADE_DEFS,
   COMBINATION_STYLE_DEFINITIONS,
+  countActiveColorSelections,
   countActiveUnifiedFilters,
   EMPTY_UNIFIED_FILTERS,
   FORMALITY_DEFS,
   getActiveFilterChips,
+  inferItemColorFamilies,
   inferItemColorShades,
   inferItemFormalities,
   inferItemMaterials,
@@ -78,6 +81,7 @@ export const UnifiedFilterBar: React.FC<UnifiedFilterBarProps> = ({
     const subCounts = new Map<string, number>();
     let bestColorCount = 0;
     let neutralCount = 0;
+    const colorFamilyCounts = new Map<string, number>();
     const shadeCounts = new Map<string, number>();
     const materialCounts = new Map<string, number>();
     const patternCounts = new Map<string, number>();
@@ -98,6 +102,9 @@ export const UnifiedFilterBar: React.FC<UnifiedFilterBarProps> = ({
       const shades = inferItemColorShades(it);
       if (shades.some((s) => neutralIds.has(s))) neutralCount++;
       for (const s of shades) shadeCounts.set(s, (shadeCounts.get(s) ?? 0) + 1);
+      for (const cf of inferItemColorFamilies(it)) {
+        colorFamilyCounts.set(cf, (colorFamilyCounts.get(cf) ?? 0) + 1);
+      }
 
       for (const m of inferItemMaterials(it)) {
         materialCounts.set(m, (materialCounts.get(m) ?? 0) + 1);
@@ -135,6 +142,7 @@ export const UnifiedFilterBar: React.FC<UnifiedFilterBarProps> = ({
       subCounts,
       bestColorCount,
       neutralCount,
+      colorFamilyCounts,
       shadeCounts,
       materialCounts,
       patternCounts,
@@ -154,11 +162,7 @@ export const UnifiedFilterBar: React.FC<UnifiedFilterBarProps> = ({
       return filters.itemFamilies.length + filters.itemSubcategories.length;
     }
     if (sec === 'color') {
-      return (
-        (filters.bestColorsOnly ? 1 : 0) +
-        (filters.neutralOnly ? 1 : 0) +
-        filters.colorShades.length
-      );
+      return countActiveColorSelections(filters);
     }
     if (sec === 'material') return filters.materials.length;
     if (sec === 'pattern') return filters.patterns.length;
@@ -187,6 +191,17 @@ export const UnifiedFilterBar: React.FC<UnifiedFilterBarProps> = ({
     }
     return null;
   }, [slotBoundMode, openSection, filters.itemFamilies]);
+
+  // When a single multi-shade Broad Color (e.g., Blue) is chosen and the Color panel is closed,
+  // surface its optional specific shades (e.g., All Blue, Navy, Light & Sky Blue...) right underneath!
+  const singleSelectedColorFamily = useMemo(() => {
+    if (openSection === 'color') return null;
+    if (filters.colorFamilies.length === 1) {
+      const fam = COLOR_FAMILY_DEFS.find((f) => f.id === filters.colorFamilies[0]) ?? null;
+      if (fam && fam.shadeIds.length > 1) return fam;
+    }
+    return null;
+  }, [openSection, filters.colorFamilies]);
 
   const filteredBrands = useMemo(() => {
     const q = brandQuery.trim().toLowerCase();
@@ -441,6 +456,88 @@ export const UnifiedFilterBar: React.FC<UnifiedFilterBarProps> = ({
         </div>
       )}
 
+      {/* Quick Specific-Shade Strip when 1 Broad Color (e.g., Blue) is Selected */}
+      {singleSelectedColorFamily && (
+        <div
+          role="group"
+          aria-label={`Refine ${singleSelectedColorFamily.label} shades`}
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: 6,
+            overflowX: 'auto',
+            paddingBottom: 2,
+            maxWidth: '100%',
+          }}
+        >
+          {(() => {
+            const childSet = new Set(singleSelectedColorFamily.shadeIds);
+            const hasNarrow = filters.colorShades.some((s) => childSet.has(s));
+            const famCnt = facetCounts.colorFamilyCounts.get(singleSelectedColorFamily.id) ?? 0;
+            return (
+              <>
+                <button
+                  type="button"
+                  onClick={() =>
+                    onChange({
+                      ...filters,
+                      colorShades: filters.colorShades.filter((s) => !childSet.has(s)),
+                    })
+                  }
+                  style={pillBtnStyle(!hasNarrow)}
+                >
+                  <span
+                    style={{
+                      width: 11,
+                      height: 11,
+                      borderRadius: '50%',
+                      background: singleSelectedColorFamily.swatch,
+                      border: '1px solid rgba(0,0,0,0.18)',
+                      flexShrink: 0,
+                    }}
+                  />
+                  <span>All {singleSelectedColorFamily.label}</span>
+                  <span style={{ opacity: 0.68 }}>{famCnt}</span>
+                </button>
+                {singleSelectedColorFamily.shadeIds.map((shId) => {
+                  const shDef = COLOR_SHADE_DEFS.find((s) => s.id === shId);
+                  if (!shDef) return null;
+                  const cnt = facetCounts.shadeCounts.get(shId) ?? 0;
+                  if (cnt === 0 && !filters.colorShades.includes(shId)) return null;
+                  const active = filters.colorShades.includes(shId);
+                  return (
+                    <button
+                      key={shId}
+                      type="button"
+                      onClick={() =>
+                        onChange({
+                          ...filters,
+                          colorShades: toggleArrayValue(filters.colorShades, shId),
+                        })
+                      }
+                      style={pillBtnStyle(active)}
+                    >
+                      <span
+                        style={{
+                          width: 11,
+                          height: 11,
+                          borderRadius: '50%',
+                          background: shDef.swatch ?? shDef.hex,
+                          border: '1px solid rgba(0,0,0,0.18)',
+                          flexShrink: 0,
+                        }}
+                      />
+                      <span>{shDef.label}</span>
+                      <span style={{ opacity: 0.68 }}>{cnt}</span>
+                    </button>
+                  );
+                })}
+              </>
+            );
+          })()}
+        </div>
+      )}
+
       {/* Expanded Filter Panel */}
       {openSection && (
         <div
@@ -650,21 +747,32 @@ export const UnifiedFilterBar: React.FC<UnifiedFilterBarProps> = ({
                 </button>
               </div>
 
+              {/* Step 1: Broad Color Families (e.g., Blue, White, Grey, Green...) */}
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-                {COLOR_SHADE_DEFS.map((sh) => {
-                  const cnt = facetCounts.shadeCounts.get(sh.id) ?? 0;
-                  if (cnt === 0 && !filters.colorShades.includes(sh.id)) return null;
-                  const act = filters.colorShades.includes(sh.id);
+                {COLOR_FAMILY_DEFS.map((cf) => {
+                  const cnt = facetCounts.colorFamilyCounts.get(cf.id) ?? 0;
+                  const childSet = new Set(cf.shadeIds);
+                  const hasChildShade = filters.colorShades.some((s) => childSet.has(s));
+                  const act = filters.colorFamilies.includes(cf.id) || hasChildShade;
+                  if (cnt === 0 && !act) return null;
                   return (
                     <button
-                      key={sh.id}
+                      key={cf.id}
                       type="button"
-                      onClick={() =>
-                        onChange({
-                          ...filters,
-                          colorShades: toggleArrayValue(filters.colorShades, sh.id),
-                        })
-                      }
+                      onClick={() => {
+                        if (act) {
+                          onChange({
+                            ...filters,
+                            colorFamilies: filters.colorFamilies.filter((x) => x !== cf.id),
+                            colorShades: filters.colorShades.filter((s) => !childSet.has(s)),
+                          });
+                        } else {
+                          onChange({
+                            ...filters,
+                            colorFamilies: [...filters.colorFamilies, cf.id],
+                          });
+                        }
+                      }}
                       style={pillBtnStyle(act)}
                     >
                       <span
@@ -672,17 +780,129 @@ export const UnifiedFilterBar: React.FC<UnifiedFilterBarProps> = ({
                           width: 12,
                           height: 12,
                           borderRadius: '50%',
-                          background: sh.hex,
+                          background: cf.swatch,
                           border: '1px solid rgba(0,0,0,0.18)',
                           flexShrink: 0,
                         }}
                       />
-                      <span>{sh.label}</span>
+                      <span>{cf.label}</span>
                       <span style={{ opacity: 0.68 }}>{cnt}</span>
                     </button>
                   );
                 })}
               </div>
+
+              {/* Step 2: Optional Specific Shades for Selected Broad Colors (e.g., Blue -> All Blue, Navy, Light & Sky Blue...) */}
+              {COLOR_FAMILY_DEFS.filter((cf) => {
+                if (cf.shadeIds.length <= 1) return false;
+                const childSet = new Set(cf.shadeIds);
+                return (
+                  filters.colorFamilies.includes(cf.id) ||
+                  filters.colorShades.some((s) => childSet.has(s))
+                );
+              }).map((cf) => {
+                const childSet = new Set(cf.shadeIds);
+                const visibleShades = cf.shadeIds
+                  .map((id) => COLOR_SHADE_DEFS.find((s) => s.id === id))
+                  .filter((s): s is (typeof COLOR_SHADE_DEFS)[number] => Boolean(s))
+                  .filter(
+                    (s) =>
+                      (facetCounts.shadeCounts.get(s.id) ?? 0) > 0 ||
+                      filters.colorShades.includes(s.id),
+                  );
+                if (visibleShades.length <= 1) return null;
+                const hasSpecificSelected = filters.colorShades.some((s) => childSet.has(s));
+                const famCnt = facetCounts.colorFamilyCounts.get(cf.id) ?? 0;
+
+                return (
+                  <div
+                    key={`refine-${cf.id}`}
+                    style={{
+                      display: 'grid',
+                      gap: 6,
+                      padding: '9px 11px',
+                      borderRadius: 12,
+                      background: 'var(--bg)',
+                      border: '1px solid var(--line)',
+                    }}
+                  >
+                    <div
+                      style={{
+                        fontSize: 11,
+                        fontWeight: 700,
+                        textTransform: 'uppercase',
+                        letterSpacing: '0.05em',
+                        color: 'var(--ink-2)',
+                      }}
+                    >
+                      Specific {cf.label} shades <span style={{ fontWeight: 500, textTransform: 'none' }}>(optional)</span>
+                    </div>
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onChange({
+                            ...filters,
+                            colorFamilies: filters.colorFamilies.includes(cf.id)
+                              ? filters.colorFamilies
+                              : [...filters.colorFamilies, cf.id],
+                            colorShades: filters.colorShades.filter((s) => !childSet.has(s)),
+                          })
+                        }
+                        style={pillBtnStyle(!hasSpecificSelected)}
+                      >
+                        <span
+                          style={{
+                            width: 11,
+                            height: 11,
+                            borderRadius: '50%',
+                            background: cf.swatch,
+                            border: '1px solid rgba(0,0,0,0.18)',
+                            flexShrink: 0,
+                          }}
+                        />
+                        <span>All {cf.label}</span>
+                        <span style={{ opacity: 0.68 }}>{famCnt}</span>
+                      </button>
+                      {visibleShades.map((sh) => {
+                        const cnt = facetCounts.shadeCounts.get(sh.id) ?? 0;
+                        const act = filters.colorShades.includes(sh.id);
+                        return (
+                          <button
+                            key={sh.id}
+                            type="button"
+                            onClick={() => {
+                              const nextShades = toggleArrayValue(filters.colorShades, sh.id);
+                              const nextFams = filters.colorFamilies.includes(cf.id)
+                                ? filters.colorFamilies
+                                : [...filters.colorFamilies, cf.id];
+                              onChange({
+                                ...filters,
+                                colorFamilies: nextFams,
+                                colorShades: nextShades,
+                              });
+                            }}
+                            style={pillBtnStyle(act)}
+                          >
+                            <span
+                              style={{
+                                width: 11,
+                                height: 11,
+                                borderRadius: '50%',
+                                background: sh.swatch ?? sh.hex,
+                                border: '1px solid rgba(0,0,0,0.18)',
+                                flexShrink: 0,
+                              }}
+                            />
+                            <span>{sh.label}</span>
+                            <span style={{ opacity: 0.68 }}>{cnt}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                );
+              })}
             </div>
           )}
 

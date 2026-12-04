@@ -32,6 +32,7 @@ export interface UnifiedFilterState {
   itemSubcategories: string[];
   bestColorsOnly: boolean;
   neutralOnly: boolean;
+  colorFamilies: string[];
   colorShades: string[];
   materials: string[];
   patterns: string[];
@@ -48,6 +49,7 @@ export const EMPTY_UNIFIED_FILTERS: UnifiedFilterState = {
   itemSubcategories: [],
   bestColorsOnly: false,
   neutralOnly: false,
+  colorFamilies: [],
   colorShades: [],
   materials: [],
   patterns: [],
@@ -65,6 +67,7 @@ export function isUnifiedFilterEmpty(f: UnifiedFilterState): boolean {
     f.itemSubcategories.length === 0 &&
     !f.bestColorsOnly &&
     !f.neutralOnly &&
+    f.colorFamilies.length === 0 &&
     f.colorShades.length === 0 &&
     f.materials.length === 0 &&
     f.patterns.length === 0 &&
@@ -77,15 +80,28 @@ export function isUnifiedFilterEmpty(f: UnifiedFilterState): boolean {
   );
 }
 
+export function countActiveColorSelections(f: UnifiedFilterState): number {
+  const narrowedFamilies = new Set(
+    f.colorShades
+      .map((shId) => COLOR_SHADE_DEFS.find((s) => s.id === shId)?.familyId)
+      .filter((x): x is string => Boolean(x)),
+  );
+  const unnarrowedBroadCount = f.colorFamilies.filter((fid) => !narrowedFamilies.has(fid)).length;
+  return (
+    (f.bestColorsOnly ? 1 : 0) +
+    (f.neutralOnly ? 1 : 0) +
+    unnarrowedBroadCount +
+    f.colorShades.length
+  );
+}
+
 export function countActiveUnifiedFilters(
   f: UnifiedFilterState,
   ignoreItemFilters = false,
 ): number {
   return (
     (ignoreItemFilters ? 0 : f.itemFamilies.length + f.itemSubcategories.length) +
-    (f.bestColorsOnly ? 1 : 0) +
-    (f.neutralOnly ? 1 : 0) +
-    f.colorShades.length +
+    countActiveColorSelections(f) +
     f.materials.length +
     f.patterns.length +
     f.formalities.length +
@@ -315,33 +331,154 @@ export function subLabelToTryOnSlot(subLabel: string): TryOnSlotKey | null {
 }
 
 // ============================================================================
-// 2. COLOR (Personal Best Colors + Neutral Staples + 16 Detailed Shades)
+// 2. COLOR (Broad Color Families -> Optional Specific Shades)
 // ============================================================================
-export interface ColorShadeDef {
+export interface ColorFamilyDef {
   id: string;
   label: string;
+  defaultHex: string;
+  swatch: string;
+  storeColorFamily: string;
+  shadeIds: string[];
+}
+
+export interface ColorShadeDef {
+  id: string;
+  familyId: string;
+  label: string;
+  itemColorName: string;
   hex: string;
+  swatch?: string;
   neutral?: boolean;
 }
 
-export const COLOR_SHADE_DEFS: ColorShadeDef[] = [
-  { id: 'navy', label: 'Navy', hex: '#1e2f4d', neutral: true },
-  { id: 'sky-blue', label: 'Light & Sky Blue', hex: '#78aed3' },
-  { id: 'royal-blue', label: 'Cobalt & Slate Blue', hex: '#2f62c4' },
-  { id: 'white', label: 'White & Ivory', hex: '#f7f7f5', neutral: true },
-  { id: 'cream', label: 'Cream & Oatmeal', hex: '#e8dfd0', neutral: true },
-  { id: 'light-grey', label: 'Light & Heather Grey', hex: '#b6bac0', neutral: true },
-  { id: 'charcoal', label: 'Charcoal & Dark Grey', hex: '#494e56', neutral: true },
-  { id: 'black', label: 'Black', hex: '#1d1f22', neutral: true },
-  { id: 'olive-sage', label: 'Olive & Sage', hex: '#6a7857' },
-  { id: 'forest-green', label: 'Forest & Kelly Green', hex: '#1f563a' },
-  { id: 'tan-camel', label: 'Tan, Khaki & Camel', hex: '#c8af8c', neutral: true },
-  { id: 'brown-cognac', label: 'Brown & Cognac', hex: '#6b4329', neutral: true },
-  { id: 'burgundy', label: 'Burgundy & Wine', hex: '#6e2233' },
-  { id: 'red-pink', label: 'Red, Coral & Pink', hex: '#d85c6b' },
-  { id: 'rust-gold', label: 'Rust, Terracotta & Gold', hex: '#c46b2e' },
-  { id: 'purple-mauve', label: 'Lavender, Purple & Mauve', hex: '#7e6591' },
+export const COLOR_FAMILY_DEFS: ColorFamilyDef[] = [
+  {
+    id: 'blue',
+    label: 'Blue',
+    defaultHex: '#2563eb',
+    swatch: '#2563eb',
+    storeColorFamily: 'Blue',
+    shadeIds: ['navy', 'sky-blue', 'royal-blue', 'teal-slate'],
+  },
+  {
+    id: 'white',
+    label: 'White',
+    defaultHex: '#f7f7f5',
+    swatch: '#f7f7f5',
+    storeColorFamily: 'White / Cream',
+    shadeIds: ['white', 'cream'],
+  },
+  {
+    id: 'grey',
+    label: 'Grey',
+    defaultHex: '#8e939c',
+    swatch: '#8e939c',
+    storeColorFamily: 'Grey / Black',
+    shadeIds: ['light-grey', 'charcoal'],
+  },
+  {
+    id: 'black',
+    label: 'Black',
+    defaultHex: '#1d1f22',
+    swatch: '#1d1f22',
+    storeColorFamily: 'Grey / Black',
+    shadeIds: ['black'],
+  },
+  {
+    id: 'brown',
+    label: 'Brown & Tan',
+    defaultHex: '#8c6239',
+    swatch: '#8c6239',
+    storeColorFamily: 'Brown / Tan',
+    shadeIds: ['tan-camel', 'camel-cognac', 'brown-cognac'],
+  },
+  {
+    id: 'green',
+    label: 'Green',
+    defaultHex: '#3d6b48',
+    swatch: '#3d6b48',
+    storeColorFamily: 'Green / Olive',
+    shadeIds: ['olive-sage', 'forest-green'],
+  },
+  {
+    id: 'red',
+    label: 'Red',
+    defaultHex: '#b8323e',
+    swatch: '#b8323e',
+    storeColorFamily: 'Red / Rust',
+    shadeIds: ['true-red', 'burgundy'],
+  },
+  {
+    id: 'pink',
+    label: 'Pink',
+    defaultHex: '#e07a9a',
+    swatch: '#e07a9a',
+    storeColorFamily: 'Other',
+    shadeIds: ['blush-rose', 'coral-pink'],
+  },
+  {
+    id: 'orange-yellow',
+    label: 'Orange & Yellow',
+    defaultHex: '#d97724',
+    swatch: '#d97724',
+    storeColorFamily: 'Red / Rust',
+    shadeIds: ['rust-gold', 'yellow-gold'],
+  },
+  {
+    id: 'purple',
+    label: 'Purple',
+    defaultHex: '#7e6591',
+    swatch: '#7e6591',
+    storeColorFamily: 'Other',
+    shadeIds: ['lavender-mauve', 'plum-purple'],
+  },
+  {
+    id: 'multi',
+    label: 'Multicolor',
+    defaultHex: '#6366f1',
+    swatch: 'conic-gradient(#e11d48, #f59e0b, #10b981, #2563eb, #8b5cf6, #e11d48)',
+    storeColorFamily: 'Other',
+    shadeIds: ['multi'],
+  },
 ];
+
+export const COLOR_SHADE_DEFS: ColorShadeDef[] = [
+  { id: 'navy', familyId: 'blue', label: 'Navy', itemColorName: 'Navy', hex: '#1e2f4d', neutral: true },
+  { id: 'sky-blue', familyId: 'blue', label: 'Light & Sky Blue', itemColorName: 'Sky Blue', hex: '#78aed3' },
+  { id: 'royal-blue', familyId: 'blue', label: 'Cobalt & Medium Blue', itemColorName: 'Royal Blue', hex: '#2f62c4' },
+  { id: 'teal-slate', familyId: 'blue', label: 'Slate & Teal Blue', itemColorName: 'Slate Blue', hex: '#3b7a8c' },
+  { id: 'white', familyId: 'white', label: 'Crisp White', itemColorName: 'White', hex: '#f7f7f5', neutral: true },
+  { id: 'cream', familyId: 'white', label: 'Ivory, Cream & Oatmeal', itemColorName: 'Cream', hex: '#e8dfd0', neutral: true },
+  { id: 'light-grey', familyId: 'grey', label: 'Light & Heather Grey', itemColorName: 'Heather Grey', hex: '#b6bac0', neutral: true },
+  { id: 'charcoal', familyId: 'grey', label: 'Charcoal & Dark Grey', itemColorName: 'Charcoal', hex: '#494e56', neutral: true },
+  { id: 'black', familyId: 'black', label: 'Black', itemColorName: 'Black', hex: '#1d1f22', neutral: true },
+  { id: 'tan-camel', familyId: 'brown', label: 'Tan, Khaki & Beige', itemColorName: 'Tan', hex: '#c8af8c', neutral: true },
+  { id: 'camel-cognac', familyId: 'brown', label: 'Camel & Cognac', itemColorName: 'Camel', hex: '#b06d3b', neutral: true },
+  { id: 'brown-cognac', familyId: 'brown', label: 'Dark & Chocolate Brown', itemColorName: 'Dark Brown', hex: '#5a3825', neutral: true },
+  { id: 'olive-sage', familyId: 'green', label: 'Olive & Sage', itemColorName: 'Olive', hex: '#6a7857' },
+  { id: 'forest-green', familyId: 'green', label: 'Forest & Dark Green', itemColorName: 'Forest Green', hex: '#1f563a' },
+  { id: 'true-red', familyId: 'red', label: 'Red & Crimson', itemColorName: 'Red', hex: '#c93535' },
+  { id: 'burgundy', familyId: 'red', label: 'Burgundy & Wine', itemColorName: 'Burgundy', hex: '#6e2233' },
+  { id: 'blush-rose', familyId: 'pink', label: 'Blush & Dusty Rose', itemColorName: 'Dusty Rose', hex: '#d89aa9' },
+  { id: 'coral-pink', familyId: 'pink', label: 'Coral & Bright Pink', itemColorName: 'Pink', hex: '#e05772' },
+  { id: 'rust-gold', familyId: 'orange-yellow', label: 'Rust, Terracotta & Orange', itemColorName: 'Terracotta', hex: '#c45d2e' },
+  { id: 'yellow-gold', familyId: 'orange-yellow', label: 'Yellow, Mustard & Gold', itemColorName: 'Mustard Gold', hex: '#d9a528' },
+  { id: 'lavender-mauve', familyId: 'purple', label: 'Lavender & Mauve', itemColorName: 'Lavender', hex: '#9c82b0' },
+  { id: 'plum-purple', familyId: 'purple', label: 'Plum & Deep Purple', itemColorName: 'Plum', hex: '#5d3766' },
+  {
+    id: 'multi',
+    familyId: 'multi',
+    label: 'Multicolor',
+    itemColorName: 'Multicolor',
+    hex: '#6366f1',
+    swatch: 'conic-gradient(#e11d48, #f59e0b, #10b981, #2563eb, #8b5cf6, #e11d48)',
+  },
+];
+
+const SHADE_TO_FAMILY_MAP = new Map<string, string>(
+  COLOR_SHADE_DEFS.map((s) => [s.id, s.familyId]),
+);
 
 const NEUTRAL_SHADE_IDS = new Set(
   COLOR_SHADE_DEFS.filter((c) => c.neutral).map((c) => c.id),
@@ -353,26 +490,42 @@ export function inferItemColorShades(item: ClosetItem): string[] {
   const fam = (item.colorFamily || '').toLowerCase();
   const out = new Set<string>();
 
+  if (/\bmulti\b|multicolor|multi-color/.test(txt)) out.add('multi');
+
   if (/\bnavy\b|midnight|indigo/.test(txt) || fam === 'navy') out.add('navy');
   if (/light blue|sky|ice blue|powder blue|baby blue|chambray|celeste|periwinkle/.test(txt)) {
     out.add('sky-blue');
   }
+  if (/teal|slate blue|turquoise|aqua|petrol/.test(txt)) {
+    out.add('teal-slate');
+  }
   if (
-    (/\bblue\b|cobalt|royal|slate blue|teal|turquoise|aqua|denim/.test(txt) || fam === 'blue') &&
+    (/\bblue\b|cobalt|royal|denim/.test(txt) || fam === 'blue') &&
     !out.has('sky-blue') &&
-    !out.has('navy')
+    !out.has('navy') &&
+    !out.has('teal-slate')
   ) {
     out.add('royal-blue');
   }
-  if (/\bwhite\b|ivory|optic/.test(txt) && !/off-white/.test(txt)) out.add('white');
-  if (/cream|oatmeal|ecru|off-white|natural|bone/.test(txt)) out.add('cream');
-  if (fam === 'white / cream' && !out.has('white') && !out.has('cream')) out.add('white');
+
+  if (/\bwhite\b|optic/.test(txt) && !/off-white|warm white/.test(txt)) out.add('white');
+  if (/cream|ivory|oatmeal|oat|ecru|off-white|warm white|natural|bone|champagne/.test(txt)) {
+    out.add('cream');
+  }
+  if (
+    (fam === 'white / cream' || fam === 'white/cream') &&
+    !out.has('white') &&
+    !out.has('cream')
+  ) {
+    out.add('white');
+  }
 
   if (/charcoal|graphite|dark grey|dark gray|gunmetal/.test(txt)) out.add('charcoal');
   if (/\bblack\b|onyx|jet/.test(txt)) out.add('black');
   if (
     (/\bgrey\b|\bgray\b|silver|heather grey|heather gray|ash|pewter/.test(txt) ||
-      fam === 'grey / black') &&
+      fam === 'grey / black' ||
+      fam === 'grey/black') &&
     !out.has('charcoal') &&
     !out.has('black')
   ) {
@@ -388,37 +541,69 @@ export function inferItemColorShades(item: ClosetItem): string[] {
   ) {
     out.add('forest-green');
   }
-  if (fam === 'green / olive' && !out.has('olive-sage') && !out.has('forest-green')) {
+  if (
+    (fam === 'green / olive' || fam === 'green/olive') &&
+    !out.has('olive-sage') &&
+    !out.has('forest-green')
+  ) {
     out.add('olive-sage');
   }
 
-  if (/\btan\b|khaki|camel|sand|beige|stone|taupe/.test(txt) && !/tan brown/.test(txt)) {
+  if (/\btan\b|khaki|sand|beige|stone|taupe|nude/.test(txt) && !/tan brown/.test(txt)) {
     out.add('tan-camel');
   }
-  if (/\bbrown\b|chestnut|cognac|espresso|chocolate|walnut|mahogany|tortoise|amber/.test(txt)) {
-    out.add('brown-cognac');
-  }
-  if (fam === 'brown / tan' && !out.has('tan-camel') && !out.has('brown-cognac')) {
-    out.add('tan-camel');
-  }
-
-  if (/burgundy|maroon|wine|merlot|oxblood|plum|aubergine/.test(txt)) out.add('burgundy');
-  if (/\bred\b|crimson|scarlet|pink|coral|salmon|rose|blush|berry/.test(txt) && !/burgundy/.test(txt)) {
-    out.add('red-pink');
-  }
-  if (/rust|terracotta|burnt|orange|mustard|gold|yellow|ochre|copper/.test(txt)) {
-    out.add('rust-gold');
+  if (/camel|cognac|amber|caramel|saddle|rust brown|terra brown/.test(txt)) {
+    out.add('camel-cognac');
   }
   if (
-    fam === 'red / rust' &&
-    !out.has('burgundy') &&
-    !out.has('red-pink') &&
-    !out.has('rust-gold')
+    /\bbrown\b|chestnut|espresso|chocolate|walnut|mahogany|tortoise/.test(txt) &&
+    !out.has('camel-cognac')
   ) {
-    out.add('red-pink');
+    out.add('brown-cognac');
+  }
+  if (
+    (fam === 'brown / tan' || fam === 'brown/tan') &&
+    !out.has('tan-camel') &&
+    !out.has('camel-cognac') &&
+    !out.has('brown-cognac')
+  ) {
+    out.add('tan-camel');
   }
 
-  if (/purple|lavender|lilac|violet|mauve|fig/.test(txt)) out.add('purple-mauve');
+  if (/burgundy|maroon|wine|merlot|oxblood|bordeaux/.test(txt)) out.add('burgundy');
+  if (/\bred\b|crimson|scarlet|cherry|ruby/.test(txt) && !out.has('burgundy')) {
+    out.add('true-red');
+  }
+  if (/blush|dusty rose|dusty pink|light pink|rose|pale pink|mauve pink/.test(txt)) {
+    out.add('blush-rose');
+  }
+  if (
+    /\bpink\b|coral|salmon|berry|hot pink|fuchsia|magenta/.test(txt) &&
+    !out.has('blush-rose')
+  ) {
+    out.add('coral-pink');
+  }
+  if (/rust|terracotta|burnt|orange|copper/.test(txt)) {
+    out.add('rust-gold');
+  }
+  if (/mustard|gold|yellow|ochre|lemon/.test(txt)) {
+    out.add('yellow-gold');
+  }
+  if (
+    (fam === 'red / rust' || fam === 'red/rust') &&
+    !out.has('burgundy') &&
+    !out.has('true-red') &&
+    !out.has('rust-gold') &&
+    !out.has('blush-rose') &&
+    !out.has('coral-pink')
+  ) {
+    out.add('true-red');
+  }
+
+  if (/plum|aubergine|eggplant|deep purple/.test(txt)) out.add('plum-purple');
+  if (/purple|lavender|lilac|violet|mauve|fig/.test(txt) && !out.has('plum-purple')) {
+    out.add('lavender-mauve');
+  }
 
   if (out.size === 0) {
     const b = detectGarmentColorBucket(item);
@@ -434,6 +619,71 @@ export function inferItemColorShades(item: ClosetItem): string[] {
     else out.add('navy');
   }
 
+  return Array.from(out);
+}
+
+export function inferItemColorFamilies(item: ClosetItem): string[] {
+  const fams = new Set<string>();
+  for (const sh of inferItemColorShades(item)) {
+    const fid = SHADE_TO_FAMILY_MAP.get(sh);
+    if (fid) fams.add(fid);
+  }
+  return Array.from(fams);
+}
+
+export function shadesMatchColorSelection(
+  itemShades: string[],
+  filters: Pick<UnifiedFilterState, 'colorFamilies' | 'colorShades'>,
+): boolean {
+  if (filters.colorFamilies.length === 0 && filters.colorShades.length === 0) {
+    return true;
+  }
+  const narrowedFamilies = new Set<string>();
+  for (const shId of filters.colorShades) {
+    const fid = SHADE_TO_FAMILY_MAP.get(shId);
+    if (fid) narrowedFamilies.add(fid);
+  }
+  const broadOnlyFamilies = new Set(
+    filters.colorFamilies.filter((fid) => !narrowedFamilies.has(fid)),
+  );
+  for (const sh of itemShades) {
+    if (filters.colorShades.includes(sh)) return true;
+    const fid = SHADE_TO_FAMILY_MAP.get(sh);
+    if (fid && broadOnlyFamilies.has(fid)) return true;
+  }
+  return false;
+}
+
+export function getSelectedColorAnchorBuckets(
+  filters: Pick<UnifiedFilterState, 'colorFamilies' | 'colorShades'>,
+): string[] {
+  const out = new Set<string>();
+  const activeShades = new Set<string>(filters.colorShades);
+  const narrowedFamilies = new Set<string>();
+  for (const sh of filters.colorShades) {
+    const fid = SHADE_TO_FAMILY_MAP.get(sh);
+    if (fid) narrowedFamilies.add(fid);
+  }
+  for (const fid of filters.colorFamilies) {
+    if (!narrowedFamilies.has(fid)) {
+      const fam = COLOR_FAMILY_DEFS.find((f) => f.id === fid);
+      for (const sh of fam?.shadeIds ?? []) activeShades.add(sh);
+    }
+  }
+  for (const sh of activeShades) {
+    if (sh === 'navy') out.add('navy');
+    else if (sh === 'sky-blue' || sh === 'royal-blue' || sh === 'teal-slate') out.add('blue');
+    else if (sh === 'white' || sh === 'cream') out.add('white');
+    else if (sh === 'light-grey' || sh === 'charcoal') out.add('grey');
+    else if (sh === 'black') out.add('black');
+    else if (sh === 'olive-sage' || sh === 'forest-green') out.add('green');
+    else if (sh === 'tan-camel' || sh === 'camel-cognac') out.add('camel');
+    else if (sh === 'brown-cognac') out.add('brown');
+    else if (sh === 'burgundy') out.add('burgundy');
+    else if (sh === 'rust-gold' || sh === 'yellow-gold' || sh === 'true-red' || sh === 'blush-rose' || sh === 'coral-pink') {
+      out.add('rust');
+    }
+  }
   return Array.from(out);
 }
 
@@ -765,10 +1015,7 @@ export function itemMatchesUnifiedFilters(
   if (filters.neutralOnly && !itemShades.some((s) => NEUTRAL_SHADE_IDS.has(s))) {
     return false;
   }
-  if (
-    filters.colorShades.length > 0 &&
-    !filters.colorShades.some((s) => itemShades.includes(s))
-  ) {
+  if (!shadesMatchColorSelection(itemShades, filters)) {
     return false;
   }
 
@@ -794,9 +1041,11 @@ export function itemMatchesUnifiedFilters(
     if (!filters.styles.some((st) => itemStyles.includes(st))) return false;
   }
   if (filters.combos.length > 0) {
+    const effectiveAnchors =
+      anchorColorBuckets.length > 0 ? anchorColorBuckets : getSelectedColorAnchorBuckets(filters);
     if (
       !filters.combos.some((cb) =>
-        itemMatchesCombinationStyleInCloset(item, cb, anchorColorBuckets),
+        itemMatchesCombinationStyleInCloset(item, cb, effectiveAnchors),
       )
     ) {
       return false;
@@ -853,12 +1102,11 @@ export function outfitMatchesUnifiedFilters(
     );
     if (!allNeutral) return false;
   }
-  if (filters.colorShades.length > 0) {
-    const hasShade = pieces.some((p) => {
-      const sh = inferItemColorShades(p);
-      return filters.colorShades.some((s) => sh.includes(s));
-    });
-    if (!hasShade) return false;
+  if (filters.colorFamilies.length > 0 || filters.colorShades.length > 0) {
+    const hasColorMatch = pieces.some((p) =>
+      shadesMatchColorSelection(inferItemColorShades(p), filters),
+    );
+    if (!hasColorMatch) return false;
   }
 
   // 3. Material
@@ -993,13 +1241,28 @@ export function getActiveFilterChips(
       remove: (prev) => ({ ...prev, neutralOnly: false }),
     });
   }
+  for (const fid of filters.colorFamilies) {
+    const fam = COLOR_FAMILY_DEFS.find((c) => c.id === fid);
+    const childSet = new Set(fam?.shadeIds ?? []);
+    chips.push({
+      key: `colorfam:${fid}`,
+      category: 'Color',
+      label: fam?.label ?? fid,
+      hex: fam?.swatch ?? fam?.defaultHex,
+      remove: (prev) => ({
+        ...prev,
+        colorFamilies: prev.colorFamilies.filter((x) => x !== fid),
+        colorShades: prev.colorShades.filter((s) => !childSet.has(s)),
+      }),
+    });
+  }
   for (const shId of filters.colorShades) {
     const def = COLOR_SHADE_DEFS.find((c) => c.id === shId);
     chips.push({
       key: `shade:${shId}`,
-      category: 'Color',
+      category: 'Shade',
       label: def?.label ?? shId,
-      hex: def?.hex,
+      hex: def?.swatch ?? def?.hex,
       remove: (prev) => ({
         ...prev,
         colorShades: prev.colorShades.filter((x) => x !== shId),
@@ -1123,14 +1386,21 @@ const COLOR_SHADE_SORT_RANK: Record<string, number> = {
   navy: 6,
   'sky-blue': 7,
   'royal-blue': 8,
-  'olive-sage': 9,
-  'forest-green': 10,
-  'tan-camel': 11,
-  'brown-cognac': 12,
-  burgundy: 13,
-  'rust-gold': 14,
-  'red-pink': 15,
-  'purple-mauve': 16,
+  'teal-slate': 9,
+  'olive-sage': 10,
+  'forest-green': 11,
+  'tan-camel': 12,
+  'camel-cognac': 13,
+  'brown-cognac': 14,
+  burgundy: 15,
+  'true-red': 16,
+  'blush-rose': 17,
+  'coral-pink': 18,
+  'rust-gold': 19,
+  'yellow-gold': 20,
+  'lavender-mauve': 21,
+  'plum-purple': 22,
+  multi: 23,
 };
 
 function hexLuma(hex: string): number {

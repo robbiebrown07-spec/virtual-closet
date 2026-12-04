@@ -25,6 +25,7 @@ import {
 } from '../lib/style-taxonomy';
 import {
   EMPTY_UNIFIED_FILTERS,
+  getSelectedColorAnchorBuckets,
   groupItemsByCategorySubcategoryColor,
   isUnifiedFilterEmpty,
   itemMatchesUnifiedFilters,
@@ -143,19 +144,7 @@ export const ClosetCatalogView: React.FC<ClosetCatalogViewProps> = ({
   }, [scopePool]);
 
   const anchorBuckets = useMemo(() => {
-    const out: string[] = [];
-    for (const sh of filters.colorShades) {
-      if (sh === 'navy') out.push('navy');
-      else if (sh === 'sky-blue' || sh === 'royal-blue') out.push('blue');
-      else if (sh === 'white' || sh === 'cream') out.push('white');
-      else if (sh === 'light-grey' || sh === 'charcoal') out.push('grey');
-      else if (sh === 'black') out.push('black');
-      else if (sh === 'olive-sage' || sh === 'forest-green') out.push('green');
-      else if (sh === 'tan-camel') out.push('camel');
-      else if (sh === 'brown-cognac') out.push('brown');
-      else if (sh === 'burgundy') out.push('burgundy');
-      else if (sh === 'rust-gold' || sh === 'red-pink') out.push('rust');
-    }
+    const out = getSelectedColorAnchorBuckets(filters);
     if (out.length === 0 && activeWornIds.length > 0) {
       const byId = new Map(scopePool.map((i) => [i.id, i]));
       for (const wid of activeWornIds) {
@@ -164,7 +153,7 @@ export const ClosetCatalogView: React.FC<ClosetCatalogViewProps> = ({
       }
     }
     return Array.from(new Set(out));
-  }, [filters.colorShades, activeWornIds, scopePool]);
+  }, [filters, activeWornIds, scopePool]);
 
   const filteredItems = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();

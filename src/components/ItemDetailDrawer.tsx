@@ -36,7 +36,11 @@ import {
 } from '../lib/live-gemini';
 import {
   classifyItemFamilyAndSub,
+  COLOR_FAMILY_DEFS,
+  COLOR_SHADE_DEFS,
   familyAndSubToClothingCategory,
+  inferItemColorFamilies,
+  inferItemColorShades,
   ITEM_FAMILY_DEFS,
 } from '../lib/unified-filters';
 import {
@@ -1252,26 +1256,144 @@ export const ItemDetailDrawer: React.FC<ItemDetailDrawerProps> = ({
               );
             })()}
 
-            <div className="form-field">
-              <label htmlFor="edit-color">Color &amp; Swatch</label>
-              <div style={{ display: 'flex', gap: 8 }}>
-                <input
-                  type="color"
-                  aria-label="Swatch hex color"
-                  value={/^#[0-9a-fA-F]{6}$/.test(colorHex) ? colorHex : '#2a4365'}
-                  onChange={(e) => setColorHex(e.target.value)}
-                  onBlur={() => void handleSaveFields()}
-                  style={{ width: 44, padding: 3, cursor: 'pointer' }}
-                />
-                <input
-                  id="edit-color"
-                  style={{ flex: 1 }}
-                  value={color}
-                  onChange={(e) => setColor(e.target.value)}
-                  onBlur={() => void handleSaveFields()}
-                />
-              </div>
-            </div>
+            {(() => {
+              const virtualColorItem: ClosetItem = {
+                ...item,
+                color,
+                colorHex,
+              };
+              const detectedFamIds = inferItemColorFamilies(virtualColorItem);
+              const activeColorFam =
+                COLOR_FAMILY_DEFS.find((f) => f.id === detectedFamIds[0]) ?? COLOR_FAMILY_DEFS[0];
+              const famShades = activeColorFam.shadeIds
+                .map((sid) => COLOR_SHADE_DEFS.find((s) => s.id === sid))
+                .filter((s): s is NonNullable<typeof s> => Boolean(s));
+              const detectedShadeIds = inferItemColorShades(virtualColorItem);
+              const activeShadeId =
+                color.trim().toLowerCase() === activeColorFam.label.toLowerCase()
+                  ? '__broad__'
+                  : (famShades.find((s) => detectedShadeIds.includes(s.id))?.id ?? '__broad__');
+
+              return (
+                <>
+                  <div className="form-field">
+                    <label htmlFor="edit-color-family">Color (Broad)</label>
+                    <select
+                      id="edit-color-family"
+                      value={activeColorFam.id}
+                      onChange={(e) => {
+                        const nextFam =
+                          COLOR_FAMILY_DEFS.find((f) => f.id === e.target.value) ??
+                          COLOR_FAMILY_DEFS[0];
+                        setColor(nextFam.label);
+                        setColorHex(nextFam.defaultHex);
+                        void onUpdate(item.id, {
+                          color: nextFam.label,
+                          colorFamily: nextFam.storeColorFamily,
+                          colorHex: nextFam.defaultHex,
+                        });
+                      }}
+                    >
+                      {COLOR_FAMILY_DEFS.map((cf) => (
+                        <option key={cf.id} value={cf.id}>
+                          {cf.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  {famShades.length > 1 && (
+                    <div className="form-field">
+                      <label htmlFor="edit-color-shade">Specific Shade (Optional)</label>
+                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                        <button
+                          type="button"
+                          className={`color-chip ${activeShadeId === '__broad__' && color.trim().toLowerCase() === activeColorFam.label.toLowerCase() ? 'is-active' : ''}`}
+                          onClick={() => {
+                            setColor(activeColorFam.label);
+                            setColorHex(activeColorFam.defaultHex);
+                            void onUpdate(item.id, {
+                              color: activeColorFam.label,
+                              colorFamily: activeColorFam.storeColorFamily,
+                              colorHex: activeColorFam.defaultHex,
+                            });
+                          }}
+                        >
+                          <span
+                            style={{
+                              width: 10,
+                              height: 10,
+                              borderRadius: '50%',
+                              background: activeColorFam.swatch,
+                              border: '1px solid rgba(0,0,0,0.2)',
+                              display: 'inline-block',
+                              marginRight: 5,
+                            }}
+                          />
+                          {activeColorFam.label} (Broad)
+                        </button>
+                        {famShades.map((sh) => {
+                          const isShadeActive =
+                            color.trim().toLowerCase() === sh.itemColorName.toLowerCase() ||
+                            (activeShadeId === sh.id &&
+                              color.trim().toLowerCase() !== activeColorFam.label.toLowerCase());
+                          return (
+                            <button
+                              key={sh.id}
+                              type="button"
+                              className={`color-chip ${isShadeActive ? 'is-active' : ''}`}
+                              onClick={() => {
+                                setColor(sh.itemColorName);
+                                setColorHex(sh.hex);
+                                void onUpdate(item.id, {
+                                  color: sh.itemColorName,
+                                  colorFamily: activeColorFam.storeColorFamily,
+                                  colorHex: sh.hex,
+                                });
+                              }}
+                            >
+                              <span
+                                style={{
+                                  width: 10,
+                                  height: 10,
+                                  borderRadius: '50%',
+                                  background: sh.swatch ?? sh.hex,
+                                  border: '1px solid rgba(0,0,0,0.2)',
+                                  display: 'inline-block',
+                                  marginRight: 5,
+                                }}
+                              />
+                              {sh.itemColorName}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+
+                  <div className="form-field">
+                    <label htmlFor="edit-color">Exact Color Name &amp; Swatch</label>
+                    <div style={{ display: 'flex', gap: 8 }}>
+                      <input
+                        type="color"
+                        aria-label="Swatch hex color"
+                        value={/^#[0-9a-fA-F]{6}$/.test(colorHex) ? colorHex : '#2a4365'}
+                        onChange={(e) => setColorHex(e.target.value)}
+                        onBlur={() => void handleSaveFields()}
+                        style={{ width: 44, padding: 3, cursor: 'pointer' }}
+                      />
+                      <input
+                        id="edit-color"
+                        style={{ flex: 1 }}
+                        value={color}
+                        onChange={(e) => setColor(e.target.value)}
+                        onBlur={() => void handleSaveFields()}
+                      />
+                    </div>
+                  </div>
+                </>
+              );
+            })()}
 
             <div className="form-field">
               <label htmlFor="edit-pattern">Pattern</label>
