@@ -12,10 +12,12 @@ import { detectGarmentColorBucket, inferItemStyles } from './style-taxonomy';
 import { parsePackerDirectives } from './trip-packer';
 import {
   computeOutfitSignature,
+  type GarmentCueId,
   inferItemColorShades,
   inferItemFormalities,
   inferItemPatterns,
   inferItemSeasons,
+  shadesMatchColorSelection,
 } from './unified-filters';
 
 export type BuilderFormalityChoice =
@@ -27,13 +29,7 @@ export type BuilderFormalityChoice =
 
 export type BuilderWarmthChoice = 'Any' | 'Warm' | 'Mild' | 'Cold';
 
-export type BuilderGarmentCue =
-  | 'short-sleeve'
-  | 'long-sleeve'
-  | 'sweater'
-  | 'jacket'
-  | 'long-pants'
-  | 'shorts';
+export type BuilderGarmentCue = GarmentCueId;
 
 export interface BuilderInputGoal {
   lockedSlots: Record<string, string | null>;
@@ -41,6 +37,10 @@ export interface BuilderInputGoal {
   warmth: BuilderWarmthChoice;
   cues: BuilderGarmentCue[];
   description: string;
+  colorFilter?: {
+    colorFamilies: string[];
+    colorShades: string[];
+  };
 }
 
 export interface BuilderSuggestedOutfit {
@@ -242,20 +242,34 @@ export function generateBuilderSuggestions(params: {
     if (dir.noBlazer && /blazer|suit|sport coat/.test(txt)) return -9999;
     if (dir.noTie && sl === 'neckwear') return -9999;
 
-    // Hard silhouette cues from Step A
+    // Hard silhouette cues from Coverage & Layers filter
     if (sl === 'bottom') {
       const sh = isShortsBottom(it);
-      if (cues.has('long-pants') && !cues.has('shorts') && sh) return -9999;
-      if (cues.has('shorts') && !cues.has('long-pants') && !sh) return -9999;
+      const isSkirt = /\bskirt\b/.test(txt);
+      if (cues.has('long-pants') && !cues.has('shorts') && !cues.has('skirt') && (sh || isSkirt)) {
+        return -9999;
+      }
+      if (cues.has('shorts') && !cues.has('long-pants') && !cues.has('skirt') && !sh) {
+        return -9999;
+      }
+      if (cues.has('skirt') && !cues.has('long-pants') && !cues.has('shorts') && !isSkirt) {
+        return -9999;
+      }
       if (effWarmth === 'Cold' && sh && !cues.has('shorts')) return -9999;
       if (effFormality === 'Business / Formal' && sh) return -9999;
     }
     if (sl === 'top') {
-      if (cues.has('short-sleeve') && !cues.has('long-sleeve') && !isShortSleeveTop(it)) {
+      const isOnePiece = isDressOrOnePiece(it);
+      if (cues.has('dress') && !cues.has('short-sleeve') && !cues.has('long-sleeve') && !isOnePiece) {
         return -9999;
       }
-      if (cues.has('long-sleeve') && !cues.has('short-sleeve') && !isLongSleeveTop(it)) {
-        return -9999;
+      if (!cues.has('dress')) {
+        if (cues.has('short-sleeve') && !cues.has('long-sleeve') && !isShortSleeveTop(it)) {
+          return -9999;
+        }
+        if (cues.has('long-sleeve') && !cues.has('short-sleeve') && !isLongSleeveTop(it)) {
+          return -9999;
+        }
       }
     }
     if (sl === 'outer') {
@@ -310,9 +324,16 @@ export function generateBuilderSuggestions(params: {
       if (/suit|blazer|dress shirt|necktie|loafer|dress shoe/.test(txt)) sc -= 45;
     }
 
-    // Color & pattern cues from description
+    // Color & pattern cues from description + active Color filter
     if (dir.preferredShades.length > 0 && dir.preferredShades.some((s) => itemShades.includes(s))) {
       sc += 34;
+    }
+    if (
+      goal.colorFilter &&
+      (goal.colorFilter.colorFamilies.length > 0 || goal.colorFilter.colorShades.length > 0) &&
+      shadesMatchColorSelection(itemShades, goal.colorFilter)
+    ) {
+      sc += 32;
     }
     if (dir.wantsPatternMix && itemPats.some((p) => p !== 'solid')) {
       sc += 24;

@@ -11,10 +11,14 @@ import {
   countActiveUnifiedFilters,
   EMPTY_UNIFIED_FILTERS,
   FORMALITY_DEFS,
+  GARMENT_CUE_DEFS,
+  GARMENT_CUE_GROUPS,
+  type GarmentCueId,
   getActiveFilterChips,
   inferItemColorFamilies,
   inferItemColorShades,
   inferItemFormalities,
+  inferItemGarmentCues,
   inferItemMaterials,
   inferItemOccasions,
   inferItemPatterns,
@@ -56,7 +60,7 @@ const SECONDARY_SECTIONS: Array<{ id: MeceFilterSectionId; label: string }> = [
   { id: 'material', label: 'Material' },
   { id: 'pattern', label: 'Pattern' },
   { id: 'style', label: 'Style' },
-  { id: 'occasion', label: 'Season & Occasion' },
+  { id: 'occasion', label: 'Occasion' },
   { id: 'brand', label: 'Brand' },
 ];
 
@@ -73,7 +77,7 @@ export const UnifiedFilterBar: React.FC<UnifiedFilterBarProps> = ({
 }) => {
   const [openSection, setOpenSection] = useState<MeceFilterSectionId | null>(null);
   const [brandQuery, setBrandQuery] = useState('');
-  const [styleSubTab, setStyleSubTab] = useState<'dress-code' | 'aesthetic' | 'pairing'>('aesthetic');
+  const [styleSubTab, setStyleSubTab] = useState<'aesthetic' | 'pairing'>('aesthetic');
 
   // Precompute facet counts across the item pool so every sub-category pill shows accurate live counts
   const facetCounts = useMemo(() => {
@@ -83,6 +87,7 @@ export const UnifiedFilterBar: React.FC<UnifiedFilterBarProps> = ({
     let neutralCount = 0;
     const colorFamilyCounts = new Map<string, number>();
     const shadeCounts = new Map<string, number>();
+    const cueCounts = new Map<GarmentCueId, number>();
     const materialCounts = new Map<string, number>();
     const patternCounts = new Map<string, number>();
     const formalityCounts = new Map<string, number>();
@@ -104,6 +109,9 @@ export const UnifiedFilterBar: React.FC<UnifiedFilterBarProps> = ({
       for (const s of shades) shadeCounts.set(s, (shadeCounts.get(s) ?? 0) + 1);
       for (const cf of inferItemColorFamilies(it)) {
         colorFamilyCounts.set(cf, (colorFamilyCounts.get(cf) ?? 0) + 1);
+      }
+      for (const cue of inferItemGarmentCues(it)) {
+        cueCounts.set(cue, (cueCounts.get(cue) ?? 0) + 1);
       }
 
       for (const m of inferItemMaterials(it)) {
@@ -144,6 +152,7 @@ export const UnifiedFilterBar: React.FC<UnifiedFilterBarProps> = ({
       neutralCount,
       colorFamilyCounts,
       shadeCounts,
+      cueCounts,
       materialCounts,
       patternCounts,
       formalityCounts,
@@ -161,15 +170,14 @@ export const UnifiedFilterBar: React.FC<UnifiedFilterBarProps> = ({
       }
       return filters.itemFamilies.length + filters.itemSubcategories.length;
     }
-    if (sec === 'color') {
-      return countActiveColorSelections(filters);
-    }
+    if (sec === 'color') return countActiveColorSelections(filters);
+    if (sec === 'formality') return filters.formalities.length;
+    if (sec === 'weather') return filters.seasons.length;
+    if (sec === 'coverage') return filters.garmentCues.length;
     if (sec === 'material') return filters.materials.length;
     if (sec === 'pattern') return filters.patterns.length;
-    if (sec === 'style') {
-      return filters.formalities.length + filters.styles.length + filters.combos.length;
-    }
-    if (sec === 'occasion') return filters.seasons.length + filters.occasions.length;
+    if (sec === 'style') return filters.styles.length + filters.combos.length;
+    if (sec === 'occasion') return filters.occasions.length;
     if (sec === 'brand') return filters.brands.length;
     return 0;
   };
@@ -226,12 +234,13 @@ export const UnifiedFilterBar: React.FC<UnifiedFilterBarProps> = ({
     flexShrink: 0,
   });
 
-  const primarySections: Array<{ id: MeceFilterSectionId; label: string }> = hideItemSection
-    ? [{ id: 'color', label: 'Color' }]
-    : [
-        { id: 'item', label: 'Clothing Item' },
-        { id: 'color', label: 'Color' },
-      ];
+  const primarySections: Array<{ id: MeceFilterSectionId; label: string }> = [
+    ...(hideItemSection ? [] : [{ id: 'item' as const, label: 'Clothing Item' }]),
+    { id: 'color', label: 'Color' },
+    { id: 'formality', label: 'Formality' },
+    { id: 'weather', label: 'Weather & Weight' },
+    { id: 'coverage', label: 'Coverage & Layers' },
+  ];
 
   const secondaryActiveCount = SECONDARY_SECTIONS.reduce(
     (sum, s) => sum + sectionActiveCount(s.id),
@@ -352,7 +361,7 @@ export const UnifiedFilterBar: React.FC<UnifiedFilterBarProps> = ({
           }}
         >
           <SlidersHorizontal size={13} />
-          <span>Filters</span>
+          <span>More Filters</span>
           {secondaryActiveCount > 0 && (
             <span
               style={{
@@ -598,7 +607,15 @@ export const UnifiedFilterBar: React.FC<UnifiedFilterBarProps> = ({
                   color: 'var(--accent)',
                 }}
               >
-                {openSection === 'item' ? 'Clothing Item' : 'Color'}
+                {openSection === 'item'
+                  ? 'Clothing Item'
+                  : openSection === 'color'
+                    ? 'Color'
+                    : openSection === 'formality'
+                      ? 'Formality'
+                      : openSection === 'weather'
+                        ? 'Outdoor Weather & Clothing Weight'
+                        : 'Coverage & Layers'}
               </span>
             )}
             <button
@@ -906,6 +923,155 @@ export const UnifiedFilterBar: React.FC<UnifiedFilterBarProps> = ({
             </div>
           )}
 
+          {/* 2B. FORMALITY PANEL */}
+          {openSection === 'formality' && (
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+              {FORMALITY_DEFS.map((fm) => {
+                const cnt = facetCounts.formalityCounts.get(fm.id) ?? 0;
+                const act = filters.formalities.includes(fm.id);
+                return (
+                  <button
+                    key={fm.id}
+                    type="button"
+                    onClick={() =>
+                      onChange({
+                        ...filters,
+                        formalities: toggleArrayValue(filters.formalities, fm.id),
+                      })
+                    }
+                    style={pillBtnStyle(act)}
+                  >
+                    {act && <Check size={12} />}
+                    <span>{fm.label}</span>
+                    <span style={{ opacity: 0.68 }}>{cnt}</span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+
+          {/* 2C. WEATHER & CLOTHING WEIGHT PANEL */}
+          {openSection === 'weather' && (
+            <div style={{ display: 'grid', gap: 8 }}>
+              <div style={{ fontSize: 12, color: 'var(--ink-2)' }}>
+                Pick the outdoor weather — we match the right clothing weight automatically:
+              </div>
+              <div
+                style={{
+                  display: 'grid',
+                  gridTemplateColumns: 'repeat(auto-fill, minmax(215px, 1fr))',
+                  gap: 8,
+                }}
+              >
+                {SEASON_DEFS.map((sn) => {
+                  const cnt = facetCounts.seasonCounts.get(sn.id) ?? 0;
+                  const act = filters.seasons.includes(sn.id);
+                  return (
+                    <button
+                      key={sn.id}
+                      type="button"
+                      onClick={() =>
+                        onChange({
+                          ...filters,
+                          seasons: toggleArrayValue(filters.seasons, sn.id),
+                        })
+                      }
+                      style={{
+                        padding: '9px 11px',
+                        borderRadius: 12,
+                        border: act ? '1.5px solid var(--accent)' : '1px solid var(--line)',
+                        background: act ? 'var(--accent-soft)' : 'var(--bg)',
+                        textAlign: 'left',
+                        cursor: 'pointer',
+                        display: 'grid',
+                        gap: 2,
+                      }}
+                    >
+                      <div
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          gap: 6,
+                        }}
+                      >
+                        <span
+                          style={{
+                            fontSize: 12.5,
+                            fontWeight: 600,
+                            color: act ? 'var(--accent)' : 'var(--ink)',
+                          }}
+                        >
+                          {sn.label}
+                        </span>
+                        <span style={{ fontSize: 11.5, color: 'var(--ink-2)' }}>{cnt}</span>
+                      </div>
+                      <span style={{ fontSize: 11.5, color: 'var(--ink-2)', lineHeight: 1.35 }}>
+                        {sn.weatherSummary} → {sn.clothingSummary}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {/* 2D. COVERAGE & LAYERS PANEL */}
+          {openSection === 'coverage' && (
+            <div style={{ display: 'grid', gap: 10 }}>
+              {GARMENT_CUE_GROUPS.map((grp) => {
+                const list = GARMENT_CUE_DEFS.filter(
+                  (g) =>
+                    g.group === grp &&
+                    ((facetCounts.cueCounts.get(g.id) ?? 0) > 0 ||
+                      filters.garmentCues.includes(g.id)),
+                );
+                if (list.length === 0) return null;
+                return (
+                  <div key={grp} style={{ display: 'grid', gap: 5 }}>
+                    <div
+                      style={{
+                        fontSize: 11,
+                        fontWeight: 700,
+                        textTransform: 'uppercase',
+                        letterSpacing: '0.05em',
+                        color: 'var(--ink-2)',
+                      }}
+                    >
+                      {grp}
+                    </div>
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                      {list.map((cue) => {
+                        const cnt = facetCounts.cueCounts.get(cue.id) ?? 0;
+                        const act = filters.garmentCues.includes(cue.id);
+                        return (
+                          <button
+                            key={cue.id}
+                            type="button"
+                            onClick={() =>
+                              onChange({
+                                ...filters,
+                                garmentCues: toggleArrayValue(
+                                  filters.garmentCues,
+                                  cue.id,
+                                ) as GarmentCueId[],
+                              })
+                            }
+                            style={pillBtnStyle(act)}
+                          >
+                            {act && <Check size={12} />}
+                            <span>{cue.label}</span>
+                            <span style={{ opacity: 0.68 }}>{cnt}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+
           {/* 3. MATERIAL PANEL */}
           {openSection === 'material' && (
             <div style={{ display: 'grid', gap: 10 }}>
@@ -1012,14 +1178,13 @@ export const UnifiedFilterBar: React.FC<UnifiedFilterBarProps> = ({
             </div>
           )}
 
-          {/* 5. STYLE PANEL (Dress Code · Aesthetic Styles · Outfit Pairing Formulas) */}
+          {/* 5. STYLE PANEL (Aesthetic Styles · Outfit Pairing Formulas) */}
           {openSection === 'style' && (
             <div style={{ display: 'grid', gap: 10 }}>
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
                 {(
                   [
                     { id: 'aesthetic', label: `Aesthetics (${STYLE_DEFINITIONS.length})` },
-                    { id: 'dress-code', label: 'Dress Code (4)' },
                     { id: 'pairing', label: `Pairing Formulas (${COMBINATION_STYLE_DEFINITIONS.length})` },
                   ] as const
                 ).map((tb) => (
@@ -1046,32 +1211,6 @@ export const UnifiedFilterBar: React.FC<UnifiedFilterBarProps> = ({
                   </button>
                 ))}
               </div>
-
-              {styleSubTab === 'dress-code' && (
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-                  {FORMALITY_DEFS.map((fm) => {
-                    const cnt = facetCounts.formalityCounts.get(fm.id) ?? 0;
-                    const act = filters.formalities.includes(fm.id);
-                    return (
-                      <button
-                        key={fm.id}
-                        type="button"
-                        onClick={() =>
-                          onChange({
-                            ...filters,
-                            formalities: toggleArrayValue(filters.formalities, fm.id),
-                          })
-                        }
-                        style={pillBtnStyle(act)}
-                      >
-                        {act && <Check size={12} />}
-                        <span>{fm.label}</span>
-                        <span style={{ opacity: 0.68 }}>{cnt}</span>
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
 
               {styleSubTab === 'aesthetic' && (
                 <div style={{ display: 'grid', gap: 8 }}>
@@ -1171,82 +1310,30 @@ export const UnifiedFilterBar: React.FC<UnifiedFilterBarProps> = ({
             </div>
           )}
 
-          {/* 6. SEASON & OCCASION PANEL */}
+          {/* 6. OCCASION PANEL */}
           {openSection === 'occasion' && (
-            <div style={{ display: 'grid', gap: 10 }}>
-              <div style={{ display: 'grid', gap: 5 }}>
-                <div
-                  style={{
-                    fontSize: 11,
-                    fontWeight: 700,
-                    textTransform: 'uppercase',
-                    letterSpacing: '0.05em',
-                    color: 'var(--ink-2)',
-                  }}
-                >
-                  Weather &amp; Season
-                </div>
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-                  {SEASON_DEFS.map((sn) => {
-                    const cnt = facetCounts.seasonCounts.get(sn.id) ?? 0;
-                    const act = filters.seasons.includes(sn.id);
-                    return (
-                      <button
-                        key={sn.id}
-                        type="button"
-                        onClick={() =>
-                          onChange({
-                            ...filters,
-                            seasons: toggleArrayValue(filters.seasons, sn.id),
-                          })
-                        }
-                        style={pillBtnStyle(act)}
-                      >
-                        {act && <Check size={12} />}
-                        <span>{sn.label}</span>
-                        <span style={{ opacity: 0.68 }}>{cnt}</span>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              <div style={{ display: 'grid', gap: 5 }}>
-                <div
-                  style={{
-                    fontSize: 11,
-                    fontWeight: 700,
-                    textTransform: 'uppercase',
-                    letterSpacing: '0.05em',
-                    color: 'var(--ink-2)',
-                  }}
-                >
-                  Occasion
-                </div>
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-                  {OCCASION_DEFS.map((oc) => {
-                    const cnt = facetCounts.occasionCounts.get(oc.id) ?? 0;
-                    const act = filters.occasions.includes(oc.id);
-                    return (
-                      <button
-                        key={oc.id}
-                        type="button"
-                        onClick={() =>
-                          onChange({
-                            ...filters,
-                            occasions: toggleArrayValue(filters.occasions, oc.id),
-                          })
-                        }
-                        style={pillBtnStyle(act)}
-                      >
-                        {act && <Check size={12} />}
-                        <span>{oc.label}</span>
-                        <span style={{ opacity: 0.68 }}>{cnt}</span>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+              {OCCASION_DEFS.map((oc) => {
+                const cnt = facetCounts.occasionCounts.get(oc.id) ?? 0;
+                const act = filters.occasions.includes(oc.id);
+                return (
+                  <button
+                    key={oc.id}
+                    type="button"
+                    onClick={() =>
+                      onChange({
+                        ...filters,
+                        occasions: toggleArrayValue(filters.occasions, oc.id),
+                      })
+                    }
+                    style={pillBtnStyle(act)}
+                  >
+                    {act && <Check size={12} />}
+                    <span>{oc.label}</span>
+                    <span style={{ opacity: 0.68 }}>{cnt}</span>
+                  </button>
+                );
+              })}
             </div>
           )}
 

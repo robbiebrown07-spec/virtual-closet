@@ -21,11 +21,24 @@ import {
 export type MeceFilterSectionId =
   | 'item'
   | 'color'
+  | 'formality'
+  | 'weather'
+  | 'coverage'
   | 'material'
   | 'pattern'
   | 'style'
   | 'occasion'
   | 'brand';
+
+export type GarmentCueId =
+  | 'short-sleeve'
+  | 'long-sleeve'
+  | 'sweater'
+  | 'jacket'
+  | 'long-pants'
+  | 'shorts'
+  | 'skirt'
+  | 'dress';
 
 export interface UnifiedFilterState {
   itemFamilies: string[];
@@ -34,6 +47,7 @@ export interface UnifiedFilterState {
   neutralOnly: boolean;
   colorFamilies: string[];
   colorShades: string[];
+  garmentCues: GarmentCueId[];
   materials: string[];
   patterns: string[];
   formalities: string[];
@@ -51,6 +65,7 @@ export const EMPTY_UNIFIED_FILTERS: UnifiedFilterState = {
   neutralOnly: false,
   colorFamilies: [],
   colorShades: [],
+  garmentCues: [],
   materials: [],
   patterns: [],
   formalities: [],
@@ -69,6 +84,7 @@ export function isUnifiedFilterEmpty(f: UnifiedFilterState): boolean {
     !f.neutralOnly &&
     f.colorFamilies.length === 0 &&
     f.colorShades.length === 0 &&
+    f.garmentCues.length === 0 &&
     f.materials.length === 0 &&
     f.patterns.length === 0 &&
     f.formalities.length === 0 &&
@@ -102,6 +118,7 @@ export function countActiveUnifiedFilters(
   return (
     (ignoreItemFilters ? 0 : f.itemFamilies.length + f.itemSubcategories.length) +
     countActiveColorSelections(f) +
+    f.garmentCues.length +
     f.materials.length +
     f.patterns.length +
     f.formalities.length +
@@ -863,13 +880,13 @@ export function inferItemPatterns(item: ClosetItem): string[] {
 }
 
 // ============================================================================
-// 5. STYLE (Dress Code + 20 Aesthetics + 15 Pairing Formulas)
+// 5. FORMALITY & STYLE (Formality + 20 Aesthetics + 15 Pairing Formulas)
 // ============================================================================
 export const FORMALITY_DEFS: Array<{ id: string; label: string }> = [
   { id: 'Casual', label: 'Casual' },
   { id: 'Smart Casual', label: 'Smart Casual' },
-  { id: 'Active', label: 'Active & Sport' },
   { id: 'Business / Formal', label: 'Business & Formal' },
+  { id: 'Active', label: 'Active & Golf' },
 ];
 
 export function inferItemFormalities(item: ClosetItem): string[] {
@@ -877,7 +894,7 @@ export function inferItemFormalities(item: ClosetItem): string[] {
   if (item.formality) out.add(item.formality);
   const txt = `${item.name} ${item.subcategory} ${item.category} ${item.notes ?? ''}`.toLowerCase();
 
-  if (/running|dri-fit|athletic|gym|marathon|nyrr|workout|swim/.test(txt)) {
+  if (/running|dri-fit|athletic|gym|marathon|nyrr|workout|swim|golf/.test(txt)) {
     out.add('Active');
   }
   if (
@@ -900,14 +917,155 @@ export function inferItemFormalities(item: ClosetItem): string[] {
 export { STYLE_DEFINITIONS, STYLE_GROUPS, COMBINATION_STYLE_DEFINITIONS };
 
 // ============================================================================
-// 6. SEASON & OCCASION (Weather / Season + Real-Life Occasions)
+// 6. WEATHER & CLOTHING WEIGHT + COVERAGE & LAYERS + OCCASION
 // ============================================================================
-export const SEASON_DEFS: Array<{ id: string; label: string }> = [
-  { id: 'warm', label: 'Warm / Spring–Summer' },
-  { id: 'mild', label: 'Mild / Transitional' },
-  { id: 'cold', label: 'Cold / Fall–Winter' },
-  { id: 'year-round', label: 'Year-Round' },
+export interface WeatherWeightDef {
+  id: string;
+  label: string;
+  chipLabel: string;
+  weatherSummary: string;
+  clothingSummary: string;
+}
+
+export const SEASON_DEFS: WeatherWeightDef[] = [
+  {
+    id: 'warm',
+    label: 'Warm Weather · Light Clothes',
+    chipLabel: 'Warm Weather (Light Clothes)',
+    weatherSummary: 'Hot or warm outside',
+    clothingSummary: 'Breathable tees, polos, linen & shorts',
+  },
+  {
+    id: 'mild',
+    label: 'Mild Weather · Midweight',
+    chipLabel: 'Mild Weather (Midweight)',
+    weatherSummary: 'Comfortable / mild outside',
+    clothingSummary: 'Everyday shirts, chinos & light layers',
+  },
+  {
+    id: 'cold',
+    label: 'Cold Weather · Warm Layers',
+    chipLabel: 'Cold Weather (Warm Layers)',
+    weatherSummary: 'Chilly or cold outside',
+    clothingSummary: 'Sweaters, wool, flannel, corduroy & coats',
+  },
+  {
+    id: 'year-round',
+    label: 'All-Season Staples',
+    chipLabel: 'All-Season Staples',
+    weatherSummary: 'Any forecast',
+    clothingSummary: 'Core year-round pieces',
+  },
 ];
+
+export type GarmentCueZone = 'top' | 'outer' | 'bottom' | 'dress';
+
+export interface GarmentCueDef {
+  id: GarmentCueId;
+  label: string;
+  group: 'Sleeve Length' | 'Outer Layers' | 'Bottoms & One-Pieces';
+  zone: GarmentCueZone;
+}
+
+export const GARMENT_CUE_GROUPS: Array<GarmentCueDef['group']> = [
+  'Sleeve Length',
+  'Outer Layers',
+  'Bottoms & One-Pieces',
+];
+
+export const GARMENT_CUE_DEFS: GarmentCueDef[] = [
+  { id: 'short-sleeve', label: 'Short-Sleeve Top', group: 'Sleeve Length', zone: 'top' },
+  { id: 'long-sleeve', label: 'Long-Sleeve Top', group: 'Sleeve Length', zone: 'top' },
+  { id: 'sweater', label: 'Sweater / Knit', group: 'Outer Layers', zone: 'outer' },
+  { id: 'jacket', label: 'Jacket / Blazer', group: 'Outer Layers', zone: 'outer' },
+  { id: 'long-pants', label: 'Long Pants', group: 'Bottoms & One-Pieces', zone: 'bottom' },
+  { id: 'shorts', label: 'Shorts', group: 'Bottoms & One-Pieces', zone: 'bottom' },
+  { id: 'skirt', label: 'Skirt', group: 'Bottoms & One-Pieces', zone: 'bottom' },
+  { id: 'dress', label: 'Dress / Jumpsuit', group: 'Bottoms & One-Pieces', zone: 'dress' },
+];
+
+export function inferItemGarmentCues(item: ClosetItem): GarmentCueId[] {
+  const out = new Set<GarmentCueId>();
+  const txt = `${item.subcategory} ${item.name} ${item.category}`.toLowerCase();
+  const { familyId, subcategoryLabel } = classifyItemFamilyAndSub(item);
+
+  if (familyId === 'dresses' && subcategoryLabel !== 'Swimsuits') {
+    out.add('dress');
+  }
+
+  if (familyId === 'shirts') {
+    const isShort =
+      !txt.includes('long-sleeve') &&
+      !txt.includes('long sleeve') &&
+      (txt.includes('short-sleeve') ||
+        txt.includes('short sleeve') ||
+        txt.includes('polo') ||
+        txt.includes('t-shirt') ||
+        txt.includes('tee') ||
+        txt.includes('tank') ||
+        txt.includes('camisole') ||
+        txt.includes('sleeveless'));
+    const isLong =
+      !((txt.includes('short-sleeve') || txt.includes('short sleeve')) && !txt.includes('long')) &&
+      (txt.includes('long-sleeve') ||
+        txt.includes('long sleeve') ||
+        txt.includes('henley') ||
+        txt.includes('oxford') ||
+        txt.includes('dress shirt') ||
+        txt.includes('button-down') ||
+        txt.includes('casual shirt') ||
+        txt.includes('flannel') ||
+        txt.includes('linen shirt') ||
+        txt.includes('chambray') ||
+        (subcategoryLabel === 'Blouses' && !isShort));
+    if (isShort) out.add('short-sleeve');
+    if (isLong) out.add('long-sleeve');
+  }
+
+  if (
+    (familyId === 'knits' ||
+      item.category === 'Sweaters & Knits' ||
+      /sweater|crewneck|quarter-zip|half-zip|cardigan|hoodie|sweatshirt|seawool|cashmere|merino|donegal/.test(
+        txt,
+      )) &&
+    !/blazer|suit|sport coat|parka|topcoat/.test(txt)
+  ) {
+    out.add('sweater');
+  }
+
+  if (
+    familyId === 'jackets-tailoring' ||
+    item.category === 'Outerwear' ||
+    item.category === 'Tailoring & Formal' ||
+    /blazer|suit|sport coat|jacket|coat|parka|vest|overshirt|chore/.test(txt)
+  ) {
+    out.add('jacket');
+  }
+
+  if (familyId === 'bottoms') {
+    if (subcategoryLabel === 'Skirts' || /\bskirt\b/.test(txt)) {
+      out.add('skirt');
+    } else if (
+      subcategoryLabel === 'Shorts' ||
+      subcategoryLabel === 'Swim Trunks' ||
+      /\bshorts\b|swim|trunk/.test(txt)
+    ) {
+      out.add('shorts');
+    } else {
+      out.add('long-pants');
+    }
+  }
+
+  return Array.from(out);
+}
+
+function familyIdToGarmentCueZone(familyId?: string): GarmentCueZone | null {
+  if (familyId === 'shirts') return 'top';
+  if (familyId === 'knits' || familyId === 'jackets-tailoring') return 'outer';
+  if (familyId === 'bottoms') return 'bottom';
+  if (familyId === 'dresses') return 'dress';
+  return null;
+}
 
 export const OCCASION_DEFS: Array<{ id: string; label: string }> = [
   { id: 'Work', label: 'Work & Office' },
@@ -980,7 +1138,7 @@ export function itemMatchesUnifiedFilters(
   filters: UnifiedFilterState,
   palette: OwnerColorPalette,
   anchorColorBuckets: string[] = [],
-  options?: { ignoreItemCategory?: boolean },
+  options?: { ignoreItemCategory?: boolean; activeCategoryFamilyId?: string },
 ): boolean {
   // 1. Clothing Item
   if (!options?.ignoreItemCategory) {
@@ -992,7 +1150,6 @@ export function itemMatchesUnifiedFilters(
         filters.itemSubcategories.length > 0 &&
         filters.itemSubcategories.includes(subcategoryLabel);
       if (filters.itemSubcategories.length > 0) {
-        // When specific sub-items are picked, match either those sub-items OR any other selected family that has no sub-items picked
         const subFamilyIds = new Set(
           filters.itemSubcategories
             .map((sub) => ITEM_FAMILY_DEFS.find((f) => f.subcategories.includes(sub))?.id)
@@ -1003,6 +1160,30 @@ export function itemMatchesUnifiedFilters(
       } else if (!famOk) {
         return false;
       }
+    }
+  }
+
+  // 1b. Coverage & Layers (garmentCues)
+  if (filters.garmentCues.length > 0) {
+    const itemCues = inferItemGarmentCues(item);
+    const scopedFam =
+      options?.activeCategoryFamilyId ??
+      (filters.itemFamilies.length === 1 ? filters.itemFamilies[0] : undefined);
+    if (scopedFam) {
+      const targetZone = familyIdToGarmentCueZone(scopedFam);
+      if (targetZone) {
+        const relevantSelectedCues = filters.garmentCues.filter(
+          (cid) => GARMENT_CUE_DEFS.find((d) => d.id === cid)?.zone === targetZone,
+        );
+        if (
+          relevantSelectedCues.length > 0 &&
+          !relevantSelectedCues.some((c) => itemCues.includes(c))
+        ) {
+          return false;
+        }
+      }
+    } else if (!filters.garmentCues.some((c) => itemCues.includes(c))) {
+      return false;
     }
   }
 
@@ -1052,7 +1233,7 @@ export function itemMatchesUnifiedFilters(
     }
   }
 
-  // 6. Season & Occasion
+  // 6. Weather & Occasion
   if (filters.seasons.length > 0) {
     const itemSeasons = inferItemSeasons(item);
     if (!filters.seasons.some((sn) => itemSeasons.includes(sn))) return false;
@@ -1089,6 +1270,25 @@ export function outfitMatchesUnifiedFilters(
       ),
     );
     if (!anyPieceMatchesItem) return false;
+  }
+
+  // 1b. Coverage & Layers: outfit satisfies each selected zone
+  if (filters.garmentCues.length > 0) {
+    const byZone = new Map<GarmentCueZone, GarmentCueId[]>();
+    for (const cid of filters.garmentCues) {
+      const def = GARMENT_CUE_DEFS.find((d) => d.id === cid);
+      if (!def) continue;
+      const arr = byZone.get(def.zone) ?? [];
+      arr.push(cid);
+      byZone.set(def.zone, arr);
+    }
+    for (const zoneCues of byZone.values()) {
+      const zoneMatched = pieces.some((p) => {
+        const pc = inferItemGarmentCues(p);
+        return zoneCues.some((c) => pc.includes(c));
+      });
+      if (!zoneMatched) return false;
+    }
   }
 
   // 2. Color
@@ -1148,7 +1348,7 @@ export function outfitMatchesUnifiedFilters(
     if (!filters.combos.some((cb) => outfitMatchesCombinationStyle(pieces, cb))) return false;
   }
 
-  // 6. Season & Occasion
+  // 6. Weather & Occasion
   if (filters.seasons.length > 0) {
     const metaWeatherMap: Record<string, string> = {
       Warm: 'warm',
@@ -1270,6 +1470,45 @@ export function getActiveFilterChips(
     });
   }
 
+  for (const fm of filters.formalities) {
+    const def = FORMALITY_DEFS.find((f) => f.id === fm);
+    chips.push({
+      key: `form:${fm}`,
+      category: 'Formality',
+      label: def?.label ?? fm,
+      remove: (prev) => ({
+        ...prev,
+        formalities: prev.formalities.filter((x) => x !== fm),
+      }),
+    });
+  }
+
+  for (const snId of filters.seasons) {
+    const def = SEASON_DEFS.find((s) => s.id === snId);
+    chips.push({
+      key: `season:${snId}`,
+      category: 'Weather',
+      label: def?.chipLabel ?? def?.label ?? snId,
+      remove: (prev) => ({
+        ...prev,
+        seasons: prev.seasons.filter((x) => x !== snId),
+      }),
+    });
+  }
+
+  for (const cueId of filters.garmentCues) {
+    const def = GARMENT_CUE_DEFS.find((g) => g.id === cueId);
+    chips.push({
+      key: `cue:${cueId}`,
+      category: 'Coverage',
+      label: def?.label ?? cueId,
+      remove: (prev) => ({
+        ...prev,
+        garmentCues: prev.garmentCues.filter((x) => x !== cueId),
+      }),
+    });
+  }
+
   for (const matId of filters.materials) {
     const def = MATERIAL_FILTER_DEFS.find((m) => m.id === matId);
     chips.push({
@@ -1296,18 +1535,6 @@ export function getActiveFilterChips(
     });
   }
 
-  for (const fm of filters.formalities) {
-    const def = FORMALITY_DEFS.find((f) => f.id === fm);
-    chips.push({
-      key: `form:${fm}`,
-      category: 'Style',
-      label: def?.label ?? fm,
-      remove: (prev) => ({
-        ...prev,
-        formalities: prev.formalities.filter((x) => x !== fm),
-      }),
-    });
-  }
   for (const stId of filters.styles) {
     const def = STYLE_DEFINITIONS.find((s) => s.id === stId);
     chips.push({
@@ -1333,18 +1560,6 @@ export function getActiveFilterChips(
     });
   }
 
-  for (const snId of filters.seasons) {
-    const def = SEASON_DEFS.find((s) => s.id === snId);
-    chips.push({
-      key: `season:${snId}`,
-      category: 'Season',
-      label: def?.label ?? snId,
-      remove: (prev) => ({
-        ...prev,
-        seasons: prev.seasons.filter((x) => x !== snId),
-      }),
-    });
-  }
   for (const ocId of filters.occasions) {
     const def = OCCASION_DEFS.find((o) => o.id === ocId);
     chips.push({

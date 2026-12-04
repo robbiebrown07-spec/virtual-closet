@@ -29,7 +29,6 @@ import {
 import {
   generateBuilderSuggestions,
   type BuilderFormalityChoice,
-  type BuilderGarmentCue,
   type BuilderWarmthChoice,
 } from '../lib/builder-ai';
 import { loadDeviceGeminiKey } from '../lib/cloud-sync';
@@ -47,13 +46,16 @@ import type { OutfitOccasion, SavedOutfit } from '../lib/persistence';
 import { detectGarmentColorBucket } from '../lib/style-taxonomy';
 import {
   classifyItemFamilyAndSub,
+  COLOR_FAMILY_DEFS,
   computeOutfitSignature,
   EMPTY_UNIFIED_FILTERS,
+  GARMENT_CUE_DEFS,
   groupItemsByCategorySubcategoryColor,
   isUnifiedFilterEmpty,
   ITEM_FAMILY_DEFS,
   itemMatchesUnifiedFilters,
   outfitMatchesUnifiedFilters,
+  SEASON_DEFS,
   type UnifiedFilterState,
 } from '../lib/unified-filters';
 import { GarmentCard } from './GarmentCard';
@@ -110,25 +112,6 @@ const ORDERED_SLOTS: TryOnSlotKey[] = [
   'gloves',
 ];
 
-const FORMALITY_OPTIONS: BuilderFormalityChoice[] = [
-  'Any',
-  'Casual',
-  'Smart Casual',
-  'Business / Formal',
-  'Active / Golf',
-];
-
-const WARMTH_OPTIONS: BuilderWarmthChoice[] = ['Any', 'Warm', 'Mild', 'Cold'];
-
-const GARMENT_CUE_OPTIONS: Array<{ id: BuilderGarmentCue; label: string }> = [
-  { id: 'short-sleeve', label: 'Short-Sleeve Shirt' },
-  { id: 'long-sleeve', label: 'Long-Sleeve Shirt' },
-  { id: 'sweater', label: 'Sweater / Knit' },
-  { id: 'jacket', label: 'Jacket / Blazer' },
-  { id: 'long-pants', label: 'Long Pants' },
-  { id: 'shorts', label: 'Shorts' },
-];
-
 export const TryOn3DView: React.FC<TryOn3DViewProps> = ({
   owner,
   items,
@@ -156,10 +139,7 @@ export const TryOn3DView: React.FC<TryOn3DViewProps> = ({
   const [builderStep, setBuilderStep] = useState<BuilderStep>('input');
   const [stageZoom, setStageZoom] = useState<number>(1);
 
-  // Step A: Your Input (Outfit Goal + Wardrobe Browser)
-  const [goalFormality, setGoalFormality] = useState<BuilderFormalityChoice>('Any');
-  const [goalWarmth, setGoalWarmth] = useState<BuilderWarmthChoice>('Any');
-  const [goalCues, setGoalCues] = useState<BuilderGarmentCue[]>([]);
+  // Step A: Your Input (Outfit Description + Unified Wardrobe Filters)
   const [goalDescription, setGoalDescription] = useState<string>('');
 
   const [activeCategoryFamily, setActiveCategoryFamily] = useState<string>('all');
@@ -317,15 +297,35 @@ export const TryOn3DView: React.FC<TryOn3DViewProps> = ({
 
   const rejectedSet = useMemo(() => new Set(rejectedSignatures), [rejectedSignatures]);
 
+  const derivedGoalFormality: BuilderFormalityChoice = useMemo(() => {
+    const first = mixerFilters.formalities[0];
+    if (first === 'Casual') return 'Casual';
+    if (first === 'Smart Casual') return 'Smart Casual';
+    if (first === 'Business / Formal') return 'Business / Formal';
+    if (first === 'Active') return 'Active / Golf';
+    return 'Any';
+  }, [mixerFilters.formalities]);
+
+  const derivedGoalWarmth: BuilderWarmthChoice = useMemo(() => {
+    if (mixerFilters.seasons.includes('warm')) return 'Warm';
+    if (mixerFilters.seasons.includes('cold')) return 'Cold';
+    if (mixerFilters.seasons.includes('mild')) return 'Mild';
+    return 'Any';
+  }, [mixerFilters.seasons]);
+
   const aiSuggestions = useMemo(
     () =>
       generateBuilderSuggestions({
         goal: {
           lockedSlots: selectedSlots,
-          formality: goalFormality,
-          warmth: goalWarmth,
-          cues: goalCues,
+          formality: derivedGoalFormality,
+          warmth: derivedGoalWarmth,
+          cues: mixerFilters.garmentCues,
           description: goalDescription,
+          colorFilter: {
+            colorFamilies: mixerFilters.colorFamilies,
+            colorShades: mixerFilters.colorShades,
+          },
         },
         items: activeNonArchivedItems,
         palette,
@@ -335,9 +335,11 @@ export const TryOn3DView: React.FC<TryOn3DViewProps> = ({
       }),
     [
       selectedSlots,
-      goalFormality,
-      goalWarmth,
-      goalCues,
+      derivedGoalFormality,
+      derivedGoalWarmth,
+      mixerFilters.garmentCues,
+      mixerFilters.colorFamilies,
+      mixerFilters.colorShades,
       goalDescription,
       activeNonArchivedItems,
       palette,
@@ -560,8 +562,13 @@ export const TryOn3DView: React.FC<TryOn3DViewProps> = ({
 
   const baseFilteredPool = useMemo(() => {
     const q = slotSearch.trim().toLowerCase();
+    const scopedFam = activeCategoryFamily !== 'all' ? activeCategoryFamily : undefined;
     return activeNonArchivedItems.filter((it) => {
-      if (!itemMatchesUnifiedFilters(it, mixerFilters, palette, wornAnchorBuckets)) {
+      if (
+        !itemMatchesUnifiedFilters(it, mixerFilters, palette, wornAnchorBuckets, {
+          activeCategoryFamilyId: scopedFam,
+        })
+      ) {
         return false;
       }
       if (compatibleOnly && activeSelectedEntries.length > 0) {
@@ -579,6 +586,7 @@ export const TryOn3DView: React.FC<TryOn3DViewProps> = ({
     });
   }, [
     activeNonArchivedItems,
+    activeCategoryFamily,
     mixerFilters,
     palette,
     wornAnchorBuckets,
@@ -588,13 +596,42 @@ export const TryOn3DView: React.FC<TryOn3DViewProps> = ({
   ]);
 
   const categoryFamilyCounts = useMemo(() => {
+    const q = slotSearch.trim().toLowerCase();
     const counts = new Map<string, number>();
-    for (const it of baseFilteredPool) {
+    for (const it of activeNonArchivedItems) {
       const { familyId } = classifyItemFamilyAndSub(it);
+      if (
+        !itemMatchesUnifiedFilters(it, mixerFilters, palette, wornAnchorBuckets, {
+          activeCategoryFamilyId: familyId,
+        })
+      ) {
+        continue;
+      }
+      if (compatibleOnly && activeSelectedEntries.length > 0) {
+        const sl = classifyTryOnSlot(it);
+        if (!sl) continue;
+        const anchors = activeSelectedEntries.filter((e) => e.slot !== sl);
+        if (anchors.length > 0 && !scoreItemCompatibility(it, sl, anchors, palette)) {
+          continue;
+        }
+      }
+      if (q) {
+        const hay =
+          `${it.name} ${it.designer} ${it.color} ${it.subcategory} ${it.category} ${it.material} ${it.pattern} ${it.fitNote ?? ''} ${it.weightNote ?? ''} ${it.notes ?? ''}`.toLowerCase();
+        if (!hay.includes(q)) continue;
+      }
       counts.set(familyId, (counts.get(familyId) ?? 0) + 1);
     }
     return counts;
-  }, [baseFilteredPool]);
+  }, [
+    activeNonArchivedItems,
+    mixerFilters,
+    palette,
+    wornAnchorBuckets,
+    compatibleOnly,
+    activeSelectedEntries,
+    slotSearch,
+  ]);
 
   const activeFamilyDef = useMemo(
     () =>
@@ -766,15 +803,29 @@ export const TryOn3DView: React.FC<TryOn3DViewProps> = ({
         `${activeSelectedEntries.length} ${activeSelectedEntries.length === 1 ? 'piece' : 'pieces'} picked`,
       );
     }
-    if (goalFormality !== 'Any') parts.push(goalFormality);
-    if (goalWarmth !== 'Any') parts.push(`${goalWarmth} weather`);
-    for (const c of goalCues) {
-      const def = GARMENT_CUE_OPTIONS.find((o) => o.id === c);
+    if (derivedGoalFormality !== 'Any') parts.push(derivedGoalFormality);
+    for (const sn of mixerFilters.seasons) {
+      const sDef = SEASON_DEFS.find((d) => d.id === sn);
+      if (sDef) parts.push(sDef.chipLabel);
+    }
+    for (const c of mixerFilters.garmentCues) {
+      const def = GARMENT_CUE_DEFS.find((o) => o.id === c);
       if (def) parts.push(def.label);
+    }
+    for (const cf of mixerFilters.colorFamilies) {
+      const cDef = COLOR_FAMILY_DEFS.find((d) => d.id === cf);
+      if (cDef) parts.push(cDef.label);
     }
     if (goalDescription.trim()) parts.push(`“${goalDescription.trim()}”`);
     return parts;
-  }, [activeSelectedEntries.length, goalFormality, goalWarmth, goalCues, goalDescription]);
+  }, [
+    activeSelectedEntries.length,
+    derivedGoalFormality,
+    mixerFilters.seasons,
+    mixerFilters.garmentCues,
+    mixerFilters.colorFamilies,
+    goalDescription,
+  ]);
 
   const formattedTemp =
     owner === 'briar'
@@ -784,9 +835,20 @@ export const TryOn3DView: React.FC<TryOn3DViewProps> = ({
     morningWeather.tempC <= 10 ? 'Cold' : morningWeather.tempC >= 22.5 ? 'Warm' : 'Mild';
 
   const handleQuickWeatherPick = (formality: BuilderFormalityChoice) => {
+    const wxId =
+      weatherWarmth === 'Cold' ? 'cold' : weatherWarmth === 'Warm' ? 'warm' : 'mild';
+    const formId =
+      formality === 'Active / Golf'
+        ? 'Active'
+        : formality === 'Any'
+          ? ''
+          : formality;
     setMode('mixer');
-    setGoalWarmth(weatherWarmth);
-    setGoalFormality(formality);
+    setMixerFilters((prev) => ({
+      ...prev,
+      seasons: [wxId],
+      formalities: formId ? [formId] : [],
+    }));
     setBuilderStep('suggestions');
     setPreviewSuggestionSig(null);
     setSuggestionSeed((s) => s + 1);
@@ -1701,7 +1763,7 @@ export const TryOn3DView: React.FC<TryOn3DViewProps> = ({
                       background: 'var(--bg-band)',
                       border: '1px solid var(--line)',
                       display: 'grid',
-                      gap: 11,
+                      gap: 10,
                     }}
                   >
                     <div
@@ -1716,18 +1778,10 @@ export const TryOn3DView: React.FC<TryOn3DViewProps> = ({
                       <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--ink)' }}>
                         Pick any clothes below and/or describe the outfit
                       </div>
-                      {(goalFormality !== 'Any' ||
-                        goalWarmth !== 'Any' ||
-                        goalCues.length > 0 ||
-                        Boolean(goalDescription.trim())) && (
+                      {Boolean(goalDescription.trim()) && (
                         <button
                           type="button"
-                          onClick={() => {
-                            setGoalFormality('Any');
-                            setGoalWarmth('Any');
-                            setGoalCues([]);
-                            setGoalDescription('');
-                          }}
+                          onClick={() => setGoalDescription('')}
                           style={{
                             border: 'none',
                             background: 'none',
@@ -1738,7 +1792,7 @@ export const TryOn3DView: React.FC<TryOn3DViewProps> = ({
                             padding: 0,
                           }}
                         >
-                          Reset goal
+                          Clear prompt
                         </button>
                       )}
                     </div>
@@ -1837,97 +1891,6 @@ export const TryOn3DView: React.FC<TryOn3DViewProps> = ({
                         </button>
                       </div>
                     )}
-
-                    {/* Formality Row */}
-                    <div style={{ display: 'grid', gap: 5 }}>
-                      <div
-                        style={{
-                          fontSize: 11,
-                          fontWeight: 700,
-                          textTransform: 'uppercase',
-                          letterSpacing: '0.05em',
-                          color: 'var(--ink-2)',
-                        }}
-                      >
-                        Formality
-                      </div>
-                      <div style={{ display: 'flex', gap: 6, overflowX: 'auto', paddingBottom: 2 }}>
-                        {FORMALITY_OPTIONS.map((opt) => (
-                          <button
-                            key={opt}
-                            type="button"
-                            onClick={() => setGoalFormality(opt)}
-                            style={chipToggleStyle(goalFormality === opt)}
-                          >
-                            {opt}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-
-                    {/* Warmth Row */}
-                    <div style={{ display: 'grid', gap: 5 }}>
-                      <div
-                        style={{
-                          fontSize: 11,
-                          fontWeight: 700,
-                          textTransform: 'uppercase',
-                          letterSpacing: '0.05em',
-                          color: 'var(--ink-2)',
-                        }}
-                      >
-                        Warmth
-                      </div>
-                      <div style={{ display: 'flex', gap: 6, overflowX: 'auto', paddingBottom: 2 }}>
-                        {WARMTH_OPTIONS.map((opt) => (
-                          <button
-                            key={opt}
-                            type="button"
-                            onClick={() => setGoalWarmth(opt)}
-                            style={chipToggleStyle(goalWarmth === opt)}
-                          >
-                            {opt}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-
-                    {/* Clothing Silhouette / Layer Cues */}
-                    <div style={{ display: 'grid', gap: 5 }}>
-                      <div
-                        style={{
-                          fontSize: 11,
-                          fontWeight: 700,
-                          textTransform: 'uppercase',
-                          letterSpacing: '0.05em',
-                          color: 'var(--ink-2)',
-                        }}
-                      >
-                        Clothing Preferences (Optional)
-                      </div>
-                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-                        {GARMENT_CUE_OPTIONS.map((cue) => {
-                          const act = goalCues.includes(cue.id);
-                          return (
-                            <button
-                              key={cue.id}
-                              type="button"
-                              onClick={() =>
-                                setGoalCues((prev) =>
-                                  prev.includes(cue.id)
-                                    ? prev.filter((c) => c !== cue.id)
-                                    : [...prev, cue.id],
-                                )
-                              }
-                              style={chipToggleStyle(act)}
-                            >
-                              {act && <Check size={12} />}
-                              <span>{cue.label}</span>
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
 
                     {/* Free-Text Outfit Description + Step B CTA */}
                     <form
