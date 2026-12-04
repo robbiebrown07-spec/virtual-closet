@@ -1,0 +1,94 @@
+{
+  "version": 1,
+  "outfits": [
+    {
+      "id": "starter-briar-moto-knot",
+      "owner": "briar",
+      "title": "Floral Midi + Moto Jacket (Knotted Scarf)",
+      "occasion": "Date Night",
+      "slots": {
+        "top": "briar-9418",
+        "outer": "briar-9372",
+        "neckwear": "briar-9567",
+        "shoes": "briar-9526"
+      },
+      "styling": {
+        "neckwear": "classic-knot"
+      },
+      "imageUrl": "tryon/starter_outfits/briar_floral_moto_knot.webp"
+    },
+    {
+      "id": "starter-briar-moto-drape",
+      "owner": "briar",
+      "title": "Floral Midi + Moto Jacket (Loose Draped Scarf)",
+      "occasion": "Date Night",
+      "slots": {
+        "top": "briar-9418",
+        "outer": "briar-9372",
+        "neckwear": "briar-9567",
+        "shoes": "briar-9526"
+      },
+      "styling": {
+        "neckwear": "loose-drape"
+      },
+      "imageUrl": "tryon/starter_outfits/briar_floral_moto_drape.webp"
+    },
+    {
+      "id": "starter-briar-work-blazer",
+      "owner": "briar",
+      "title": "Navy Tailored Blazer + S\u00e9zane Knit + Chelsea Boots",
+      "occasion": "Work",
+      "slots": {
+        "top": "briar-9273",
+        "outer": "briar-9377",
+        "bottom": "briar-9143",
+        "shoes": "briar-9522"
+      },
+      "styling": {},
+      "imageUrl": "tryon/starter_outfits/briar_work_blazer.webp"
+    },
+    {
+      "id": "starter-briar-weekend-rose",
+      "owner": "briar",
+      "title": "Dusty Rose Cardigan + Striped Trousers + Retro Sneakers",
+      "occasion": "Weekend",
+      "slots": {
+        "top": "briar-9272",
+        "outer": "briar-9341",
+        "bottom": "briar-9142",
+        "shoes": "briar-9516"
+      },
+      "styling": {},
+      "imageUrl": "tryon/starter_outfits/briar_weekend_rose.webp"
+    },
+    {
+      "id": "starter-robbie-corduroy",
+      "owner": "robbie",
+      "title": "Brown Corduroy Sport Coat + Blue Gingham + Slim Jeans",
+      "occasion": "Date Night",
+      "slots": {
+        "top": "drive-8934",
+        "outer": "drive-8876",
+        "bottom": "drive-8840",
+        "shoes": "drive-9039"
+      },
+      "styling": {},
+      "imageUrl": "tryon/starter_outfits/robbie_corduroy_gingham_off.webp",
+      "glassesImageUrl": "tryon/starter_outfits/robbie_corduroy_gingham_on.webp"
+    },
+    {
+      "id": "starter-robbie-olive-merino",
+      "owner": "robbie",
+      "title": "Heather Olive Merino Crewneck + Tan Chinos + OluKai",
+      "occasion": "Weekend",
+      "slots": {
+        "outer": "drive-9111",
+        "bottom": "drive-8768",
+        "shoes": "drive-9040"
+      },
+      "styling": {},
+      "imageUrl": "tryon/starter_outfits/robbie_olive_merino_off.webp",
+      "glassesImageUrl": "tryon/starter_outfits/robbie_olive_merino_on.webp"
+    }
+  ]
+}
