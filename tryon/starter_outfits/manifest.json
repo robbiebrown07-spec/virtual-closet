@@ -15,7 +15,8 @@
       "styling": {
         "neckwear": "classic-knot"
       },
-      "imageUrl": "tryon/starter_outfits/briar_floral_moto_knot.webp"
+      "imageUrl": "tryon/starter_outfits/briar_floral_moto_knot.webp",
+      "ponytailImageUrl": "tryon/starter_outfits/briar_floral_moto_knot_pony.webp"
     },
     {
       "id": "starter-briar-moto-drape",
@@ -31,7 +32,8 @@
       "styling": {
         "neckwear": "loose-drape"
       },
-      "imageUrl": "tryon/starter_outfits/briar_floral_moto_drape.webp"
+      "imageUrl": "tryon/starter_outfits/briar_floral_moto_drape.webp",
+      "ponytailImageUrl": "tryon/starter_outfits/briar_floral_moto_drape_pony.webp"
     },
     {
       "id": "starter-briar-work-blazer",
@@ -45,7 +47,8 @@
         "shoes": "briar-9522"
       },
       "styling": {},
-      "imageUrl": "tryon/starter_outfits/briar_work_blazer.webp"
+      "imageUrl": "tryon/starter_outfits/briar_work_blazer.webp",
+      "ponytailImageUrl": "tryon/starter_outfits/briar_work_blazer_pony.webp"
     },
     {
       "id": "starter-briar-weekend-rose",
@@ -59,7 +62,8 @@
         "shoes": "briar-9516"
       },
       "styling": {},
-      "imageUrl": "tryon/starter_outfits/briar_weekend_rose.webp"
+      "imageUrl": "tryon/starter_outfits/briar_weekend_rose.webp",
+      "ponytailImageUrl": "tryon/starter_outfits/briar_weekend_rose_pony.webp"
     },
     {
       "id": "starter-robbie-corduroy",
