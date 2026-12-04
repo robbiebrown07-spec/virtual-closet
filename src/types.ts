@@ -30,6 +30,71 @@ export type FlatLayMode =
   | 'seed-studio'       // Pre-generated studio showcase flat-lay
   | 'vector-silhouette';// Tailored SVG silhouette fallback when no photo uploaded yet
 
+export interface ItemWearVariant {
+  id: string;
+  label: string;
+  prompt: string;
+  imageUrl?: string;
+  createdAt: string;
+}
+
+export interface ItemPromptEditEntry {
+  id: string;
+  prompt: string;
+  summary: string;
+  createdAt: string;
+  previousSnapshot?: {
+    name?: string;
+    category?: ClothingCategory;
+    subcategory?: string;
+    color?: string;
+    colorHex?: string;
+    pattern?: ClothingPattern;
+    designer?: string;
+    size?: string;
+    material?: string;
+    season?: 'Spring / Summer' | 'Fall / Winter' | 'Year-Round';
+    formality?: 'Casual' | 'Smart Casual' | 'Active' | 'Business / Formal';
+    fitNote?: string;
+    weightNote?: string;
+    careNotes?: string;
+    notes?: string;
+    flatLayUrl?: string;
+  };
+}
+
+export interface BriarInterviewTurn {
+  id: string;
+  role: 'assistant' | 'user';
+  text: string;
+  timestamp: string;
+  appContext?: string;
+}
+
+export interface BriarInterviewSummary {
+  executiveSummary: string;
+  selectionProcess: string[];
+  tasteAndFitRules: string[];
+  wardrobeAndPackingHabits: string[];
+  siteFeedbackAndBugs: string[];
+  prioritizedFeatureRequests: string[];
+  suggestedChangesForEmail: string[];
+}
+
+export interface BriarInterviewSession {
+  id: string;
+  owner: OwnerId;
+  startedAt: string;
+  updatedAt: string;
+  completedAt?: string;
+  durationSec?: number;
+  recordingMode?: string;
+  recordingMimeType?: string;
+  hasLocalRecording?: boolean;
+  turns: BriarInterviewTurn[];
+  summary?: BriarInterviewSummary;
+}
+
 export interface ClosetItem {
   id: string;
   owner?: OwnerId;           // Defaults to 'robbie' when omitted for backward compatibility
@@ -46,10 +111,15 @@ export interface ClosetItem {
   material: string;          // e.g. "100% Supima Cotton", "Merino Wool", "Warpstreme Stretch", or "Unknown"
   season?: 'Spring / Summer' | 'Fall / Winter' | 'Year-Round';
   formality?: 'Casual' | 'Smart Casual' | 'Active' | 'Business / Formal';
+  fitNote?: string;          // e.g. "Slim Fit", "Tailored", "Relaxed", "Cropped"
+  weightNote?: string;       // e.g. "Thin / Lightweight", "Midweight", "Chunky / Heavy"
   careNotes?: string;
   notes?: string;
   customStyles?: string[];
   customMicroCategories?: string[];
+  wearVariants?: ItemWearVariant[];
+  defaultWearVariantId?: string;
+  editHistory?: ItemPromptEditEntry[];
 
   // Images
   flatLayUrl: string;        // Clean white-background (#FFFFFF) wrinkle-free flat-lay URL (or empty if vector fallback)

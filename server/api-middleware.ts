@@ -614,6 +614,60 @@ export async function handleApiRequest(
       return true;
     }
 
+    // POST /api/ai/proxy-generate — Server-side Gemini proxy for Virtual Try-On, Prompt Edits, Ways-to-Wear & Interview
+    if (method === 'POST' && pathname === '/api/ai/proxy-generate') {
+      const key = getGeminiApiKey();
+      if (!key) {
+        sendJson(res, 503, { error: 'Missing server GEMINI_API_KEY' });
+        return true;
+      }
+      const body = await readJsonBody<{
+        models: string[];
+        contents: unknown[];
+        generationConfig?: Record<string, unknown>;
+      }>(req, 32 * 1024 * 1024);
+
+      const models = Array.isArray(body.models) && body.models.length > 0
+        ? body.models
+        : ['gemini-3.5-flash-lite'];
+
+      let lastErrStatus = 503;
+      let lastErrText = 'All models failed';
+      for (const model of models) {
+        try {
+          const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
+          const upstream = await fetch(url, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'x-goog-api-key': key,
+            },
+            signal: AbortSignal.timeout(55_000),
+            body: JSON.stringify({
+              contents: body.contents,
+              generationConfig: body.generationConfig,
+            }),
+          });
+          const data = await upstream.json().catch(() => ({}));
+          if (upstream.ok) {
+            sendJson(res, 200, { modelUsed: model, response: data });
+            return true;
+          }
+          lastErrStatus = upstream.status;
+          lastErrText =
+            (data as { error?: { message?: string } })?.error?.message ||
+            `HTTP ${upstream.status}`;
+          if (upstream.status === 400 || upstream.status === 401 || upstream.status === 403) {
+            break;
+          }
+        } catch (e) {
+          lastErrText = e instanceof Error ? e.message : 'Timeout / network error';
+        }
+      }
+      sendJson(res, lastErrStatus, { error: lastErrText, quotaExceeded: lastErrStatus === 429 });
+      return true;
+    }
+
     sendJson(res, 404, { error: `Unknown API route: ${method} ${pathname}` });
     return true;
   } catch (err) {

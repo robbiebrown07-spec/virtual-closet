@@ -91,6 +91,7 @@ export const ClosetCatalogView: React.FC<ClosetCatalogViewProps> = ({
   });
   const [showArchived, setShowArchived] = useState<boolean>(false);
   const [showFlaggedOnly, setShowFlaggedOnly] = useState<boolean>(false);
+  const [sortMode, setSortMode] = useState<'category' | 'newest' | 'updated' | 'brand'>('category');
 
   const archivedSet = useMemo(() => new Set(archivedIds), [archivedIds]);
 
@@ -156,12 +157,33 @@ export const ClosetCatalogView: React.FC<ClosetCatalogViewProps> = ({
           .map((id) => MICRO_CATEGORY_DEFINITIONS.find((d) => d.id === id)?.label ?? '')
           .join(' ');
         const hay =
-          `${it.name} ${it.category} ${it.subcategory} ${it.color} ${it.pattern} ${it.designer} ${it.size} ${it.material} ${it.notes ?? ''} ${it.flagNote ?? ''} ${(it.flagReasons ?? []).join(' ')} ${styleLabels} ${microLabels}`.toLowerCase();
+          `${it.name} ${it.category} ${it.subcategory} ${it.color} ${it.pattern} ${it.designer} ${it.size} ${it.material} ${it.fitNote ?? ''} ${it.weightNote ?? ''} ${it.notes ?? ''} ${it.flagNote ?? ''} ${(it.flagReasons ?? []).join(' ')} ${styleLabels} ${microLabels}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
     });
   }, [scopePool, showFlaggedOnly, filters, palette, anchorBuckets, itemTaxonomyMap, searchQuery]);
+
+  const sortedFlatItems = useMemo(() => {
+    if (sortMode === 'category') return filteredItems;
+    const copy = [...filteredItems];
+    if (sortMode === 'newest') {
+      copy.sort((a, b) => Date.parse(b.createdAt || '') - Date.parse(a.createdAt || ''));
+    } else if (sortMode === 'updated') {
+      copy.sort(
+        (a, b) =>
+          Date.parse(b.updatedAt || b.createdAt || '') -
+          Date.parse(a.updatedAt || a.createdAt || ''),
+      );
+    } else if (sortMode === 'brand') {
+      copy.sort((a, b) => {
+        const da = a.designer && a.designer !== 'Unknown' ? a.designer : 'ZZZ';
+        const db = b.designer && b.designer !== 'Unknown' ? b.designer : 'ZZZ';
+        return da.localeCompare(db) || a.name.localeCompare(b.name);
+      });
+    }
+    return copy;
+  }, [filteredItems, sortMode]);
 
   // Default hierarchical grouping: Category -> Subcategory -> Color
   const groupedHierarchy = useMemo(
@@ -213,6 +235,7 @@ export const ClosetCatalogView: React.FC<ClosetCatalogViewProps> = ({
       isSelected={activeWornIds.includes(item.id)}
       activeFilterStyles={filters.styles}
       peekOriginals={peekOriginals}
+      showExtendedMeta
       primaryActionLabel={`Open ${item.name}`}
       onPrimaryClick={onOpenItem}
       onZoomImage={onZoomImage}
@@ -333,8 +356,45 @@ export const ClosetCatalogView: React.FC<ClosetCatalogViewProps> = ({
         />
       </div>
 
-      {/* Quick Category Jump Pills when multiple categories are shown */}
-      {groupedHierarchy.length > 1 && (
+      {/* Sort & Summary Bar */}
+      <div
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: 10,
+          flexWrap: 'wrap',
+          marginBottom: 12,
+        }}
+      >
+        <div style={{ fontSize: 12.5, color: 'var(--ink-2)' }}>
+          Showing <strong style={{ color: 'var(--ink)' }}>{filteredItems.length}</strong>{' '}
+          {filteredItems.length === 1 ? 'piece' : 'pieces'} · Tap any piece to prompt edits or generate ways to wear
+        </div>
+
+        <div style={{ display: 'inline-flex', gap: 6, flexWrap: 'wrap' }} role="group" aria-label="Sort closet items">
+          {(
+            [
+              { id: 'category', label: 'By Category' },
+              { id: 'newest', label: 'Newest Added' },
+              { id: 'updated', label: 'Recently Edited' },
+              { id: 'brand', label: 'Brand A–Z' },
+            ] as const
+          ).map((opt) => (
+            <button
+              key={opt.id}
+              type="button"
+              onClick={() => setSortMode(opt.id)}
+              style={utilBtnStyle(sortMode === opt.id)}
+            >
+              <span>{opt.label}</span>
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* Quick Category Jump Pills when grouped by category */}
+      {sortMode === 'category' && groupedHierarchy.length > 1 && (
         <nav
           aria-label="Jump to clothing category"
           style={{
@@ -414,6 +474,10 @@ export const ClosetCatalogView: React.FC<ClosetCatalogViewProps> = ({
               </button>
             )}
           </div>
+        </div>
+      ) : sortMode !== 'category' ? (
+        <div className="closet-grid">
+          {sortedFlatItems.map((item) => renderGarmentCard(item))}
         </div>
       ) : (
         <div style={{ display: 'grid', gap: 36 }}>

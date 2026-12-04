@@ -541,7 +541,7 @@ const CANONICAL_SUBCATEGORY_ENTRIES: CanonicalSubcategoryMatch[] = [
   { familyId: 'accessories', subcategoryLabel: 'Suspenders', slot: 'belt', clothingCategory: 'Accessories' },
   { familyId: 'accessories', subcategoryLabel: 'Sunglasses', slot: 'eyewear', clothingCategory: 'Accessories' },
   { familyId: 'accessories', subcategoryLabel: 'Eyeglasses', slot: 'eyewear', clothingCategory: 'Accessories' },
-  { familyId: 'accessories', subcategoryLabel: 'Gloves', slot: null, clothingCategory: 'Accessories' },
+  { familyId: 'accessories', subcategoryLabel: 'Gloves', slot: 'gloves', clothingCategory: 'Accessories' },
 ];
 
 const CANONICAL_SUBCATEGORY_BY_LOWER = new Map<string, CanonicalSubcategoryMatch>(
@@ -585,9 +585,24 @@ export function classifyTryOnSlot(item: ClosetItem): TryOnSlotKey | null {
   }
   if (
     subOnly.includes('glove') ||
-    subOnly.includes('gloves')
+    subOnly.includes('mitten') ||
+    (item.category === 'Accessories' && (sub.includes('glove') || sub.includes('mitten')))
   ) {
     return 'gloves';
+  }
+  if (
+    subOnly.includes('hat') ||
+    subOnly.includes('cap') ||
+    subOnly.includes('beanie') ||
+    subOnly.includes('visor') ||
+    (item.category === 'Accessories' &&
+      (/\bhat\b/.test(sub) ||
+        /\bcap\b/.test(sub) ||
+        sub.includes('beanie') ||
+        sub.includes('fedora') ||
+        sub.includes('visor')))
+  ) {
+    return 'hat';
   }
   if (
     subOnly.includes('watch') ||
@@ -759,6 +774,9 @@ export function getOutfitSubcategoryLabel(item: ClosetItem, slot: TryOnSlotKey):
     if (sub.includes('beanie')) return 'Beanies';
     if (subOnly.includes('hat') && !sub.includes('baseball')) return 'Hats';
     return 'Caps';
+  }
+  if (slot === 'gloves') {
+    return 'Gloves';
   }
   return item.subcategory || 'Other';
 }

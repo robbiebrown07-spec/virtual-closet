@@ -10,11 +10,17 @@ import {
   RefreshCw,
   Share2,
   Smartphone,
+  Sparkles,
   Upload,
   X,
 } from 'lucide-react';
 import type { ApiHealthStatus, ClosetStoreData, OwnerId } from '../types';
-import { buildSyncPairingUrl, type CloudSyncConfig } from '../lib/cloud-sync';
+import {
+  buildSyncPairingUrl,
+  loadDeviceGeminiKey,
+  saveDeviceGeminiKey,
+  type CloudSyncConfig,
+} from '../lib/cloud-sync';
 
 interface SettingsDrawerProps {
   health: ApiHealthStatus | null;
@@ -28,6 +34,8 @@ interface SettingsDrawerProps {
   onSaveSyncGistToken: (token: string) => Promise<void>;
   flaggedCount?: number;
   onOpenFlagged?: () => void;
+  briarInterviewCount?: number;
+  onOpenBriarInterview?: () => void;
   showSamplesWhenNonEmpty: boolean;
   onToggleShowSamples: () => void;
   editMode: boolean;
@@ -51,6 +59,8 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
   onSaveSyncGistToken,
   flaggedCount = 0,
   onOpenFlagged,
+  briarInterviewCount = 0,
+  onOpenBriarInterview,
   showSamplesWhenNonEmpty,
   onToggleShowSamples,
   editMode,
@@ -373,94 +383,137 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
           </div>
 
           {/* AI & Studio Diagnostics */}
-          <div
-            style={{
-              padding: 16,
-              borderRadius: 16,
-              border: '1px solid var(--line)',
-              background: 'var(--surface-subtle)',
-              display: 'flex',
-              flexDirection: 'column',
-              gap: 8,
-              fontSize: 13.5,
-            }}
-          >
-            <strong>Live Studio Pipeline Status</strong>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-              <CheckCircle2
-                size={15}
-                style={{
-                  color: health?.hasGeminiKey ? 'var(--g-green-600)' : 'var(--g-yellow-600)',
-                }}
-              />
-              <span>
-                Gemini Vision Categorization ({health?.geminiVisionModel ?? 'gemini-3.5-flash'}):{' '}
-                <strong>{health?.hasGeminiKey ? 'Connected' : 'Missing API key'}</strong>
-              </span>
-            </div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-              <CheckCircle2
-                size={15}
-                style={{
-                  color: health?.studioCutoutReady ? 'var(--g-green-600)' : 'var(--g-yellow-600)',
-                }}
-              />
-              <span>
-                U2-Net White-Studio Cutout &amp; Wrinkle Press:{' '}
-                <strong>{health?.studioCutoutReady ? 'Active (#FFFFFF)' : 'Fallback'}</strong>
-              </span>
-            </div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-              <CheckCircle2
-                size={15}
-                style={{
-                  color: health?.gmailConnected ? 'var(--g-green-600)' : 'var(--ink-muted)',
-                }}
-              />
-              <span>
-                Gmail Purchase &amp; Return Scanner:{' '}
-                <strong>{health?.gmailConnected ? 'Connected' : 'Manual paste mode'}</strong>
-              </span>
-            </div>
-            {health?.geminiImageAvailable === 'free-tier-quota' && (
-              <p style={{ fontSize: 12.5, color: 'var(--ink-2)', marginTop: 4 }}>
-                Note: Your AI Studio key is currently on Free Tier (which has full Vision &amp; Receipt quota; local U2-Net Studio Cutout handles instant <code>#FFFFFF</code> isolation, and enabling Tier-1 Pay-As-You-Go in AI Studio unlocks full generative Gemini Image re-draping).
-              </p>
-            )}
-          </div>
+          {(() => {
+            const hasKey = Boolean(loadDeviceGeminiKey()) || Boolean(health?.hasGeminiKey);
+            return (
+              <>
+                <div
+                  style={{
+                    padding: 16,
+                    borderRadius: 16,
+                    border: '1px solid var(--line)',
+                    background: 'var(--surface-subtle)',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: 8,
+                    fontSize: 13.5,
+                  }}
+                >
+                  <strong>Live AI Virtual Try-On &amp; Studio Status</strong>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                    <CheckCircle2
+                      size={15}
+                      style={{
+                        color: hasKey ? 'var(--g-green-600)' : 'var(--g-yellow-600)',
+                      }}
+                    />
+                    <span>
+                      Gemini AI Key (Virtual Try-On, Prompt Edits, Ways to Wear &amp; Interview):{' '}
+                      <strong>{hasKey ? 'Connected on Device' : 'Not configured yet'}</strong>
+                    </span>
+                  </div>
+                  <p style={{ fontSize: 12.5, color: 'var(--ink-2)', margin: 0 }}>
+                    Saved privately on your device (never in GitHub) and included automatically in Briar’s encrypted sync link. Enable Tier-1 Pay-As-You-Go in Google AI Studio (~$0.04/render) for live Try-On &amp; Ways-to-Wear generation.
+                  </p>
+                </div>
 
-          {/* Update Server Gemini Key */}
-          <div className="form-field">
-            <label htmlFor="settings-api-key">Update Server Gemini API Key</label>
-            <div style={{ display: 'flex', gap: 8 }}>
-              <input
-                id="settings-api-key"
-                type="password"
-                style={{ flex: 1 }}
-                value={apiKeyInput}
-                onChange={(e) => setApiKeyInput(e.target.value)}
-                placeholder={health?.hasGeminiKey ? '•••••••••••••••••••• (Saved on server)' : 'Paste AI Studio API key...'}
-              />
-              <button
-                type="button"
-                className="btn btn--primary"
-                disabled={!apiKeyInput.trim() || savingKey}
-                onClick={async () => {
-                  setSavingKey(true);
-                  try {
-                    await onSaveApiKey(apiKeyInput.trim());
-                    setApiKeyInput('');
-                    setStatusMsg('Gemini API key saved to server .env.local.');
-                  } finally {
-                    setSavingKey(false);
-                  }
-                }}
-              >
-                <KeyRound size={15} />
-                Save
-              </button>
+                {/* Save Private Gemini Key */}
+                <div className="form-field">
+                  <label htmlFor="settings-api-key">Gemini API Key (Private Device + Synced to Briar)</label>
+                  <div style={{ display: 'flex', gap: 8 }}>
+                    <input
+                      id="settings-api-key"
+                      type="password"
+                      style={{ flex: 1 }}
+                      value={apiKeyInput}
+                      onChange={(e) => setApiKeyInput(e.target.value)}
+                      placeholder={hasKey ? '•••••••••••••••••••• (Saved privately on device)' : 'Paste AI Studio API key...'}
+                    />
+                    <button
+                      type="button"
+                      className="btn btn--primary"
+                      disabled={!apiKeyInput.trim() || savingKey}
+                      onClick={async () => {
+                        setSavingKey(true);
+                        try {
+                          const trimmed = apiKeyInput.trim();
+                          saveDeviceGeminiKey(trimmed);
+                          await onSaveApiKey(trimmed).catch(() => undefined);
+                          if (syncConfig?.enabled) {
+                            await onSyncNow().catch(() => undefined);
+                          }
+                          setApiKeyInput('');
+                          setStatusMsg(
+                            syncConfig?.enabled
+                              ? 'Gemini API key saved privately & synced encrypted to Briar’s device!'
+                              : 'Gemini API key saved privately on this device!',
+                          );
+                        } finally {
+                          setSavingKey(false);
+                        }
+                      }}
+                    >
+                      <KeyRound size={15} />
+                      Save
+                    </button>
+                  </div>
+                </div>
+              </>
+            );
+          })()}
+
+          {/* Briar's Sunday Live Interview & Synced Notes */}
+          {onOpenBriarInterview && (
+            <div
+              style={{
+                padding: 16,
+                borderRadius: 16,
+                border: '1px solid rgba(26, 115, 232, 0.25)',
+                background: 'var(--accent-soft)',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 10,
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                <strong style={{ fontSize: 14 }}>Briar’s Live Feedback Interview &amp; Notes</strong>
+                {briarInterviewCount > 0 && (
+                  <span
+                    style={{
+                      fontSize: 11.5,
+                      fontWeight: 700,
+                      padding: '2px 8px',
+                      borderRadius: 999,
+                      background: 'var(--surface)',
+                      color: 'var(--accent)',
+                    }}
+                  >
+                    {briarInterviewCount} {briarInterviewCount === 1 ? 'session' : 'sessions'} saved
+                  </span>
+                )}
+              </div>
+              <p style={{ fontSize: 12.5, color: 'var(--ink-2)', margin: 0 }}>
+                Launch the live AI video/voice interview dock for Briar’s Sunday test, or view &amp; export synced interview transcripts and notes.
+              </p>
+              <div>
+                <button
+                  type="button"
+                  className="btn btn--primary btn--sm"
+                  onClick={() => {
+                    onClose();
+                    onOpenBriarInterview();
+                  }}
+                >
+                  <Sparkles size={14} />
+                  <span>
+                    {briarInterviewCount > 0
+                      ? `Open Interview Studio & Notes (${briarInterviewCount})`
+                      : 'Start Briar’s Live Interview'}
+                  </span>
+                </button>
+              </div>
             </div>
-          </div>
+          )}
 
           {/* Sample Data Toggle */}
           {store.items.length > 0 && (

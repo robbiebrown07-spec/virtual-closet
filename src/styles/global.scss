@@ -625,6 +625,57 @@ mark.kw-hit {
   }
 }
 
+// Sticky AI Virtual Try-On Split Stage (Desktop sticky left column + Mobile stacked)
+.tryon-split-layout {
+  display: grid;
+  grid-template-columns: minmax(320px, 390px) minmax(0, 1fr);
+  gap: 20px;
+  align-items: start;
+
+  @media (max-width: 880px) {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 16px;
+  }
+}
+
+.tryon-sticky-stage {
+  position: sticky;
+  top: calc(var(--topbar-h) + 14px);
+  align-self: start;
+  max-height: calc(100dvh - var(--topbar-h) - 24px);
+  overflow-y: auto;
+  scrollbar-width: thin;
+
+  @media (max-width: 880px) {
+    position: static;
+    max-height: none;
+    overflow: visible;
+  }
+}
+
+// Briar's Live Sunday Feedback & Style Interview Dock (Non-blocking floating studio)
+.interview-dock {
+  position: fixed;
+  left: 16px;
+  bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+  z-index: 52;
+  width: min(410px, calc(100vw - 32px));
+  max-height: calc(100dvh - var(--topbar-h) - 28px);
+  background: var(--surface);
+  border: 1.5px solid var(--accent);
+  border-radius: 22px;
+  box-shadow: 0 14px 38px rgba(15, 23, 36, 0.22), 0 2px 8px rgba(15, 23, 36, 0.1);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+
+  &--minimized {
+    width: auto;
+    max-width: calc(100vw - 84px);
+    border-radius: var(--radius-pill);
+  }
+}
+
 .builder-right-panel {
   min-width: 0;
   max-width: 100%;
@@ -1110,6 +1161,7 @@ mark.kw-hit {
   box-shadow: var(--shadow-2);
   display: flex;
   flex-direction: column;
+  overflow-x: hidden;
   overflow-y: auto;
 
   &__header {

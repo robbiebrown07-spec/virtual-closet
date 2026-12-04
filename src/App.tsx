@@ -1,7 +1,8 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft } from 'lucide-react';
+import { ArrowLeft, Sparkles, X } from 'lucide-react';
 import type {
   ApiHealthStatus,
+  BriarInterviewSession,
   ClosetItem,
   ClosetStoreData,
   ClothingCategory,
@@ -65,6 +66,7 @@ import { InstallAppModal, type BeforeInstallPromptEvent } from './components/Ins
 import { GeminiStylistBar } from './components/GeminiStylistBar';
 import { FlagItemModal } from './components/FlagItemModal';
 import { FlaggedItemsDrawer, type FlaggedEntry } from './components/FlaggedItemsDrawer';
+import { BriarInterviewDock } from './components/BriarInterviewDock';
 
 const BRIAR_SAMPLE_ITEMS: ClosetItem[] = [
   {
@@ -113,10 +115,13 @@ function readUrlState(fallbackOverlay: PersistentAppOverlay): {
   category: 'All' | ClothingCategory;
   q: string;
   itemId: string | null;
+  interview: boolean;
 } {
   const params = new URLSearchParams(window.location.search);
+  const interview = params.get('interview') === '1';
   const o = params.get('owner');
-  const owner: OwnerId = o === 'briar' || o === 'robbie' ? o : fallbackOverlay.activeOwner;
+  const owner: OwnerId =
+    o === 'briar' || o === 'robbie' ? o : interview ? 'briar' : fallbackOverlay.activeOwner;
   const v = params.get('view');
   const view: PrimaryView =
     v === 'tryon' ||
@@ -134,7 +139,7 @@ function readUrlState(fallbackOverlay: PersistentAppOverlay): {
       : ((rawCat as 'All' | ClothingCategory | null) ?? 'All');
   const q = params.get('q') ?? '';
   const itemId = params.get('item');
-  return { owner, view, category, q, itemId };
+  return { owner, view, category, q, itemId, interview };
 }
 
 export const App: React.FC = () => {
@@ -189,6 +194,11 @@ export const App: React.FC = () => {
 
   const [editMode, setEditMode] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [interviewOpen, setInterviewOpen] = useState<boolean>(() => initialUrl.interview);
+  const [interviewBannerDismissed, setInterviewBannerDismissed] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    return localStorage.getItem('vc_briar_interview_banner_dismissed') === '1';
+  });
   const [installModalOpen, setInstallModalOpen] = useState(false);
   const [deferredInstallPrompt, setDeferredInstallPrompt] =
     useState<BeforeInstallPromptEvent | null>(null);
@@ -475,10 +485,11 @@ export const App: React.FC = () => {
     if (activeCategory !== 'All') params.set('cat', activeCategory);
     if (searchQuery.trim()) params.set('q', searchQuery.trim());
     if (selectedItemId) params.set('item', selectedItemId);
+    if (interviewOpen) params.set('interview', '1');
     const qs = params.toString();
     const nextUrl = qs ? `${window.location.pathname}?${qs}` : window.location.pathname;
     window.history.replaceState(null, '', nextUrl);
-  }, [activeOwner, activeView, activeCategory, searchQuery, selectedItemId]);
+  }, [activeOwner, activeView, activeCategory, searchQuery, selectedItemId, interviewOpen]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -804,6 +815,90 @@ export const App: React.FC = () => {
     [activeOwner, displayedItems, updateOverlay],
   );
 
+  const handleTryOnWithStyle = useCallback(
+    (item: ClosetItem, styleId?: string) => {
+      const slot = classifyTryOnSlot(item);
+      if (!slot) return;
+      setSelectedItemId(null);
+      updateOverlay((prev) => {
+        const curSlots = prev.owners[activeOwner].activeSlots;
+        const nextSlots = {
+          ...curSlots,
+          [slot]: item.id,
+        };
+        if (slot === 'top' && isDressOrOnePiece(item)) {
+          nextSlots.bottom = null;
+        } else if (slot === 'bottom' && curSlots.top) {
+          const curTopItem = displayedItems.find((x) => x.id === curSlots.top);
+          if (isDressOrOnePiece(curTopItem)) {
+            nextSlots.top = null;
+          }
+        }
+        const nextStyling = { ...(prev.owners[activeOwner].slotStyling ?? {}) };
+        if (styleId && styleId !== 'flatlay') {
+          nextStyling[slot] = styleId;
+        } else {
+          delete nextStyling[slot];
+        }
+        return {
+          ...prev,
+          activeView: 'tryon',
+          owners: {
+            ...prev.owners,
+            [activeOwner]: {
+              ...prev.owners[activeOwner],
+              activeSlots: nextSlots,
+              slotStyling: nextStyling,
+            },
+          },
+        };
+      });
+    },
+    [activeOwner, displayedItems, updateOverlay],
+  );
+
+  const handleSaveBriarInterviewSession = useCallback(
+    (session: BriarInterviewSession) => {
+      updateOverlay((prev) => {
+        const existing = prev.owners.briar.interviewSessions ?? [];
+        const nextSessions = [session, ...existing.filter((s) => s.id !== session.id)];
+        return {
+          ...prev,
+          owners: {
+            ...prev.owners,
+            briar: {
+              ...prev.owners.briar,
+              interviewSessions: nextSessions,
+              updatedAt: new Date().toISOString(),
+            },
+          },
+        };
+      }, true);
+    },
+    [updateOverlay],
+  );
+
+  const currentInterviewAppContext = useMemo(() => {
+    const viewLabels: Record<PrimaryView, string> = {
+      tryon: 'Outfit Builder',
+      closet: 'Full Closet',
+      colors: 'Your Colors',
+      trips: 'Trip Planner',
+      upload: 'Upload Studio',
+      inbox: 'Email Approvals',
+    };
+    const wornNames = Object.values(ownerState.activeSlots)
+      .filter((id): id is string => Boolean(id))
+      .map((id) => displayedItems.find((x) => x.id === id)?.name)
+      .filter(Boolean);
+    const parts = [`Tab: ${viewLabels[activeView]}`];
+    if (wornNames.length > 0) parts.push(`Trying on: ${wornNames.join(', ')}`);
+    if (selectedItem) parts.push(`Open item: ${selectedItem.name}`);
+    return parts.join(' · ');
+  }, [activeView, ownerState.activeSlots, displayedItems, selectedItem]);
+
+  const briarSessions = overlay.owners.briar.interviewSessions ?? [];
+
   const handleRejectOutfitSignature = useCallback(
     (signature: string) => {
       if (!signature) return;
@@ -840,6 +935,45 @@ export const App: React.FC = () => {
 
       <main className="main-content">
         <div className="container">
+          {!loading && activeOwner === 'briar' && !interviewOpen && !interviewBannerDismissed && (
+            <div className="notice-banner" style={{ marginBottom: 18 }}>
+              <div className="notice-banner__text">
+                <Sparkles size={16} style={{ color: 'var(--accent)', flexShrink: 0 }} />
+                <span>
+                  <strong>Hi Briar!</strong> Testing your Virtual Closet? Start a quick live voice/video chat with Robbie’s AI assistant while you explore so it can build your feedback right in.
+                </span>
+              </div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <button
+                  id="btn-banner-start-interview"
+                  type="button"
+                  className="btn btn--primary btn--sm"
+                  onClick={() => setInterviewOpen(true)}
+                >
+                  <Sparkles size={14} />
+                  <span>
+                    {briarSessions.length > 0
+                      ? `Open Interview & Notes (${briarSessions.length})`
+                      : 'Start Live Interview'}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  className="topbar-icon-btn"
+                  style={{ width: 32, height: 32, minWidth: 32, minHeight: 32 }}
+                  onClick={() => {
+                    setInterviewBannerDismissed(true);
+                    localStorage.setItem('vc_briar_interview_banner_dismissed', '1');
+                  }}
+                  title="Dismiss banner (available anytime in Settings)"
+                  aria-label="Dismiss interview banner"
+                >
+                  <X size={14} />
+                </button>
+              </div>
+            </div>
+          )}
+
           {loading ? (
             <div style={{ display: 'flex', justifyContent: 'center', padding: '64px 0' }}>
               <LoadingMark />
@@ -881,6 +1015,8 @@ export const App: React.FC = () => {
               items={displayedItems}
               palette={activePalette}
               selectedSlots={ownerState.activeSlots}
+              slotStyling={ownerState.slotStyling ?? {}}
+              glassesOn={Boolean(ownerState.glassesOn)}
               fit={ownerState.fit}
               savedOutfits={ownerState.savedOutfits}
               rejectedSignatures={ownerState.rejectedOutfitSignatures}
@@ -890,6 +1026,24 @@ export const App: React.FC = () => {
                   owners: {
                     ...prev.owners,
                     [activeOwner]: { ...prev.owners[activeOwner], activeSlots: nextSlots },
+                  },
+                }))
+              }
+              onChangeSlotStyling={(nextStyling) =>
+                updateOverlay((prev) => ({
+                  ...prev,
+                  owners: {
+                    ...prev.owners,
+                    [activeOwner]: { ...prev.owners[activeOwner], slotStyling: nextStyling },
+                  },
+                }))
+              }
+              onToggleGlasses={(nextGlasses) =>
+                updateOverlay((prev) => ({
+                  ...prev,
+                  owners: {
+                    ...prev.owners,
+                    [activeOwner]: { ...prev.owners[activeOwner], glassesOn: nextGlasses },
                   },
                 }))
               }
@@ -906,6 +1060,7 @@ export const App: React.FC = () => {
                 name: string,
                 occasion: OutfitOccasion,
                 slotsOverride?: Record<string, string | null>,
+                stylingOverride?: Record<string, string>,
               ) =>
                 updateOverlay((prev) => {
                   const nowIso = new Date().toISOString();
@@ -923,6 +1078,9 @@ export const App: React.FC = () => {
                             slots: slotsOverride
                               ? { ...slotsOverride }
                               : prev.owners[activeOwner].activeSlots,
+                            styling: stylingOverride
+                              ? { ...stylingOverride }
+                              : { ...(prev.owners[activeOwner].slotStyling ?? {}) },
                             fit: prev.owners[activeOwner].fit,
                             createdAt: nowIso,
                             updatedAt: nowIso,
@@ -954,6 +1112,7 @@ export const App: React.FC = () => {
               onFlagItem={(it) => setFlagModalTarget({ owner: activeOwner, item: it })}
               onZoomImage={setZoomTarget}
               onAddClothing={() => setActiveView('upload')}
+              onOpenSettings={() => setSettingsOpen(true)}
             />
           ) : activeView === 'colors' ? (
             <BestColorsView
@@ -1021,6 +1180,7 @@ export const App: React.FC = () => {
                   watch: null,
                   neckwear: null,
                   hat: null,
+                  gloves: null,
                 };
                 for (const id of outfitItemIds) {
                   const found = displayedItems.find((x) => x.id === id);
@@ -1128,6 +1288,16 @@ export const App: React.FC = () => {
           <span className="sample-data-pill__dot" />
           <span>Sample data</span>
         </div>
+      )}
+
+      {!loading && (
+        <BriarInterviewDock
+          isOpen={interviewOpen}
+          onClose={() => setInterviewOpen(false)}
+          currentAppContext={currentInterviewAppContext}
+          pastSessions={briarSessions}
+          onSaveSession={handleSaveBriarInterviewSession}
+        />
       )}
 
       {!loading && (
@@ -1281,6 +1451,7 @@ export const App: React.FC = () => {
               : undefined
           }
           onOpenFlagModal={(it) => setFlagModalTarget({ owner: activeOwner, item: it })}
+          onTryOnWithStyle={handleTryOnWithStyle}
           onUpdate={handleUpdateItem}
           onRegenerate={handleRegenerateItem}
           onDelete={handleDeleteItem}
@@ -1326,6 +1497,8 @@ export const App: React.FC = () => {
           }}
           flaggedCount={allFlaggedEntries.length}
           onOpenFlagged={() => setFlaggedDrawerOpen(true)}
+          briarInterviewCount={briarSessions.length}
+          onOpenBriarInterview={() => setInterviewOpen(true)}
           showSamplesWhenNonEmpty={showSamplesWhenNonEmpty}
           onToggleShowSamples={() => setShowSamplesWhenNonEmpty((v) => !v)}
           editMode={editMode}

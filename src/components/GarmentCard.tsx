@@ -10,10 +10,19 @@ interface GarmentCardProps {
   isSelected?: boolean;
   activeFilterStyles?: string[];
   peekOriginals?: boolean;
+  showExtendedMeta?: boolean;
   primaryActionLabel?: string;
   onPrimaryClick: (item: ClosetItem) => void;
   onZoomImage: (target: LightboxImageTarget) => void;
   onFlagItem?: (item: ClosetItem) => void;
+}
+
+function formatAddedShort(iso?: string): string {
+  if (!iso) return '';
+  const ms = Date.parse(iso);
+  if (Number.isNaN(ms)) return '';
+  const d = new Date(ms);
+  return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
 }
 
 export const GarmentCard: React.FC<GarmentCardProps> = ({
@@ -21,6 +30,7 @@ export const GarmentCard: React.FC<GarmentCardProps> = ({
   isSelected = false,
   activeFilterStyles = [],
   peekOriginals = false,
+  showExtendedMeta = false,
   primaryActionLabel,
   onPrimaryClick,
   onZoomImage,
@@ -28,8 +38,15 @@ export const GarmentCard: React.FC<GarmentCardProps> = ({
 }) => {
   const [imgBroken, setImgBroken] = useState(false);
 
+  const activeVariantImg = useMemo(() => {
+    if (!item.defaultWearVariantId || !item.wearVariants?.length) return '';
+    return item.wearVariants.find((v) => v.id === item.defaultWearVariantId)?.imageUrl ?? '';
+  }, [item.defaultWearVariantId, item.wearVariants]);
+
   const displayUrl =
-    peekOriginals && item.originalPhotoUrl ? item.originalPhotoUrl : item.flatLayUrl;
+    peekOriginals && item.originalPhotoUrl
+      ? item.originalPhotoUrl
+      : activeVariantImg || item.flatLayUrl;
   const showImg = Boolean(displayUrl) && !imgBroken;
 
   const primaryStyleLabel = useMemo(() => {
@@ -50,6 +67,18 @@ export const GarmentCard: React.FC<GarmentCardProps> = ({
     if (reasons && note) return `${reasons}: ${note}`;
     return note || reasons || 'Flagged for review';
   }, [isFlagged, item.flagReasons, item.flagNote]);
+
+  const addedDateLabel = useMemo(() => formatAddedShort(item.createdAt), [item.createdAt]);
+  const fabricOrWeightLabel = useMemo(() => {
+    const parts: string[] = [];
+    if (item.weightNote) parts.push(item.weightNote);
+    if (item.fitNote) parts.push(item.fitNote);
+    if (parts.length === 0 && item.material && item.material !== 'Unknown') {
+      parts.push(item.material);
+    }
+    return parts.join(' · ');
+  }, [item.weightNote, item.fitNote, item.material]);
+  const wearVariantsCount = item.wearVariants?.length ?? 0;
 
   return (
     <article
@@ -135,6 +164,28 @@ export const GarmentCard: React.FC<GarmentCardProps> = ({
             }}
           >
             Flagged
+          </span>
+        )}
+
+        {!isSelected && !isFlagged && wearVariantsCount > 0 && (
+          <span
+            style={{
+              position: 'absolute',
+              top: 10,
+              left: 10,
+              zIndex: 2,
+              padding: '2px 7px',
+              borderRadius: 999,
+              background: 'rgba(232, 240, 254, 0.94)',
+              border: '1px solid #aecbfa',
+              color: '#185abc',
+              fontSize: 10,
+              fontWeight: 600,
+              whiteSpace: 'nowrap',
+              pointerEvents: 'none',
+            }}
+          >
+            +{wearVariantsCount} {wearVariantsCount === 1 ? 'way' : 'ways'}
           </span>
         )}
 
@@ -230,7 +281,7 @@ export const GarmentCard: React.FC<GarmentCardProps> = ({
         }}
       >
         <div className="garment-card__meta-top">
-          <span className="garment-card__designer">{designerLabel}</span>
+          <span className="garment-card__designer">{designerLabel || item.subcategory}</span>
           {item.size && item.size !== 'Unknown' && (
             <span className="garment-card__size">{item.size}</span>
           )}
@@ -257,6 +308,36 @@ export const GarmentCard: React.FC<GarmentCardProps> = ({
             <span className="garment-card__style-pill">{primaryStyleLabel}</span>
           )}
         </div>
+
+        {showExtendedMeta && (
+          <div
+            style={{
+              marginTop: 5,
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 2,
+              fontSize: 11,
+              color: 'var(--ink-2)',
+              lineHeight: 1.35,
+            }}
+          >
+            {fabricOrWeightLabel && (
+              <div
+                style={{
+                  overflow: 'hidden',
+                  textOverflow: 'ellipsis',
+                  whiteSpace: 'nowrap',
+                  fontWeight: item.weightNote || item.fitNote ? 500 : 400,
+                }}
+              >
+                {fabricOrWeightLabel}
+              </div>
+            )}
+            {addedDateLabel && (
+              <div style={{ opacity: 0.82 }}>Added {addedDateLabel}</div>
+            )}
+          </div>
+        )}
 
         {isFlagged && (
           <div

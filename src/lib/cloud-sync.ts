@@ -1,4 +1,4 @@
-import type { ClosetItem, OwnerId } from '../types';
+import type { BriarInterviewSession, ClosetItem, OwnerId } from '../types';
 import type {
   OwnerOverlayState,
   PackingTrip,
@@ -20,14 +20,37 @@ export interface SyncedHouseholdDoc {
   schemaVersion: 1;
   senderDeviceId: string;
   pushedAt: string;
+  sharedGeminiKey?: string;
   owners: Record<OwnerId, OwnerOverlayState>;
   addedByOwner: Record<OwnerId, ClosetItem[]>;
 }
 
 const SYNC_CFG_KEY = 'vc_cloud_sync_config_v1';
+const DEVICE_GEMINI_KEY = 'vc_device_gemini_key_v1';
 const NTFY_ORIGIN = 'https://ntfy.sh';
 const GIST_FILENAME = 'virtual-closet-sync.enc';
 const INLINE_MAX_BYTES = 3700;
+
+export function loadDeviceGeminiKey(): string {
+  try {
+    return (localStorage.getItem(DEVICE_GEMINI_KEY) ?? '').trim();
+  } catch {
+    return '';
+  }
+}
+
+export function saveDeviceGeminiKey(key: string): void {
+  try {
+    const clean = key.trim();
+    if (!clean) {
+      localStorage.removeItem(DEVICE_GEMINI_KEY);
+    } else {
+      localStorage.setItem(DEVICE_GEMINI_KEY, clean);
+    }
+  } catch {
+    // ignore quota errors
+  }
+}
 
 function randomBytes(len: number): Uint8Array {
   const arr = new Uint8Array(len);
@@ -186,6 +209,7 @@ interface PairingPayloadV1 {
   k: string;
   g?: string;
   gt?: string;
+  gk?: string;
   o?: OwnerId;
 }
 
@@ -201,6 +225,8 @@ export function buildSyncPairingUrl(
   };
   if (cfg.gistId) payload.g = cfg.gistId;
   if (cfg.gistToken) payload.gt = cfg.gistToken;
+  const devKey = loadDeviceGeminiKey();
+  if (devKey) payload.gk = devKey;
   const encoded = bytesToBase64Url(new TextEncoder().encode(JSON.stringify(payload)));
   const baseUrl = `${window.location.origin}${window.location.pathname}`;
   return `${baseUrl}?owner=${targetOwner}#vc-sync=${encoded}`;
@@ -217,6 +243,10 @@ export function consumePairingHashFromUrl(): {
     const rawJson = new TextDecoder().decode(base64UrlToBytes(match[1]));
     const parsed = JSON.parse(rawJson) as Partial<PairingPayloadV1>;
     if (parsed.v !== 1 || !parsed.t || !parsed.k) return null;
+
+    if (parsed.gk) {
+      saveDeviceGeminiKey(parsed.gk);
+    }
 
     const existing = loadCloudSyncConfig();
     const cfg: CloudSyncConfig = {
@@ -243,13 +273,18 @@ export function consumePairingHashFromUrl(): {
 }
 
 function sanitizeAddedItemsForSync(items: ClosetItem[]): ClosetItem[] {
-  // Avoid syncing multi-megabyte raw camera base64 blobs if they exceed 90KB; keep metadata + URL intact
+  // Avoid syncing multi-megabyte raw camera base64 blobs if they exceed 95KB; keep metadata + URL intact
   return items.map((it) => {
     const url = it.flatLayUrl || '';
+    const cleanedVariants = it.wearVariants?.map((wv) =>
+      wv.imageUrl && wv.imageUrl.startsWith('data:') && wv.imageUrl.length > 90_000
+        ? { ...wv, imageUrl: undefined }
+        : wv,
+    );
     if (url.startsWith('data:') && url.length > 95_000) {
-      return { ...it, flatLayUrl: '', flatLayMode: 'vector-silhouette' };
+      return { ...it, flatLayUrl: '', flatLayMode: 'vector-silhouette', wearVariants: cleanedVariants };
     }
-    return it;
+    return cleanedVariants ? { ...it, wearVariants: cleanedVariants } : it;
   });
 }
 
@@ -347,6 +382,12 @@ function mergeSingleOwnerState(
     deletedTrips,
   );
 
+  const interviewSessions = mergeById<BriarInterviewSession>(
+    local.interviewSessions ?? [],
+    remote.interviewSessions ?? [],
+    new Set(),
+  ).sort((a, b) => isoTime(b.updatedAt ?? b.startedAt) - isoTime(a.updatedAt ?? a.startedAt));
+
   const remoteIsNewer = isoTime(remote.updatedAt) > isoTime(local.updatedAt);
 
   return {
@@ -367,6 +408,11 @@ function mergeSingleOwnerState(
       ? (remote.paletteOverride ?? local.paletteOverride)
       : (local.paletteOverride ?? remote.paletteOverride),
     activeSlots: remoteIsNewer ? { ...local.activeSlots, ...remote.activeSlots } : local.activeSlots,
+    slotStyling: remoteIsNewer
+      ? { ...(local.slotStyling ?? {}), ...(remote.slotStyling ?? {}) }
+      : { ...(remote.slotStyling ?? {}), ...(local.slotStyling ?? {}) },
+    glassesOn: remoteIsNewer ? (remote.glassesOn ?? local.glassesOn) : (local.glassesOn ?? remote.glassesOn),
+    interviewSessions,
     fit: remoteIsNewer ? remote.fit : local.fit,
     notes: remoteIsNewer && remote.notes ? remote.notes : local.notes || remote.notes || '',
     updatedAt:
@@ -383,6 +429,10 @@ export function mergeRemoteIntoLocalState(params: {
   nextAdded: Record<OwnerId, ClosetItem[]>;
 } {
   const { localOverlay, localAdded, remoteDoc } = params;
+
+  if (remoteDoc.sharedGeminiKey && !loadDeviceGeminiKey()) {
+    saveDeviceGeminiKey(remoteDoc.sharedGeminiKey);
+  }
 
   const robbieMerged = mergeSingleOwnerState(
     localOverlay.owners.robbie,
@@ -423,6 +473,28 @@ export function mergeRemoteIntoLocalState(params: {
   };
 }
 
+function sanitizeOwnerOverlayForSync(owner: OwnerOverlayState): OwnerOverlayState {
+  const cleanedPatches: Record<string, Partial<ClosetItem>> = {};
+  for (const [id, patch] of Object.entries(owner.itemPatches ?? {})) {
+    const p = { ...patch };
+    if (p.flatLayUrl && p.flatLayUrl.startsWith('data:') && p.flatLayUrl.length > 90_000) {
+      delete p.flatLayUrl;
+    }
+    if (p.wearVariants) {
+      p.wearVariants = p.wearVariants.map((wv) =>
+        wv.imageUrl && wv.imageUrl.startsWith('data:') && wv.imageUrl.length > 90_000
+          ? { ...wv, imageUrl: undefined }
+          : wv,
+      );
+    }
+    cleanedPatches[id] = p;
+  }
+  return {
+    ...owner,
+    itemPatches: cleanedPatches,
+  };
+}
+
 export async function pushHouseholdSync(params: {
   config: CloudSyncConfig;
   overlay: PersistentAppOverlay;
@@ -430,11 +502,16 @@ export async function pushHouseholdSync(params: {
 }): Promise<{ updatedConfig: CloudSyncConfig }> {
   const { config, overlay, addedByOwner } = params;
   const nowIso = new Date().toISOString();
+  const devKey = loadDeviceGeminiKey();
   const doc: SyncedHouseholdDoc = {
     schemaVersion: 1,
     senderDeviceId: config.deviceId,
     pushedAt: nowIso,
-    owners: overlay.owners,
+    sharedGeminiKey: devKey || undefined,
+    owners: {
+      robbie: sanitizeOwnerOverlayForSync(overlay.owners.robbie),
+      briar: sanitizeOwnerOverlayForSync(overlay.owners.briar),
+    },
     addedByOwner: {
       robbie: sanitizeAddedItemsForSync(addedByOwner.robbie ?? []),
       briar: sanitizeAddedItemsForSync(addedByOwner.briar ?? []),

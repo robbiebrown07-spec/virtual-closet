@@ -51,9 +51,17 @@ if (fs.existsSync(storePath)) {
         material: it.material || 'Unknown',
         season: it.season || undefined,
         formality: it.formality || undefined,
+        fitNote: it.fitNote || undefined,
+        weightNote: it.weightNote || undefined,
+        careNotes: it.careNotes || undefined,
+        purchaseDate: it.purchaseDate || undefined,
+        retailer: it.retailer || undefined,
         notes: it.notes || undefined,
         customStyles: it.customStyles || undefined,
-        flatLayUrl: it.flatLayUrl ? `${it.flatLayUrl.split('?')[0]}?v=36` : '',
+        wearVariants: Array.isArray(it.wearVariants) ? it.wearVariants : undefined,
+        defaultWearVariantId: it.defaultWearVariantId || undefined,
+        editHistory: Array.isArray(it.editHistory) ? it.editHistory : undefined,
+        flatLayUrl: it.flatLayUrl ? `${it.flatLayUrl.split('?')[0]}?v=38` : '',
         flatLayMode: it.flatLayMode || 'studio-cutout',
         source: it.source || 'photo-upload',
         favorite: Boolean(it.favorite),
@@ -82,9 +90,14 @@ if (fs.existsSync(storePath)) {
   fs.writeFileSync(path.join(dataOutDir, 'closet-snapshot.json'), JSON.stringify(snapshot));
 }
 
-const privatePortrait = path.join(distDir, 'tryon/robbie_palette_portrait.jpg');
-if (fs.existsSync(privatePortrait)) {
-  fs.unlinkSync(privatePortrait);
+const distTryonDir = path.join(distDir, 'tryon');
+if (fs.existsSync(distTryonDir)) {
+  const keepNames = new Set(['masters', 'starter_outfits']);
+  for (const entry of fs.readdirSync(distTryonDir)) {
+    if (!keepNames.has(entry)) {
+      fs.rmSync(path.join(distTryonDir, entry), { recursive: true, force: true });
+    }
+  }
 }
 fs.copyFileSync(path.join(distDir, 'index.html'), path.join(distDir, '404.html'));
 fs.writeFileSync(path.join(distDir, '.nojekyll'), '');
