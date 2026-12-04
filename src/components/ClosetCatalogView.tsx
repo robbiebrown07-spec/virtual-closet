@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Archive,
   Camera,
@@ -6,9 +6,15 @@ import {
   MailCheck,
   Plus,
   Sparkles,
+  User,
 } from 'lucide-react';
 import type { ClosetItem, ClothingCategory } from '../types';
 import type { OwnerColorPalette } from '../lib/best-colors';
+import {
+  fetchItemWornIndex,
+  publicTryOnAssetUrl,
+  type StarterOutfitEntry,
+} from '../lib/live-gemini';
 import {
   COMBINATION_STYLE_DEFINITIONS,
   detectGarmentColorBucket,
@@ -44,6 +50,8 @@ interface ClosetCatalogViewProps {
   palette: OwnerColorPalette;
   archivedIds: string[];
   activeWornIds?: string[];
+  glassesOn?: boolean;
+  ponytailOn?: boolean;
   pendingEmailsCount: number;
   flaggedReturnsCount: number;
   searchQuery: string;
@@ -70,6 +78,8 @@ export const ClosetCatalogView: React.FC<ClosetCatalogViewProps> = ({
   palette,
   archivedIds,
   activeWornIds = [],
+  glassesOn = false,
+  ponytailOn = false,
   pendingEmailsCount,
   searchQuery,
   onChangeSearch,
@@ -91,7 +101,19 @@ export const ClosetCatalogView: React.FC<ClosetCatalogViewProps> = ({
   });
   const [showArchived, setShowArchived] = useState<boolean>(false);
   const [showFlaggedOnly, setShowFlaggedOnly] = useState<boolean>(false);
+  const [showWornCards, setShowWornCards] = useState<boolean>(false);
+  const [wornIndex, setWornIndex] = useState<Map<string, StarterOutfitEntry>>(() => new Map());
   const [sortMode, setSortMode] = useState<'category' | 'newest' | 'updated' | 'brand'>('category');
+
+  useEffect(() => {
+    let cancelled = false;
+    void fetchItemWornIndex().then((idx) => {
+      if (!cancelled) setWornIndex(idx);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const archivedSet = useMemo(() => new Set(archivedIds), [archivedIds]);
 
@@ -228,6 +250,20 @@ export const ClosetCatalogView: React.FC<ClosetCatalogViewProps> = ({
     flexShrink: 0,
   });
 
+  const resolveWornUrl = (item: ClosetItem): string | undefined => {
+    if (!showWornCards) return undefined;
+    const ent = wornIndex.get(item.id);
+    if (!ent) return undefined;
+    const owner = item.owner || 'robbie';
+    const rel =
+      owner === 'robbie' && glassesOn && ent.glassesImageUrl
+        ? ent.glassesImageUrl
+        : owner === 'briar' && ponytailOn && ent.ponytailImageUrl
+          ? ent.ponytailImageUrl
+          : ent.imageUrl;
+    return publicTryOnAssetUrl(rel);
+  };
+
   const renderGarmentCard = (item: ClosetItem) => (
     <GarmentCard
       key={item.id}
@@ -235,6 +271,7 @@ export const ClosetCatalogView: React.FC<ClosetCatalogViewProps> = ({
       isSelected={activeWornIds.includes(item.id)}
       activeFilterStyles={filters.styles}
       peekOriginals={peekOriginals}
+      wornPreviewUrl={resolveWornUrl(item)}
       showExtendedMeta
       primaryActionLabel={`Open ${item.name}`}
       onPrimaryClick={onOpenItem}
@@ -263,6 +300,18 @@ export const ClosetCatalogView: React.FC<ClosetCatalogViewProps> = ({
           }}
           trailingActions={
             <>
+              {wornIndex.size > 0 && (
+                <button
+                  id="btn-closet-toggle-worn"
+                  type="button"
+                  onClick={() => setShowWornCards((v) => !v)}
+                  style={utilBtnStyle(showWornCards)}
+                  title="Switch Full Closet grid between studio flat-lays and Virtual Try-On avatars"
+                >
+                  <User size={13} />
+                  <span>{showWornCards ? 'View: Worn' : 'View: Flat-Lay'}</span>
+                </button>
+              )}
               {(flaggedClosetItems.length > 0 || showFlaggedOnly) && (
                 <button
                   id="btn-filter-flagged-closet"

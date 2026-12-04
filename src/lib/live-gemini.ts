@@ -39,7 +39,7 @@ function basePrefix(): string {
 
 export function publicTryOnAssetUrl(relPath: string): string {
   const clean = relPath.startsWith('/') ? relPath.slice(1) : relPath;
-  return `${basePrefix()}${clean}?v=39`;
+  return `${basePrefix()}${clean}?v=40`;
 }
 
 export function getMasterAvatarUrl(
@@ -485,11 +485,12 @@ async function compressBase64ToWebpDataUrl(
 // 1. STARTER MANIFEST + PERMANENT INDEXEDDB VIRTUAL TRY-ON + CLIENT FACE-LOCK
 // ============================================================================
 
-interface StarterOutfitEntry {
+export interface StarterOutfitEntry {
   id: string;
+  itemId?: string;
   owner: OwnerId;
   title: string;
-  occasion: string;
+  occasion?: string;
   slots: Record<string, string | null>;
   styling?: Record<string, string>;
   imageUrl: string;
@@ -498,6 +499,7 @@ interface StarterOutfitEntry {
 }
 
 let starterManifestPromise: Promise<StarterOutfitEntry[]> | null = null;
+let starterByKeyPromise: Promise<Map<string, StarterOutfitEntry>> | null = null;
 
 export function fetchStarterManifest(): Promise<StarterOutfitEntry[]> {
   if (!starterManifestPromise) {
@@ -507,6 +509,31 @@ export function fetchStarterManifest(): Promise<StarterOutfitEntry[]> {
       .catch(() => []);
   }
   return starterManifestPromise;
+}
+
+function fetchStarterByKeyMap(): Promise<Map<string, StarterOutfitEntry>> {
+  if (!starterByKeyPromise) {
+    starterByKeyPromise = fetchStarterManifest().then((entries) => {
+      const m = new Map<string, StarterOutfitEntry>();
+      for (const entry of entries) {
+        const k = computeAiTryOnCacheKey(entry.owner, entry.slots, entry.styling);
+        m.set(k, entry);
+      }
+      return m;
+    });
+  }
+  return starterByKeyPromise;
+}
+
+export async function fetchItemWornIndex(): Promise<Map<string, StarterOutfitEntry>> {
+  const entries = await fetchStarterManifest();
+  const byItem = new Map<string, StarterOutfitEntry>();
+  for (const entry of entries) {
+    if (entry.itemId) {
+      byItem.set(entry.itemId, entry);
+    }
+  }
+  return byItem;
 }
 
 const SLOT_ORDER_FOR_SIG: TryOnSlotKey[] = [
@@ -568,22 +595,20 @@ export async function lookupStarterTryOnUrl(
   glassesOn = false,
   ponytailOn = false,
 ): Promise<string | null> {
-  const entries = await fetchStarterManifest();
+  const byKey = await fetchStarterByKeyMap();
   const targetKey = computeAiTryOnCacheKey(owner, slots, slotStyling);
-  for (const entry of entries) {
-    if (entry.owner !== owner) continue;
-    const entryKey = computeAiTryOnCacheKey(entry.owner, entry.slots, entry.styling);
-    if (entryKey === targetKey) {
-      const rel =
-        owner === 'robbie' && glassesOn && entry.glassesImageUrl
-          ? entry.glassesImageUrl
-          : owner === 'briar' && ponytailOn && entry.ponytailImageUrl
-            ? entry.ponytailImageUrl
-            : entry.imageUrl;
-      return publicTryOnAssetUrl(rel);
-    }
+  const entry = byKey.get(targetKey);
+  if (!entry || entry.owner !== owner) return null;
+  if (owner === 'briar' && ponytailOn && !entry.ponytailImageUrl) {
+    return null;
   }
-  return null;
+  const rel =
+    owner === 'robbie' && glassesOn && entry.glassesImageUrl
+      ? entry.glassesImageUrl
+      : owner === 'briar' && ponytailOn && entry.ponytailImageUrl
+        ? entry.ponytailImageUrl
+        : entry.imageUrl;
+  return publicTryOnAssetUrl(rel);
 }
 
 export interface CachedTryOnRecord {
@@ -1432,4 +1457,272 @@ Return ONLY valid JSON with this exact schema:
   };
 }
 
+// ============================================================================
+// 4. SERVERLESS PWA CLIENT-SIDE PHOTO, SCREENSHOT & PRODUCT LINK UPLOAD
+// ============================================================================
+
+const VALID_CATEGORIES: ClothingCategory[] = [
+  'Tops',
+  'Sweaters & Knits',
+  'Outerwear',
+  'Tailoring & Formal',
+  'Bottoms',
+  'Dresses & One-Pieces',
+  'Shoes',
+  'Accessories',
+];
+
+const VALID_PATTERNS: ClothingPattern[] = [
+  'Solid',
+  'Stripe',
+  'Tartan',
+  'Plaid / Check',
+  'Heathered / Donegal',
+  'Herringbone',
+  'Waffle / Textured',
+  'Micro-Print',
+  'Graphic',
+  'Colorblock',
+];
+
+interface ExtractedGarmentMeta {
+  name?: string;
+  category?: string;
+  subcategory?: string;
+  color?: string;
+  colorFamily?: string;
+  colorHex?: string;
+  pattern?: string;
+  designer?: string;
+  size?: string;
+  material?: string;
+  fitNote?: string;
+  weightNote?: string;
+  retailer?: string;
+}
+
+export async function uploadGarmentPhotoClientSide(params: {
+  owner: OwnerId;
+  photoDataUrl: string;
+  labelPhotoDataUrl?: string;
+  overrides?: Partial<ClosetItem>;
+}): Promise<ClosetItem> {
+  const { owner, photoDataUrl, labelPhotoDataUrl, overrides } = params;
+  const mainPart = await urlToInlineImagePart(photoDataUrl, 1024, 0.9);
+  if (!mainPart) {
+    throw new Error('Could not decode uploaded photo');
+  }
+
+  const metaParts: RawGeminiPart[] = [mainPart];
+  if (labelPhotoDataUrl) {
+    const lblPart = await urlToInlineImagePart(labelPhotoDataUrl, 896, 0.9);
+    if (lblPart) metaParts.push(lblPart);
+  }
+  metaParts.push({
+    text: `Analyze this clothing photo or order screenshot (and optional neck/care tag) for ${owner === 'briar' ? 'Briar (womenswear)' : 'Robbie (menswear, typically Medium / 32x32 slim fit)'}.
+If the image is an online order screenshot or product page screenshot, read the exact product title, brand/retailer, color name, and size directly from the screenshot text!
+Return ONLY valid JSON with:
+{
+  "name": "concise specific item title (e.g., Slim-Fit Travel Corduroy Pant)",
+  "category": "one of: Tops | Sweaters & Knits | Outerwear | Tailoring & Formal | Bottoms | Dresses & One-Pieces | Shoes | Accessories",
+  "subcategory": "specific subcategory (e.g., Chino, Jeans, Polo Shirt, Oxford Shirt, Midi Dresses, Blazers, Sneakers)",
+  "color": "specific color name (e.g., Terra Brown, Navy, Heather Grey)",
+  "colorFamily": "broad color family (e.g., Brown, Navy, Grey, Blue, Green, White, Black, Tan, Pink, Red)",
+  "colorHex": "#RRGGBB hex matching the garment",
+  "pattern": "one of: Solid | Stripe | Tartan | Plaid / Check | Heathered / Donegal | Herringbone | Waffle / Textured | Micro-Print | Graphic | Colorblock",
+  "designer": "brand/designer name or Unknown",
+  "size": "size string (e.g., 32x32, M, S) or Unknown",
+  "material": "fabric composition or Unknown",
+  "fitNote": "optional concise fit note (e.g., Slim fit)",
+  "weightNote": "optional fabric weight note"
+}`,
+  });
+
+  let meta: ExtractedGarmentMeta = {};
+  try {
+    const { parts } = await invokeGemini({
+      models: TEXT_MODELS_ORDERED,
+      parts: metaParts,
+      generationConfig: {
+        temperature: 0.1,
+        responseMimeType: 'application/json',
+      },
+    });
+    const rawJson = parts.map((p) => p.text ?? '').join('').trim();
+    meta = JSON.parse(rawJson) as ExtractedGarmentMeta;
+  } catch {
+    meta = { name: 'Uploaded Wardrobe Piece', category: 'Tops', subcategory: 'Shirt' };
+  }
+
+  // Generate crisp #FFFFFF studio flat-lay (~35KB 640x640 WebP so it syncs seamlessly across devices!)
+  let studioFlatLayUrl = await compressBase64ToWebpDataUrl(
+    mainPart.inlineData!.mimeType,
+    mainPart.inlineData!.data,
+    640,
+    0.82,
+  );
+  try {
+    const { parts: imgParts } = await invokeGemini({
+      models: IMAGE_MODELS_ORDERED,
+      parts: [
+        mainPart,
+        {
+          text: `Overhead studio e-commerce flat-lay product photograph on a pure solid #FFFFFF white background (1:1 square).
+Isolate ONLY the ${meta.name || 'garment'} (${meta.color || ''} ${meta.subcategory || ''}) from Image 1, laid flat, full-length, wrinkle-free, and neatly pressed on pure #FFFFFF white.
+Remove any human model, hanger, other clothing pieces, price text, or background props.`,
+        },
+      ],
+      generationConfig: {
+        responseModalities: ['TEXT', 'IMAGE'],
+      },
+    });
+    const genImg = imgParts.find((p) => p.inlineData?.data);
+    if (genImg?.inlineData) {
+      studioFlatLayUrl = await compressBase64ToWebpDataUrl(
+        genImg.inlineData.mimeType,
+        genImg.inlineData.data,
+        640,
+        0.82,
+      );
+    }
+  } catch {
+    // Keep clean compressed photo fallback if image model is busy
+  }
+
+  const cat: ClothingCategory = VALID_CATEGORIES.includes(meta.category as ClothingCategory)
+    ? (meta.category as ClothingCategory)
+    : 'Tops';
+  const pat: ClothingPattern = VALID_PATTERNS.includes(meta.pattern as ClothingPattern)
+    ? (meta.pattern as ClothingPattern)
+    : 'Solid';
+  const nowIso = new Date().toISOString();
+
+  return {
+    id: `${owner}-upload-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    owner,
+    name: meta.name?.trim() || 'Uploaded Wardrobe Piece',
+    category: cat,
+    subcategory: meta.subcategory?.trim() || 'Shirt',
+    color: meta.color?.trim() || 'Navy',
+    colorFamily: meta.colorFamily?.trim() || meta.color?.trim() || 'Navy',
+    colorHex: /^#[0-9a-fA-F]{6}$/.test(meta.colorHex || '') ? meta.colorHex! : '#3b4a62',
+    pattern: pat,
+    designer: meta.designer?.trim() || 'Unknown',
+    size: meta.size?.trim() || (owner === 'briar' ? 'S' : 'M'),
+    material: meta.material?.trim() || 'Unknown',
+    fitNote: meta.fitNote?.trim() || undefined,
+    weightNote: meta.weightNote?.trim() || undefined,
+    flatLayUrl: studioFlatLayUrl,
+    flatLayMode: 'studio-cutout',
+    source: 'photo-upload',
+    favorite: false,
+    createdAt: nowIso,
+    updatedAt: nowIso,
+    ...overrides,
+  };
+}
+
+export async function uploadGarmentFromUrlClientSide(params: {
+  owner: OwnerId;
+  productUrlOrText: string;
+}): Promise<ClosetItem> {
+  const { owner, productUrlOrText } = params;
+  const clean = productUrlOrText.trim();
+  if (!clean) throw new Error('Please enter a product link or description');
+
+  const { parts } = await invokeGemini({
+    models: TEXT_MODELS_ORDERED,
+    parts: [
+      {
+        text: `Extract structured wardrobe item details from this product URL or pasted order text for ${
+          owner === 'briar' ? 'Briar (womenswear)' : 'Robbie (menswear, typically Medium / 32x32 slim fit)'
+        }:
+"${clean}"
+
+Infer brand, garment name, category, subcategory, color, and fabric accurately from the URL domain/slug/query parameters or text.
+Return ONLY valid JSON:
+{
+  "name": "specific garment title",
+  "category": "one of: Tops | Sweaters & Knits | Outerwear | Tailoring & Formal | Bottoms | Dresses & One-Pieces | Shoes | Accessories",
+  "subcategory": "specific subcategory",
+  "color": "specific color name",
+  "colorFamily": "broad color family",
+  "colorHex": "#RRGGBB hex",
+  "pattern": "one of: Solid | Stripe | Tartan | Plaid / Check | Heathered / Donegal | Herringbone | Waffle / Textured | Micro-Print | Graphic | Colorblock",
+  "designer": "brand/designer name",
+  "size": "size if mentioned else ${owner === 'briar' ? 'S' : 'M'}",
+  "material": "fabric or Unknown",
+  "fitNote": "optional fit note"
+}`,
+      },
+    ],
+    generationConfig: {
+      temperature: 0.15,
+      responseMimeType: 'application/json',
+    },
+  });
+
+  const rawJson = parts.map((p) => p.text ?? '').join('').trim();
+  const meta = JSON.parse(rawJson) as ExtractedGarmentMeta;
+
+  let studioFlatLayUrl = '';
+  try {
+    const { parts: imgParts } = await invokeGemini({
+      models: IMAGE_MODELS_ORDERED,
+      parts: [
+        {
+          text: `Overhead studio e-commerce flat-lay product photograph on a pure solid #FFFFFF white background (1:1 square).
+Show ONLY a ${meta.designer && meta.designer !== 'Unknown' ? meta.designer + ' ' : ''}${meta.name || 'garment'} in ${meta.color || 'classic neutral'} (${meta.pattern || 'Solid'} ${meta.subcategory || ''}${meta.material && meta.material !== 'Unknown' ? ', ' + meta.material : ''}), laid flat, full-length, wrinkle-free, and neatly pressed on pure #FFFFFF white. No person, no mannequin, no text.`,
+        },
+      ],
+      generationConfig: {
+        responseModalities: ['TEXT', 'IMAGE'],
+      },
+    });
+    const genImg = imgParts.find((p) => p.inlineData?.data);
+    if (genImg?.inlineData) {
+      studioFlatLayUrl = await compressBase64ToWebpDataUrl(
+        genImg.inlineData.mimeType,
+        genImg.inlineData.data,
+        640,
+        0.82,
+      );
+    }
+  } catch {
+    // Vector silhouette fallback if image generation fails
+  }
+
+  const cat: ClothingCategory = VALID_CATEGORIES.includes(meta.category as ClothingCategory)
+    ? (meta.category as ClothingCategory)
+    : 'Tops';
+  const pat: ClothingPattern = VALID_PATTERNS.includes(meta.pattern as ClothingPattern)
+    ? (meta.pattern as ClothingPattern)
+    : 'Solid';
+  const nowIso = new Date().toISOString();
+
+  return {
+    id: `${owner}-link-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    owner,
+    name: meta.name?.trim() || 'Added Wardrobe Piece',
+    category: cat,
+    subcategory: meta.subcategory?.trim() || 'Shirt',
+    color: meta.color?.trim() || 'Navy',
+    colorFamily: meta.colorFamily?.trim() || meta.color?.trim() || 'Navy',
+    colorHex: /^#[0-9a-fA-F]{6}$/.test(meta.colorHex || '') ? meta.colorHex! : '#3b4a62',
+    pattern: pat,
+    designer: meta.designer?.trim() || 'Unknown',
+    size: meta.size?.trim() || (owner === 'briar' ? 'S' : 'M'),
+    material: meta.material?.trim() || 'Unknown',
+    fitNote: meta.fitNote?.trim() || undefined,
+    notes: clean.startsWith('http') ? `Source link: ${clean}` : undefined,
+    flatLayUrl: studioFlatLayUrl,
+    flatLayMode: studioFlatLayUrl ? 'studio-cutout' : 'vector-silhouette',
+    source: 'gmail-approved',
+    favorite: false,
+    createdAt: nowIso,
+    updatedAt: nowIso,
+  };
+}
+
 export type { ClothingCategory, ClothingPattern };
+

@@ -27,9 +27,12 @@ import type {
 } from '../types';
 import { fileToOptimizedDataUrl } from '../lib/api';
 import {
+  fetchItemWornIndex,
   generateItemWearVariant,
   getItemWearPresets,
   promptEditClosetItem,
+  publicTryOnAssetUrl,
+  type StarterOutfitEntry,
 } from '../lib/live-gemini';
 import {
   classifyItemFamilyAndSub,
@@ -113,9 +116,20 @@ export const ItemDetailDrawer: React.FC<ItemDetailDrawerProps> = ({
 }) => {
   const [stageMode, setStageMode] = useState<string>(item.defaultWearVariantId || 'flatlay');
   const [stageZoom, setStageZoom] = useState<number>(1);
+  const [wornEntry, setWornEntry] = useState<StarterOutfitEntry | null>(null);
   const [busyMsg, setBusyMsg] = useState<string | null>(null);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
   const [imgBroken, setImgBroken] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    void fetchItemWornIndex().then((idx) => {
+      if (!cancelled) setWornEntry(idx.get(item.id) ?? null);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [item.id]);
 
   // Prompt-an-edit state
   const [editPromptText, setEditPromptText] = useState('');
@@ -407,14 +421,17 @@ export const ItemDetailDrawer: React.FC<ItemDetailDrawerProps> = ({
   };
 
   const activeCustomVariant = savedVariants.find((v) => v.id === stageMode);
+  const wornImgUrl = wornEntry ? publicTryOnAssetUrl(wornEntry.imageUrl) : '';
   const activeImgUrl =
-    stageMode === 'original' && item.originalPhotoUrl
-      ? item.originalPhotoUrl
-      : stageMode === 'label' && item.labelPhotoUrl
-        ? item.labelPhotoUrl
-        : activeCustomVariant?.imageUrl
-          ? activeCustomVariant.imageUrl
-          : item.flatLayUrl;
+    stageMode === 'worn' && wornImgUrl
+      ? wornImgUrl
+      : stageMode === 'original' && item.originalPhotoUrl
+        ? item.originalPhotoUrl
+        : stageMode === 'label' && item.labelPhotoUrl
+          ? item.labelPhotoUrl
+          : activeCustomVariant?.imageUrl
+            ? activeCustomVariant.imageUrl
+            : item.flatLayUrl;
 
   const stepStageZoom = () => {
     setStageZoom((prev) => (prev < 1.9 ? 2.3 : prev < 3.1 ? 3.3 : 1));
@@ -703,6 +720,7 @@ export const ItemDetailDrawer: React.FC<ItemDetailDrawerProps> = ({
                 className={`btn btn--sm ${stageMode === 'flatlay' ? 'btn--primary' : ''}`}
                 onClick={() => {
                   setImgBroken(false);
+                  setStageZoom(1);
                   setStageMode('flatlay');
                   if (item.defaultWearVariantId) {
                     void onUpdate(item.id, { defaultWearVariantId: '' });
@@ -711,6 +729,20 @@ export const ItemDetailDrawer: React.FC<ItemDetailDrawerProps> = ({
               >
                 Standard Flat-Lay
               </button>
+              {wornImgUrl && (
+                <button
+                  id="btn-detail-stage-worn"
+                  type="button"
+                  className={`btn btn--sm ${stageMode === 'worn' ? 'btn--primary' : ''}`}
+                  onClick={() => {
+                    setImgBroken(false);
+                    setStageZoom(1);
+                    setStageMode('worn');
+                  }}
+                >
+                  Worn on Avatar
+                </button>
+              )}
               {savedVariants
                 .filter((v) => Boolean(v.imageUrl))
                 .map((v) => (

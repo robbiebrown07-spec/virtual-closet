@@ -41,6 +41,7 @@ import {
 import {
   consumePairingHashFromUrl,
   createFreshCloudSyncConfig,
+  fetchEmailToClosetFeed,
   loadCloudSyncConfig,
   mergeRemoteIntoLocalState,
   pullHouseholdSync,
@@ -388,6 +389,42 @@ export const App: React.FC = () => {
     [scheduleCloudPush, triggerSavedIndicator],
   );
 
+  const pullEmailFeedIntoAdded = useCallback(async () => {
+    const emailedItems = await fetchEmailToClosetFeed();
+    if (emailedItems.length === 0) return;
+    setAddedByOwner((prev) => {
+      const delRobbie = new Set(overlayRef.current.owners.robbie.deletedIds);
+      const delBriar = new Set(overlayRef.current.owners.briar.deletedIds);
+      const byRobbie = new Map(prev.robbie.map((x) => [x.id, x]));
+      const byBriar = new Map(prev.briar.map((x) => [x.id, x]));
+      let changed = false;
+      for (const it of emailedItems) {
+        if (!it?.id) continue;
+        const ow: OwnerId = it.owner === 'briar' ? 'briar' : 'robbie';
+        if (ow === 'briar') {
+          if (!delBriar.has(it.id) && !byBriar.has(it.id)) {
+            byBriar.set(it.id, it);
+            changed = true;
+          }
+        } else {
+          if (!delRobbie.has(it.id) && !byRobbie.has(it.id)) {
+            byRobbie.set(it.id, it);
+            changed = true;
+          }
+        }
+      }
+      if (!changed) return prev;
+      const next = {
+        robbie: Array.from(byRobbie.values()),
+        briar: Array.from(byBriar.values()),
+      };
+      addedRef.current = next;
+      void saveOwnerAddedItems('robbie', next.robbie);
+      void saveOwnerAddedItems('briar', next.briar);
+      return next;
+    });
+  }, []);
+
   useEffect(() => {
     void Promise.all([
       fetchBootstrap().catch(() => null),
@@ -403,9 +440,10 @@ export const App: React.FC = () => {
         const initialAdded = { robbie: robbieAdded, briar: briarAdded };
         addedRef.current = initialAdded;
         setAddedByOwner(initialAdded);
+        void pullEmailFeedIntoAdded();
       })
       .finally(() => setLoading(false));
-  }, []);
+  }, [pullEmailFeedIntoAdded]);
 
   const syncEnabled = Boolean(syncConfig?.enabled);
   const syncTopic = syncConfig?.topic ?? '';
@@ -428,6 +466,7 @@ export const App: React.FC = () => {
     const onVis = () => {
       if (document.visibilityState === 'visible') {
         void runFullSyncNow();
+        void pullEmailFeedIntoAdded();
       }
     };
     document.addEventListener('visibilitychange', onVis);
@@ -443,6 +482,7 @@ export const App: React.FC = () => {
     syncDeviceId,
     applyRemoteHouseholdDocs,
     runFullSyncNow,
+    pullEmailFeedIntoAdded,
     triggerSavedIndicator,
   ]);
 
@@ -986,6 +1026,8 @@ export const App: React.FC = () => {
               activeWornIds={Object.values(ownerState.activeSlots).filter((v): v is string =>
                 Boolean(v),
               )}
+              glassesOn={Boolean(ownerState.glassesOn)}
+              ponytailOn={Boolean(ownerState.ponytailOn)}
               pendingEmailsCount={activeOwner === 'robbie' ? pendingEmails.length : 0}
               flaggedReturnsCount={activeOwner === 'robbie' ? flaggedReturnsCount : 0}
               searchQuery={searchQuery}
@@ -1224,6 +1266,7 @@ export const App: React.FC = () => {
                 <span>Back to Closet</span>
               </button>
               <UploadStudioView
+                owner={activeOwner}
                 pendingEmails={activeOwner === 'robbie' ? pendingEmails : []}
                 onItemCreated={handleItemCreated}
                 onOpenItem={(it) => setSelectedItemId(it.id)}

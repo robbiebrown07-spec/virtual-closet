@@ -28,7 +28,7 @@ export async function fetchBootstrap(): Promise<BootstrapResponse> {
   } catch {
     const base = import.meta.env.BASE_URL || './';
     const prefix = base.endsWith('/') ? base : `${base}/`;
-    const snap = await requestJson<BootstrapResponse>(`${prefix}data/closet-snapshot.json?v=39`, {
+    const snap = await requestJson<BootstrapResponse>(`${prefix}data/closet-snapshot.json?v=40`, {
       cache: 'no-cache',
     });
     const fixUrl = (u?: string) =>
@@ -47,15 +47,38 @@ export async function fetchBootstrap(): Promise<BootstrapResponse> {
 }
 
 export async function uploadGarmentPhoto(payload: {
+  owner?: import('../types').OwnerId;
   photoDataUrl: string;
   labelPhotoDataUrl?: string;
   linkedEmailId?: string;
   overrides?: Partial<ClosetItem>;
 }): Promise<{ item: ClosetItem; health: ApiHealthStatus }> {
-  return requestJson<{ item: ClosetItem; health: ApiHealthStatus }>('/api/upload', {
-    method: 'POST',
-    body: JSON.stringify(payload),
-  });
+  try {
+    return await requestJson<{ item: ClosetItem; health: ApiHealthStatus }>('/api/upload', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  } catch {
+    const { uploadGarmentPhotoClientSide } = await import('./live-gemini');
+    const item = await uploadGarmentPhotoClientSide({
+      owner: payload.owner ?? 'robbie',
+      photoDataUrl: payload.photoDataUrl,
+      labelPhotoDataUrl: payload.labelPhotoDataUrl,
+      overrides: payload.overrides,
+    });
+    return {
+      item,
+      health: {
+        ok: true,
+        version: '1.0.0-pwa',
+        hasGeminiKey: true,
+        geminiVisionModel: 'gemini-3.5-flash-lite',
+        geminiImageAvailable: 'ready',
+        studioCutoutReady: true,
+        gmailConnected: false,
+      },
+    };
+  }
 }
 
 export async function createManualItem(payload: Partial<ClosetItem>): Promise<{ item: ClosetItem }> {

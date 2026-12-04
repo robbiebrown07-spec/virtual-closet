@@ -10,6 +10,7 @@ interface GarmentCardProps {
   isSelected?: boolean;
   activeFilterStyles?: string[];
   peekOriginals?: boolean;
+  wornPreviewUrl?: string;
   showExtendedMeta?: boolean;
   primaryActionLabel?: string;
   onPrimaryClick: (item: ClosetItem) => void;
@@ -30,6 +31,7 @@ export const GarmentCard: React.FC<GarmentCardProps> = ({
   isSelected = false,
   activeFilterStyles = [],
   peekOriginals = false,
+  wornPreviewUrl,
   showExtendedMeta = false,
   primaryActionLabel,
   onPrimaryClick,
@@ -67,7 +69,7 @@ export const GarmentCard: React.FC<GarmentCardProps> = ({
   const displayUrl =
     peekOriginals && item.originalPhotoUrl
       ? item.originalPhotoUrl
-      : activeVariantImg || item.flatLayUrl;
+      : wornPreviewUrl || activeVariantImg || item.flatLayUrl;
   const showImg = Boolean(displayUrl) && !imgBroken;
 
   const primaryStyleLabel = useMemo(() => {
@@ -117,6 +119,7 @@ export const GarmentCard: React.FC<GarmentCardProps> = ({
           padding: 0,
           overflow: 'hidden',
           touchAction: cardZoom > 1.01 ? 'none' : 'pan-y',
+          ...(wornPreviewUrl ? { aspectRatio: '3 / 4' } : {}),
         }}
         onPointerDown={(e) => {
           if (cardZoom <= 1.01) return;

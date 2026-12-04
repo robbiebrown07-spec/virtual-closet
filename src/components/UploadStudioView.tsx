@@ -1,15 +1,20 @@
 import React, { useRef, useState } from 'react';
 import {
   Camera,
+  Check,
   CheckCircle2,
+  Copy,
   Images,
+  Link2,
   Loader2,
+  Mail,
   Sparkles,
   Tag,
   AlertCircle,
 } from 'lucide-react';
-import type { ApiHealthStatus, ClosetItem, EmailPurchaseCandidate } from '../types';
+import type { ApiHealthStatus, ClosetItem, EmailPurchaseCandidate, OwnerId } from '../types';
 import { fileToOptimizedDataUrl, uploadGarmentPhoto } from '../lib/api';
+import { uploadGarmentFromUrlClientSide } from '../lib/live-gemini';
 
 interface UploadJob {
   id: string;
@@ -22,12 +27,17 @@ interface UploadJob {
 }
 
 interface UploadStudioViewProps {
+  owner?: OwnerId;
   pendingEmails: EmailPurchaseCandidate[];
   onItemCreated: (item: ClosetItem, health: ApiHealthStatus) => void;
   onOpenItem: (item: ClosetItem) => void;
 }
 
+const ROBBIE_CLOSET_EMAIL = 'robbiebrown07+closet@gmail.com';
+const BRIAR_CLOSET_EMAIL = 'robbiebrown07+briar@gmail.com';
+
 export const UploadStudioView: React.FC<UploadStudioViewProps> = ({
+  owner = 'robbie',
   pendingEmails,
   onItemCreated,
   onOpenItem,
@@ -39,13 +49,67 @@ export const UploadStudioView: React.FC<UploadStudioViewProps> = ({
   const [linkedEmailId, setLinkedEmailId] = useState<string>('');
   const [pairBusy, setPairBusy] = useState(false);
 
+  const [linkInput, setLinkInput] = useState('');
+  const [linkBusy, setLinkBusy] = useState(false);
+  const [linkError, setLinkError] = useState<string | null>(null);
+  const [copiedAddr, setCopiedAddr] = useState<string | null>(null);
+
   const batchInputRef = useRef<HTMLInputElement>(null);
   const cameraInputRef = useRef<HTMLInputElement>(null);
   const pairGarmentRef = useRef<HTMLInputElement>(null);
   const pairLabelRef = useRef<HTMLInputElement>(null);
 
+  const activeDropEmail = owner === 'briar' ? BRIAR_CLOSET_EMAIL : ROBBIE_CLOSET_EMAIL;
+
+  const handleCopyEmail = (addr: string) => {
+    void navigator.clipboard?.writeText(addr);
+    setCopiedAddr(addr);
+    window.setTimeout(() => setCopiedAddr((c) => (c === addr ? null : c)), 2000);
+  };
+
+  const handleAddFromLink = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const clean = linkInput.trim();
+    if (!clean || linkBusy) return;
+    setLinkBusy(true);
+    setLinkError(null);
+    try {
+      const item = await uploadGarmentFromUrlClientSide({
+        owner,
+        productUrlOrText: clean,
+      });
+      onItemCreated(item, {
+        ok: true,
+        version: '1.0.0-pwa',
+        hasGeminiKey: true,
+        geminiVisionModel: 'gemini-3.5-flash-lite',
+        geminiImageAvailable: 'ready',
+        studioCutoutReady: true,
+        gmailConnected: false,
+      });
+      setJobs((prev) => [
+        {
+          id: `job-link-${Date.now()}`,
+          fileName: item.name,
+          previewUrl: item.flatLayUrl || '',
+          status: 'done',
+          stepLabel: `${item.category} · ${item.color} · ${item.designer}`,
+          resultItem: item,
+        },
+        ...prev,
+      ]);
+      setLinkInput('');
+    } catch (err) {
+      setLinkError(err instanceof Error ? err.message : 'Could not add from link');
+    } finally {
+      setLinkBusy(false);
+    }
+  };
+
   const enqueueBatchFiles = async (fileList: FileList | File[]) => {
-    const files = Array.from(fileList).filter((f) => f.type.startsWith('image/') || /\.(heic|heif|jpg|jpeg|png|webp)$/i.test(f.name));
+    const files = Array.from(fileList).filter(
+      (f) => f.type.startsWith('image/') || /\.(heic|heif|jpg|jpeg|png|webp)$/i.test(f.name),
+    );
     if (files.length === 0) return;
 
     const newJobs: UploadJob[] = files.map((f, idx) => ({
@@ -58,7 +122,6 @@ export const UploadStudioView: React.FC<UploadStudioViewProps> = ({
 
     setJobs((prev) => [...newJobs, ...prev]);
 
-    // Process up to 2 garments concurrently so 100+ mobile uploads progress smoothly without choking bandwidth!
     let cursor = 0;
     const worker = async () => {
       while (cursor < files.length) {
@@ -80,7 +143,7 @@ export const UploadStudioView: React.FC<UploadStudioViewProps> = ({
 
         try {
           const dataUrl = await fileToOptimizedDataUrl(file);
-          const { item, health } = await uploadGarmentPhoto({ photoDataUrl: dataUrl });
+          const { item, health } = await uploadGarmentPhoto({ owner, photoDataUrl: dataUrl });
           onItemCreated(item, health);
           setJobs((prev) =>
             prev.map((j) =>
@@ -118,6 +181,7 @@ export const UploadStudioView: React.FC<UploadStudioViewProps> = ({
         ? await fileToOptimizedDataUrl(pairLabelFile)
         : undefined;
       const { item, health } = await uploadGarmentPhoto({
+        owner,
         photoDataUrl,
         labelPhotoDataUrl,
         linkedEmailId: linkedEmailId || undefined,
@@ -147,20 +211,137 @@ export const UploadStudioView: React.FC<UploadStudioViewProps> = ({
 
   return (
     <section aria-labelledby="upload-studio-heading">
-      <div className="hero-band">
+      <div className="hero-band" style={{ paddingBottom: 18 }}>
         <div className="hero-band__copy">
           <span className="eyebrow">
             <Sparkles size={13} />
-            100+ Photo Batch Studio
+            Add Clothes — Email, Link, or Photo
           </span>
           <h1 id="upload-studio-heading" className="hero-band__title">
-            Snap or batch-upload your clothes.
+            Email a photo or link, or upload right here.
           </h1>
           <p className="hero-band__lede">
-            Select up to 100+ photos straight from your iPhone Camera Roll or shoot live. Each piece is automatically isolated onto pure <code>#FFFFFF</code> studio white, pressed smooth, and tagged with color, type, pattern, designer, size, and material.
+            Forward an order receipt, email a quick photo or store URL, paste a link, or drop photos below. Every item is isolated onto pure <code>#FFFFFF</code> studio white and added to {owner === 'briar' ? "Briar's" : "Robbie's"} closet.
           </p>
         </div>
       </div>
+
+      {/* 1. Email-to-Closet Card */}
+      <div
+        style={{
+          marginBottom: 18,
+          padding: '18px 20px',
+          borderRadius: 'var(--radius)',
+          border: '1px solid #aecbfa',
+          background: 'var(--accent-soft)',
+          display: 'flex',
+          flexDirection: 'column',
+          gap: 12,
+        }}
+      >
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+          <Mail size={17} style={{ color: 'var(--accent)', flexShrink: 0 }} />
+          <strong style={{ fontSize: 15.5, color: 'var(--ink)' }}>
+            Email a Photo, Order Receipt, or Product Link
+          </strong>
+        </div>
+        <p style={{ fontSize: 13.5, color: 'var(--ink-2)', margin: 0 }}>
+          Send or forward any photo, screenshot, or store link to add it automatically in the background:
+        </p>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10 }}>
+          {[
+            { label: 'Robbie Closet', email: ROBBIE_CLOSET_EMAIL },
+            { label: 'Briar Closet', email: BRIAR_CLOSET_EMAIL },
+          ].map(({ label, email }) => (
+            <div
+              key={email}
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 8,
+                padding: '7px 10px 7px 12px',
+                borderRadius: 999,
+                background: 'var(--surface)',
+                border: email === activeDropEmail ? '1.5px solid var(--accent)' : '1px solid var(--line)',
+                fontSize: 12.5,
+                maxWidth: '100%',
+              }}
+            >
+              <span style={{ fontWeight: 600, color: 'var(--ink-2)' }}>{label}:</span>
+              <a
+                href={`mailto:${email}?subject=${encodeURIComponent('Add to Virtual Closet')}`}
+                style={{
+                  fontFamily: 'var(--font-mono)',
+                  fontSize: 12,
+                  color: 'var(--accent)',
+                  textDecoration: 'none',
+                  overflow: 'hidden',
+                  textOverflow: 'ellipsis',
+                  whiteSpace: 'nowrap',
+                }}
+              >
+                {email}
+              </a>
+              <button
+                type="button"
+                className="btn btn--sm"
+                style={{ height: 26, padding: '0 8px', fontSize: 11.5 }}
+                onClick={() => handleCopyEmail(email)}
+              >
+                {copiedAddr === email ? <Check size={12} /> : <Copy size={12} />}
+                <span>{copiedAddr === email ? 'Copied' : 'Copy'}</span>
+              </button>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {/* 2. Paste Product Link or Order Text */}
+      <form
+        onSubmit={(e) => void handleAddFromLink(e)}
+        style={{
+          marginBottom: 18,
+          padding: '16px 20px',
+          borderRadius: 'var(--radius)',
+          border: '1px solid var(--line)',
+          background: 'var(--surface)',
+          display: 'flex',
+          flexWrap: 'wrap',
+          alignItems: 'center',
+          gap: 10,
+        }}
+      >
+        <Link2 size={17} style={{ color: 'var(--accent)', flexShrink: 0 }} />
+        <input
+          type="text"
+          value={linkInput}
+          onChange={(e) => setLinkInput(e.target.value)}
+          placeholder={`Paste a product link or order description for ${owner === 'briar' ? 'Briar' : 'Robbie'}...`}
+          style={{
+            flex: '1 1 240px',
+            minWidth: 0,
+            height: 40,
+            padding: '0 14px',
+            borderRadius: 999,
+            border: '1px solid var(--line)',
+            background: 'var(--bg)',
+            color: 'var(--ink)',
+            fontSize: 13.5,
+          }}
+        />
+        <button
+          type="submit"
+          className="btn btn--primary"
+          disabled={!linkInput.trim() || linkBusy}
+          style={{ height: 40 }}
+        >
+          {linkBusy ? <Loader2 size={15} /> : <Sparkles size={15} />}
+          <span>{linkBusy ? 'Adding Item...' : 'Add from Link'}</span>
+        </button>
+        {linkError && (
+          <div style={{ width: '100%', fontSize: 12.5, color: 'var(--g-red-600)' }}>{linkError}</div>
+        )}
+      </form>
 
       <div
         className={`upload-dropzone ${dragOver ? 'is-dragover' : ''}`}
@@ -179,10 +360,10 @@ export const UploadStudioView: React.FC<UploadStudioViewProps> = ({
       >
         <Images size={34} style={{ color: 'var(--accent)', marginBottom: 10 }} />
         <h2 style={{ fontSize: 22, marginBottom: 6 }}>
-          Batch Phone &amp; Desktop Upload
+          Photo &amp; Screenshot Upload
         </h2>
         <p style={{ color: 'var(--ink-2)', maxWidth: 540, margin: '0 auto' }}>
-          Lay clothes on a bed, floor, or hanger—our studio pipeline removes the background, softens fold shadows onto pure white, and categorizes every item automatically.
+          Upload garment photos, order confirmation screenshots, or product screenshots—Gemini removes the background onto pure <code>#FFFFFF</code> white and saves straight to {owner === 'briar' ? "Briar's" : "Robbie's"} closet.
         </p>
 
         <input
@@ -221,7 +402,7 @@ export const UploadStudioView: React.FC<UploadStudioViewProps> = ({
             onClick={() => batchInputRef.current?.click()}
           >
             <Images size={16} />
-            Select Photos (100+ Batch)
+            Select Photos or Screenshots
           </button>
 
           <button

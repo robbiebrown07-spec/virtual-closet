@@ -21,12 +21,14 @@ export interface SyncedHouseholdDoc {
   senderDeviceId: string;
   pushedAt: string;
   sharedGeminiKey?: string;
+  emailFeedUrl?: string;
   owners: Record<OwnerId, OwnerOverlayState>;
   addedByOwner: Record<OwnerId, ClosetItem[]>;
 }
 
 const SYNC_CFG_KEY = 'vc_cloud_sync_config_v1';
 const DEVICE_GEMINI_KEY = 'vc_device_gemini_key_v1';
+const EMAIL_FEED_URL_KEY = 'vc_email_feed_url_v1';
 const NTFY_ORIGIN = 'https://ntfy.sh';
 const GIST_FILENAME = 'virtual-closet-sync.enc';
 const INLINE_MAX_BYTES = 3700;
@@ -46,6 +48,27 @@ export function saveDeviceGeminiKey(key: string): void {
       localStorage.removeItem(DEVICE_GEMINI_KEY);
     } else {
       localStorage.setItem(DEVICE_GEMINI_KEY, clean);
+    }
+  } catch {
+    // ignore quota errors
+  }
+}
+
+export function loadEmailFeedUrl(): string {
+  try {
+    return (localStorage.getItem(EMAIL_FEED_URL_KEY) ?? '').trim();
+  } catch {
+    return '';
+  }
+}
+
+export function saveEmailFeedUrl(url: string): void {
+  try {
+    const clean = url.trim();
+    if (!clean) {
+      localStorage.removeItem(EMAIL_FEED_URL_KEY);
+    } else {
+      localStorage.setItem(EMAIL_FEED_URL_KEY, clean);
     }
   } catch {
     // ignore quota errors
@@ -210,6 +233,7 @@ interface PairingPayloadV1 {
   g?: string;
   gt?: string;
   gk?: string;
+  ef?: string;
   o?: OwnerId;
 }
 
@@ -227,6 +251,8 @@ export function buildSyncPairingUrl(
   if (cfg.gistToken) payload.gt = cfg.gistToken;
   const devKey = loadDeviceGeminiKey();
   if (devKey) payload.gk = devKey;
+  const ef = loadEmailFeedUrl();
+  if (ef) payload.ef = ef;
   const encoded = bytesToBase64Url(new TextEncoder().encode(JSON.stringify(payload)));
   const baseUrl = `${window.location.origin}${window.location.pathname}`;
   return `${baseUrl}?owner=${targetOwner}#vc-sync=${encoded}`;
@@ -238,6 +264,18 @@ export function consumePairingHashFromUrl(): {
 } | null {
   try {
     const hash = window.location.hash || '';
+    const efOnlyMatch = /(?:^#|&)vc-email-feed=([^&]+)/.exec(hash);
+    if (efOnlyMatch) {
+      const decodedEf = decodeURIComponent(efOnlyMatch[1]);
+      if (decodedEf.startsWith('https://')) {
+        saveEmailFeedUrl(decodedEf);
+      }
+      if (!hash.includes('vc-sync=')) {
+        const cleanUrl = `${window.location.pathname}${window.location.search}`;
+        window.history.replaceState(null, '', cleanUrl);
+      }
+    }
+
     const match = /(?:^#|&)vc-sync=([A-Za-z0-9_-]+)/.exec(hash);
     if (!match) return null;
     const rawJson = new TextDecoder().decode(base64UrlToBytes(match[1]));
@@ -246,6 +284,9 @@ export function consumePairingHashFromUrl(): {
 
     if (parsed.gk) {
       saveDeviceGeminiKey(parsed.gk);
+    }
+    if (parsed.ef && parsed.ef.startsWith('https://')) {
+      saveEmailFeedUrl(parsed.ef);
     }
 
     const existing = loadCloudSyncConfig();
@@ -269,6 +310,20 @@ export function consumePairingHashFromUrl(): {
     };
   } catch {
     return null;
+  }
+}
+
+export async function fetchEmailToClosetFeed(): Promise<ClosetItem[]> {
+  const feedUrl = loadEmailFeedUrl();
+  if (!feedUrl) return [];
+  try {
+    const sep = feedUrl.includes('?') ? '&' : '?';
+    const resp = await fetch(`${feedUrl}${sep}_t=${Date.now()}`, { cache: 'no-store' });
+    if (!resp.ok) return [];
+    const data = (await resp.json()) as { items?: ClosetItem[] };
+    return Array.isArray(data.items) ? data.items : [];
+  } catch {
+    return [];
   }
 }
 
@@ -434,6 +489,9 @@ export function mergeRemoteIntoLocalState(params: {
   if (remoteDoc.sharedGeminiKey && !loadDeviceGeminiKey()) {
     saveDeviceGeminiKey(remoteDoc.sharedGeminiKey);
   }
+  if (remoteDoc.emailFeedUrl && !loadEmailFeedUrl()) {
+    saveEmailFeedUrl(remoteDoc.emailFeedUrl);
+  }
 
   const robbieMerged = mergeSingleOwnerState(
     localOverlay.owners.robbie,
@@ -504,11 +562,13 @@ export async function pushHouseholdSync(params: {
   const { config, overlay, addedByOwner } = params;
   const nowIso = new Date().toISOString();
   const devKey = loadDeviceGeminiKey();
+  const emailFeedUrl = loadEmailFeedUrl();
   const doc: SyncedHouseholdDoc = {
     schemaVersion: 1,
     senderDeviceId: config.deviceId,
     pushedAt: nowIso,
     sharedGeminiKey: devKey || undefined,
+    emailFeedUrl: emailFeedUrl || undefined,
     owners: {
       robbie: sanitizeOwnerOverlayForSync(overlay.owners.robbie),
       briar: sanitizeOwnerOverlayForSync(overlay.owners.briar),
