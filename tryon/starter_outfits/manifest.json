@@ -3429,7 +3429,7 @@
       "id": "item-briar-9564",
       "itemId": "briar-9564",
       "owner": "briar",
-      "title": "Washed Sage Embroidered Baseball Cap",
+      "title": "Washed Green Brooklyn Office Cap",
       "slots": {
         "hat": "briar-9564"
       },
@@ -4169,6 +4169,160 @@
       "styling": {},
       "imageUrl": "tryon/items/briar-9629.webp",
       "ponytailImageUrl": "tryon/items/briar-9629_pony.webp"
+    },
+    {
+      "id": "item-briar-cap-8773",
+      "itemId": "briar-cap-8773",
+      "owner": "briar",
+      "title": "Charcoal Wool Baseball Cap",
+      "slots": {
+        "hat": "briar-cap-8773"
+      },
+      "styling": {},
+      "imageUrl": "tryon/items/briar-cap-8773.webp"
+    },
+    {
+      "id": "item-briar-cap-9018",
+      "itemId": "briar-cap-9018",
+      "owner": "briar",
+      "title": "Rust Orange Linen Baseball Cap",
+      "slots": {
+        "hat": "briar-cap-9018"
+      },
+      "styling": {},
+      "imageUrl": "tryon/items/briar-cap-9018.webp"
+    },
+    {
+      "id": "item-briar-cap-9019",
+      "itemId": "briar-cap-9019",
+      "owner": "briar",
+      "title": "Olive Green Yankees Baseball Cap",
+      "slots": {
+        "hat": "briar-cap-9019"
+      },
+      "styling": {},
+      "imageUrl": "tryon/items/briar-cap-9019.webp"
+    },
+    {
+      "id": "item-briar-cap-9020",
+      "itemId": "briar-cap-9020",
+      "owner": "briar",
+      "title": "Heather Grey Wool Baseball Cap",
+      "slots": {
+        "hat": "briar-cap-9020"
+      },
+      "styling": {},
+      "imageUrl": "tryon/items/briar-cap-9020.webp"
+    },
+    {
+      "id": "item-briar-cap-9021",
+      "itemId": "briar-cap-9021",
+      "owner": "briar",
+      "title": "Floral Botanical Print Cap",
+      "slots": {
+        "hat": "briar-cap-9021"
+      },
+      "styling": {},
+      "imageUrl": "tryon/items/briar-cap-9021.webp"
+    },
+    {
+      "id": "item-briar-cap-9022",
+      "itemId": "briar-cap-9022",
+      "owner": "briar",
+      "title": "Olive Green Minimalist Logo Cap",
+      "slots": {
+        "hat": "briar-cap-9022"
+      },
+      "styling": {},
+      "imageUrl": "tryon/items/briar-cap-9022.webp"
+    },
+    {
+      "id": "item-briar-cap-9023",
+      "itemId": "briar-cap-9023",
+      "owner": "briar",
+      "title": "Navy Linen Casual Cap",
+      "slots": {
+        "hat": "briar-cap-9023"
+      },
+      "styling": {},
+      "imageUrl": "tryon/items/briar-cap-9023.webp"
+    },
+    {
+      "id": "item-briar-cap-9024",
+      "itemId": "briar-cap-9024",
+      "owner": "briar",
+      "title": "Burgundy Cotton Baseball Cap",
+      "slots": {
+        "hat": "briar-cap-9024"
+      },
+      "styling": {},
+      "imageUrl": "tryon/items/briar-cap-9024.webp"
+    },
+    {
+      "id": "item-briar-cap-9025",
+      "itemId": "briar-cap-9025",
+      "owner": "briar",
+      "title": "Tan Anchor Embroidered Baseball Cap",
+      "slots": {
+        "hat": "briar-cap-9025"
+      },
+      "styling": {},
+      "imageUrl": "tryon/items/briar-cap-9025.webp"
+    },
+    {
+      "id": "item-briar-cap-9026",
+      "itemId": "briar-cap-9026",
+      "owner": "briar",
+      "title": "Olive Green Cotton Baseball Cap",
+      "slots": {
+        "hat": "briar-cap-9026"
+      },
+      "styling": {},
+      "imageUrl": "tryon/items/briar-cap-9026.webp"
+    },
+    {
+      "id": "item-briar-cap-9027",
+      "itemId": "briar-cap-9027",
+      "owner": "briar",
+      "title": "White New York Yankees Cap",
+      "slots": {
+        "hat": "briar-cap-9027"
+      },
+      "styling": {},
+      "imageUrl": "tryon/items/briar-cap-9027.webp"
+    },
+    {
+      "id": "item-briar-cap-9028",
+      "itemId": "briar-cap-9028",
+      "owner": "briar",
+      "title": "Olive Corduroy Graphic Cap",
+      "slots": {
+        "hat": "briar-cap-9028"
+      },
+      "styling": {},
+      "imageUrl": "tryon/items/briar-cap-9028.webp"
+    },
+    {
+      "id": "item-briar-cap-9030",
+      "itemId": "briar-cap-9030",
+      "owner": "briar",
+      "title": "Grey Cotton Baseball Cap",
+      "slots": {
+        "hat": "briar-cap-9030"
+      },
+      "styling": {},
+      "imageUrl": "tryon/items/briar-cap-9030.webp"
+    },
+    {
+      "id": "item-briar-cap-9031",
+      "itemId": "briar-cap-9031",
+      "owner": "briar",
+      "title": "Navy Wool Baseball Cap",
+      "slots": {
+        "hat": "briar-cap-9031"
+      },
+      "styling": {},
+      "imageUrl": "tryon/items/briar-cap-9031.webp"
     },
     {
       "id": "item-drive-8763",
@@ -7338,6 +7492,28 @@
       },
       "styling": {},
       "imageUrl": "tryon/items/eyewear-optical-tortoise.webp"
+    },
+    {
+      "id": "item-robbie-cap-9561",
+      "itemId": "robbie-cap-9561",
+      "owner": "robbie",
+      "title": "Olive Green Ngapuhi Trucker Hat",
+      "slots": {
+        "hat": "robbie-cap-9561"
+      },
+      "styling": {},
+      "imageUrl": "tryon/items/robbie-cap-9561.webp"
+    },
+    {
+      "id": "item-robbie-cap-9562",
+      "itemId": "robbie-cap-9562",
+      "owner": "robbie",
+      "title": "Black Cotton Canvas Baseball Cap",
+      "slots": {
+        "hat": "robbie-cap-9562"
+      },
+      "styling": {},
+      "imageUrl": "tryon/items/robbie-cap-9562.webp"
     },
     {
       "id": "item-tnf-zaneck-dark-chestnut",
