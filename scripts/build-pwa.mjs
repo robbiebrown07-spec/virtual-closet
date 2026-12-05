@@ -61,7 +61,7 @@ if (fs.existsSync(storePath)) {
         wearVariants: Array.isArray(it.wearVariants) ? it.wearVariants : undefined,
         defaultWearVariantId: it.defaultWearVariantId || undefined,
         editHistory: Array.isArray(it.editHistory) ? it.editHistory : undefined,
-        flatLayUrl: it.flatLayUrl ? `${it.flatLayUrl.split('?')[0]}?v=40` : '',
+        flatLayUrl: it.flatLayUrl ? `${it.flatLayUrl.split('?')[0]}?v=43` : '',
         flatLayMode: it.flatLayMode || 'studio-cutout',
         source: it.source || 'photo-upload',
         favorite: Boolean(it.favorite),

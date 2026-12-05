@@ -323,15 +323,13 @@ export function classifyItemFamilyAndSub(item: ClosetItem): {
 }
 
 export function subLabelToTryOnSlot(subLabel: string): TryOnSlotKey | null {
-  if (ITEM_FAMILY_DEFS[0].subcategories.includes(subLabel)) return 'top';
-  if (
-    ITEM_FAMILY_DEFS[1].subcategories.includes(subLabel) ||
-    ITEM_FAMILY_DEFS[2].subcategories.includes(subLabel)
-  ) {
-    return 'outer';
+  const fam = ITEM_FAMILY_DEFS.find((f) => f.subcategories.includes(subLabel));
+  if (fam) {
+    if (fam.id === 'dresses' || fam.id === 'shirts') return 'top';
+    if (fam.id === 'knits' || fam.id === 'jackets-tailoring') return 'outer';
+    if (fam.id === 'bottoms') return 'bottom';
+    if (fam.id === 'shoes') return 'shoes';
   }
-  if (ITEM_FAMILY_DEFS[3].subcategories.includes(subLabel)) return 'bottom';
-  if (ITEM_FAMILY_DEFS[4].subcategories.includes(subLabel)) return 'shoes';
   if (subLabel === 'Sunglasses' || subLabel === 'Eyeglasses') return 'eyewear';
   if (subLabel === 'Belts' || subLabel === 'Suspenders') return 'belt';
   if (subLabel === 'Watches' || subLabel === 'Bracelets') return 'watch';
@@ -343,7 +341,8 @@ export function subLabelToTryOnSlot(subLabel: string): TryOnSlotKey | null {
   ) {
     return 'neckwear';
   }
-  if (subLabel === 'Caps' || subLabel === 'Beanies') return 'hat';
+  if (subLabel === 'Hats' || subLabel === 'Caps' || subLabel === 'Beanies') return 'hat';
+  if (subLabel === 'Gloves') return 'gloves';
   return null;
 }
 
