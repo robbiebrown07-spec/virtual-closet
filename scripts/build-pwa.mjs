@@ -72,9 +72,9 @@ if (fs.existsSync(storePath)) {
         wearVariants: Array.isArray(it.wearVariants) ? it.wearVariants : undefined,
         defaultWearVariantId: it.defaultWearVariantId || undefined,
         editHistory: Array.isArray(it.editHistory) ? it.editHistory : undefined,
-        flatLayUrl: it.flatLayUrl ? `${it.flatLayUrl.split('?')[0]}?v=44` : '',
+        flatLayUrl: it.flatLayUrl ? `${it.flatLayUrl.split('?')[0]}?v=45` : '',
         originalPhotoUrl: it.originalPhotoUrl
-          ? `${it.originalPhotoUrl.split('?')[0]}?v=44`
+          ? `${it.originalPhotoUrl.split('?')[0]}?v=45`
           : undefined,
         flatLayMode: it.flatLayMode || 'studio-cutout',
         source: it.source || 'photo-upload',
