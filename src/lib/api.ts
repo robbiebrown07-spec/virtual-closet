@@ -28,7 +28,7 @@ export async function fetchBootstrap(): Promise<BootstrapResponse> {
   } catch {
     const base = import.meta.env.BASE_URL || './';
     const prefix = base.endsWith('/') ? base : `${base}/`;
-    const snap = await requestJson<BootstrapResponse>(`${prefix}data/closet-snapshot.json?v=43`, {
+    const snap = await requestJson<BootstrapResponse>(`${prefix}data/closet-snapshot.json?v=44`, {
       cache: 'no-cache',
     });
     const fixUrl = (u?: string) =>
@@ -40,6 +40,7 @@ export async function fetchBootstrap(): Promise<BootstrapResponse> {
         items: snap.store.items.map((it) => ({
           ...it,
           flatLayUrl: fixUrl(it.flatLayUrl),
+          originalPhotoUrl: it.originalPhotoUrl ? fixUrl(it.originalPhotoUrl) : undefined,
         })),
       },
     };

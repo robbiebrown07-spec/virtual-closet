@@ -61,6 +61,7 @@ interface ClosetCatalogViewProps {
   activeCategory: 'All' | ClothingCategory;
   onSelectCategory: (cat: 'All' | ClothingCategory) => void;
   peekOriginals: boolean;
+  onTogglePeekOriginals?: () => void;
   editMode: boolean;
   copyOverrides: Record<string, string>;
   onSaveCopyOverride: (id: string, val: string | null) => void;
@@ -87,6 +88,7 @@ export const ClosetCatalogView: React.FC<ClosetCatalogViewProps> = ({
   activeCategory,
   onSelectCategory,
   peekOriginals,
+  onTogglePeekOriginals,
   onOpenItem,
   onFlagItem,
   onOpenFlaggedDrawer,
@@ -293,12 +295,27 @@ export const ClosetCatalogView: React.FC<ClosetCatalogViewProps> = ({
                 <button
                   id="btn-closet-toggle-worn"
                   type="button"
-                  onClick={() => setShowWornCards((v) => !v)}
-                  style={utilBtnStyle(showWornCards)}
+                  onClick={() => {
+                    if (peekOriginals && onTogglePeekOriginals) onTogglePeekOriginals();
+                    setShowWornCards((v) => !v);
+                  }}
+                  style={utilBtnStyle(showWornCards && !peekOriginals)}
                   title="Switch Full Closet grid between studio flat-lays and Virtual Try-On avatars"
                 >
                   <User size={13} />
-                  <span>{showWornCards ? 'View: Worn' : 'View: Flat-Lay'}</span>
+                  <span>{showWornCards && !peekOriginals ? 'View: Worn' : 'View: Flat-Lay'}</span>
+                </button>
+              )}
+              {onTogglePeekOriginals && (
+                <button
+                  id="btn-closet-toggle-originals"
+                  type="button"
+                  onClick={onTogglePeekOriginals}
+                  style={utilBtnStyle(peekOriginals)}
+                  title="Compare with the original closet photos from Google Drive"
+                >
+                  <Camera size={13} />
+                  <span>{peekOriginals ? 'Originals: On' : 'Originals'}</span>
                 </button>
               )}
               {(flaggedClosetItems.length > 0 || showFlaggedOnly) && (

@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Check, Copy, Flag, Pencil, Share2, X } from 'lucide-react';
+import { Check, Copy, Flag, Pencil, Share2, Trash2, X } from 'lucide-react';
 import type { ClosetItem, OwnerId } from '../types';
 import { GarmentFlatLaySvg } from './GarmentFlatLaySvg';
 
@@ -14,6 +14,7 @@ interface FlaggedItemsDrawerProps {
   onEditFlag: (owner: OwnerId, item: ClosetItem) => void;
   onEditItemDetails: (owner: OwnerId, item: ClosetItem) => void;
   onResolveFlag: (owner: OwnerId, itemId: string) => Promise<void> | void;
+  onDeleteItem?: (owner: OwnerId, itemId: string) => Promise<void> | void;
   onClose: () => void;
 }
 
@@ -43,6 +44,7 @@ export const FlaggedItemsDrawer: React.FC<FlaggedItemsDrawerProps> = ({
   onEditFlag,
   onEditItemDetails,
   onResolveFlag,
+  onDeleteItem,
   onClose,
 }) => {
   const [ownerFilter, setOwnerFilter] = useState<'all' | OwnerId>(defaultOwnerFilter);
@@ -245,34 +247,58 @@ export const FlaggedItemsDrawer: React.FC<FlaggedItemsDrawerProps> = ({
                     gap: 10,
                   }}
                 >
-                  <div style={{ display: 'flex', gap: 12, alignItems: 'flex-start' }}>
-                    <div
-                      style={{
-                        width: 60,
-                        height: 60,
-                        borderRadius: 10,
-                        background: '#ffffff',
-                        border: '1px solid var(--line)',
-                        padding: 4,
-                        flexShrink: 0,
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                      }}
-                    >
-                      {item.flatLayUrl ? (
-                        <img
-                          src={item.flatLayUrl}
-                          alt={item.name}
-                          style={{ width: '100%', height: '100%', objectFit: 'contain' }}
-                        />
-                      ) : (
-                        <GarmentFlatLaySvg
-                          category={item.category}
-                          subcategory={item.subcategory}
-                          colorHex={item.colorHex}
-                          pattern={item.pattern}
-                        />
+                  <div style={{ display: 'flex', gap: 10, alignItems: 'flex-start' }}>
+                    <div style={{ display: 'flex', gap: 6, flexShrink: 0 }}>
+                      <div
+                        title="Current App Cutout"
+                        style={{
+                          width: 58,
+                          height: 58,
+                          borderRadius: 10,
+                          background: '#ffffff',
+                          border: '1px solid var(--line)',
+                          padding: 4,
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                        }}
+                      >
+                        {item.flatLayUrl ? (
+                          <img
+                            src={item.flatLayUrl}
+                            alt={item.name}
+                            style={{ width: '100%', height: '100%', objectFit: 'contain' }}
+                          />
+                        ) : (
+                          <GarmentFlatLaySvg
+                            category={item.category}
+                            subcategory={item.subcategory}
+                            colorHex={item.colorHex}
+                            pattern={item.pattern}
+                          />
+                        )}
+                      </div>
+                      {item.originalPhotoUrl && (
+                        <div
+                          title="Original Closet Photo"
+                          style={{
+                            width: 58,
+                            height: 58,
+                            borderRadius: 10,
+                            background: '#f3f4f6',
+                            border: '1px solid var(--line)',
+                            overflow: 'hidden',
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                          }}
+                        >
+                          <img
+                            src={item.originalPhotoUrl}
+                            alt={`Original photo for ${item.name}`}
+                            style={{ width: '100%', height: '100%', objectFit: 'contain' }}
+                          />
+                        </div>
                       )}
                     </div>
 
@@ -372,6 +398,17 @@ export const FlaggedItemsDrawer: React.FC<FlaggedItemsDrawerProps> = ({
                       <Pencil size={12} />
                       <span>Edit Item</span>
                     </button>
+                    {onDeleteItem && (
+                      <button
+                        type="button"
+                        className="btn btn--sm"
+                        onClick={() => void onDeleteItem(owner, item.id)}
+                        style={{ color: '#c5221f', borderColor: '#f5c2c0', background: '#fff8f7' }}
+                      >
+                        <Trash2 size={12} />
+                        <span>Remove</span>
+                      </button>
+                    )}
                     <button
                       type="button"
                       className="btn btn--sm"

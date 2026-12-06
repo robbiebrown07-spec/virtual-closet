@@ -210,7 +210,7 @@ export const App: React.FC = () => {
       (window.navigator as { standalone?: boolean }).standalone === true
     );
   });
-  const [peekOriginals] = useState(false);
+  const [peekOriginals, setPeekOriginals] = useState(false);
   const [showSamplesWhenNonEmpty, setShowSamplesWhenNonEmpty] = useState(false);
   const [geminiOpen, setGeminiOpen] = useState<boolean>(() => Boolean(initialUrl.q));
   const [geminiOpenSignal, setGeminiOpenSignal] = useState(0);
@@ -741,19 +741,28 @@ export const App: React.FC = () => {
     setHealth(nextHealth);
   }, []);
 
-  const handleDeleteItem = useCallback(
-    async (id: string) => {
-      updateOverlay((prev) => ({
-        ...prev,
-        owners: {
-          ...prev.owners,
-          [activeOwner]: {
-            ...prev.owners[activeOwner],
-            deletedIds: Array.from(new Set([...prev.owners[activeOwner].deletedIds, id])),
+  const handleDeleteItemForOwner = useCallback(
+    async (targetOwner: OwnerId, id: string) => {
+      setSelectedItemId((curr) => (curr === id ? null : curr));
+      updateOverlay((prev) => {
+        const prevOwner = prev.owners[targetOwner];
+        const nextSlots = { ...prevOwner.activeSlots };
+        for (const k of Object.keys(nextSlots)) {
+          if (nextSlots[k] === id) nextSlots[k] = null;
+        }
+        return {
+          ...prev,
+          owners: {
+            ...prev.owners,
+            [targetOwner]: {
+              ...prevOwner,
+              activeSlots: nextSlots,
+              deletedIds: Array.from(new Set([...prevOwner.deletedIds, id])),
+            },
           },
-        },
-      }));
-      if (activeOwner === 'robbie') {
+        };
+      });
+      if (targetOwner === 'robbie') {
         await deleteClosetItem(id).catch(() => null);
         setStore((prev) => ({
           ...prev,
@@ -761,7 +770,14 @@ export const App: React.FC = () => {
         }));
       }
     },
-    [activeOwner, updateOverlay],
+    [updateOverlay],
+  );
+
+  const handleDeleteItem = useCallback(
+    async (id: string) => {
+      await handleDeleteItemForOwner(activeOwner, id);
+    },
+    [activeOwner, handleDeleteItemForOwner],
   );
 
   const handleQuickAddManual = useCallback(async () => {
@@ -1036,6 +1052,7 @@ export const App: React.FC = () => {
               activeCategory={activeCategory}
               onSelectCategory={setActiveCategory}
               peekOriginals={peekOriginals}
+              onTogglePeekOriginals={() => setPeekOriginals((v) => !v)}
               editMode={editMode}
               copyOverrides={store.copyOverrides}
               onSaveCopyOverride={handleSaveCopyOverride}
@@ -1572,6 +1589,7 @@ export const App: React.FC = () => {
       {flaggedDrawerOpen && (
         <FlaggedItemsDrawer
           entries={allFlaggedEntries}
+          defaultOwnerFilter={activeOwner}
           onEditFlag={(owner, item) => setFlagModalTarget({ owner, item })}
           onEditItemDetails={(owner, item) => {
             setFlaggedDrawerOpen(false);
@@ -1586,6 +1604,7 @@ export const App: React.FC = () => {
               flaggedAt: '',
             })
           }
+          onDeleteItem={(owner, itemId) => handleDeleteItemForOwner(owner, itemId)}
           onClose={() => setFlaggedDrawerOpen(false)}
         />
       )}
@@ -1600,6 +1619,9 @@ export const App: React.FC = () => {
               flagNote,
               flaggedAt: flagged ? new Date().toISOString() : '',
             });
+          }}
+          onDeleteItem={async (it) => {
+            await handleDeleteItemForOwner(flagModalTarget.owner, it.id);
           }}
           onEditItemDetails={(it) => {
             if (flagModalTarget.owner !== activeOwner) {

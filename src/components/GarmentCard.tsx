@@ -305,27 +305,31 @@ export const GarmentCard: React.FC<GarmentCardProps> = ({
               e.stopPropagation();
               onFlagItem(item);
             }}
-            aria-label={isFlagged ? `Edit flag on ${item.name}` : `Flag issue with ${item.name}`}
-            title={isFlagged ? `Flagged: ${flagSummary}` : 'Flag incorrect item'}
+            aria-label={isFlagged ? `Edit flag on ${item.name}` : `Mark ${item.name} as wrong`}
+            title={isFlagged ? `Flagged: ${flagSummary}` : 'Mark if wrong item, wrong color, or does not exist'}
             style={{
               position: 'absolute',
               bottom: 10,
               left: 10,
               zIndex: 3,
-              width: 32,
-              height: 32,
-              borderRadius: '50%',
+              height: 28,
+              padding: '0 9px',
+              borderRadius: 999,
               border: isFlagged ? '1px solid #c5221f' : '1px solid var(--line-strong)',
               background: isFlagged ? '#fce8e6' : 'rgba(255, 255, 255, 0.94)',
-              color: isFlagged ? '#c5221f' : '#5f6368',
+              color: isFlagged ? '#c5221f' : '#3c4043',
+              fontSize: 11,
+              fontWeight: 600,
               display: 'inline-flex',
               alignItems: 'center',
               justifyContent: 'center',
+              gap: 4,
               boxShadow: '0 1px 4px rgba(0,0,0,0.08)',
               cursor: 'pointer',
             }}
           >
-            <Flag size={13} fill={isFlagged ? 'currentColor' : 'none'} />
+            <Flag size={11.5} fill={isFlagged ? 'currentColor' : 'none'} />
+            <span>{isFlagged ? 'Flagged' : 'Wrong?'}</span>
           </button>
         )}
 

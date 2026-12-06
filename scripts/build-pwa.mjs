@@ -21,14 +21,25 @@ if (fs.existsSync(storePath)) {
   const rawStore = JSON.parse(fs.readFileSync(storePath, 'utf8'));
   const dataOutDir = path.join(distDir, 'data');
   const mediaOutDir = path.join(distDir, 'media/flatlays');
+  const uploadsOutDir = path.join(distDir, 'media/uploads');
   fs.mkdirSync(dataOutDir, { recursive: true });
   fs.mkdirSync(mediaOutDir, { recursive: true });
+  fs.mkdirSync(uploadsOutDir, { recursive: true });
 
   const flatlaysSrcDir = path.join(root, '.data/flatlays');
   if (fs.existsSync(flatlaysSrcDir)) {
     for (const fn of fs.readdirSync(flatlaysSrcDir)) {
       if (fn.endsWith('.jpg') || fn.endsWith('.png') || fn.endsWith('.webp')) {
         fs.copyFileSync(path.join(flatlaysSrcDir, fn), path.join(mediaOutDir, fn));
+      }
+    }
+  }
+
+  const uploadsSrcDir = path.join(root, '.data/uploads');
+  if (fs.existsSync(uploadsSrcDir)) {
+    for (const fn of fs.readdirSync(uploadsSrcDir)) {
+      if (fn.endsWith('-orig.webp')) {
+        fs.copyFileSync(path.join(uploadsSrcDir, fn), path.join(uploadsOutDir, fn));
       }
     }
   }
@@ -61,7 +72,10 @@ if (fs.existsSync(storePath)) {
         wearVariants: Array.isArray(it.wearVariants) ? it.wearVariants : undefined,
         defaultWearVariantId: it.defaultWearVariantId || undefined,
         editHistory: Array.isArray(it.editHistory) ? it.editHistory : undefined,
-        flatLayUrl: it.flatLayUrl ? `${it.flatLayUrl.split('?')[0]}?v=43` : '',
+        flatLayUrl: it.flatLayUrl ? `${it.flatLayUrl.split('?')[0]}?v=44` : '',
+        originalPhotoUrl: it.originalPhotoUrl
+          ? `${it.originalPhotoUrl.split('?')[0]}?v=44`
+          : undefined,
         flatLayMode: it.flatLayMode || 'studio-cutout',
         source: it.source || 'photo-upload',
         favorite: Boolean(it.favorite),
