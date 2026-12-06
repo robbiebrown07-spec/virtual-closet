@@ -39,7 +39,7 @@ function basePrefix(): string {
 
 export function publicTryOnAssetUrl(relPath: string): string {
   const clean = relPath.startsWith('/') ? relPath.slice(1) : relPath;
-  return `${basePrefix()}${clean}?v=47`;
+  return `${basePrefix()}${clean}?v=48`;
 }
 
 export function getMasterAvatarUrl(
