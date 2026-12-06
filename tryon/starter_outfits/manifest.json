@@ -4325,6 +4325,18 @@
       "imageUrl": "tryon/items/briar-cap-9031.webp"
     },
     {
+      "id": "item-briar-sunglasses-0874",
+      "itemId": "briar-sunglasses-0874",
+      "owner": "briar",
+      "title": "Matte Tortoiseshell Wayfarer Sunglasses",
+      "slots": {
+        "eyewear": "briar-sunglasses-0874"
+      },
+      "styling": {},
+      "imageUrl": "tryon/items/briar-sunglasses-0874.webp",
+      "ponytailImageUrl": "tryon/items/briar-sunglasses-0874_pony.webp"
+    },
+    {
       "id": "item-drive-8763",
       "itemId": "drive-8763",
       "owner": "robbie",
@@ -4352,7 +4364,7 @@
       "id": "item-drive-8765",
       "itemId": "drive-8765",
       "owner": "robbie",
-      "title": "Grey New York Graphic T-Shirt",
+      "title": "Grey Upside Down New York Graphic T-Shirt",
       "slots": {
         "top": "drive-8765"
       },
@@ -4999,7 +5011,7 @@
       "id": "item-drive-8893",
       "itemId": "drive-8893",
       "owner": "robbie",
-      "title": "Navy Drawstring Hoodie with Contrast Tips",
+      "title": "Navy Hoodie with Contrast-Tip Drawstrings",
       "slots": {
         "outer": "drive-8893"
       },
@@ -5037,7 +5049,7 @@
       "owner": "robbie",
       "title": "Light Blue Hooded Long-Sleeve Shirt",
       "slots": {
-        "top": "drive-8896"
+        "outer": "drive-8896"
       },
       "styling": {},
       "imageUrl": "tryon/items/drive-8896.webp",
@@ -5299,7 +5311,7 @@
       "id": "item-drive-8919",
       "itemId": "drive-8919",
       "owner": "robbie",
-      "title": "Heather Navy Surf Hoodie",
+      "title": "Heather Navy Graphic Surf Hoodie",
       "slots": {
         "outer": "drive-8919"
       },
@@ -5407,7 +5419,7 @@
       "id": "item-drive-8928",
       "itemId": "drive-8928",
       "owner": "robbie",
-      "title": "Olive Green Performance Polo",
+      "title": "Olive Green Polo Shirt",
       "slots": {
         "top": "drive-8928"
       },
@@ -5563,7 +5575,7 @@
       "id": "item-drive-8941",
       "itemId": "drive-8941",
       "owner": "robbie",
-      "title": "Light Grey Long-Sleeve Polo Shirt",
+      "title": "Light Grey Long-Sleeve Button-Down Shirt",
       "slots": {
         "top": "drive-8941"
       },
@@ -5587,7 +5599,7 @@
       "id": "item-drive-8943",
       "itemId": "drive-8943",
       "owner": "robbie",
-      "title": "Green & Navy Woven Elastic Belt",
+      "title": "Navy Woven Elastic Belt",
       "slots": {
         "belt": "drive-8943"
       },
@@ -5623,7 +5635,7 @@
       "id": "item-drive-8946",
       "itemId": "drive-8946",
       "owner": "robbie",
-      "title": "Dark Charcoal Five-Pocket Pants",
+      "title": "Dark Olive Five-Pocket Pants",
       "slots": {
         "bottom": "drive-8946"
       },
@@ -5791,7 +5803,7 @@
       "id": "item-drive-8960",
       "itemId": "drive-8960",
       "owner": "robbie",
-      "title": "Olive Green Slim Casual Pants",
+      "title": "Olive Green Slim Jeans",
       "slots": {
         "bottom": "drive-8960"
       },
@@ -5827,7 +5839,7 @@
       "id": "item-drive-8963",
       "itemId": "drive-8963",
       "owner": "robbie",
-      "title": "Tan Slim Fit Trousers",
+      "title": "Tan 5-Pocket Slim Pants",
       "slots": {
         "bottom": "drive-8963"
       },
@@ -5899,7 +5911,7 @@
       "id": "item-drive-8969",
       "itemId": "drive-8969",
       "owner": "robbie",
-      "title": "Mott & Bow Taupe Chino Pants",
+      "title": "Mott & Bow Taupe 5-Pocket Pants",
       "slots": {
         "bottom": "drive-8969"
       },
@@ -5983,7 +5995,7 @@
       "id": "item-drive-8977",
       "itemId": "drive-8977",
       "owner": "robbie",
-      "title": "Khaki Technical Performance Shorts",
+      "title": "Khaki Chino Shorts",
       "slots": {
         "bottom": "drive-8977"
       },
@@ -6019,7 +6031,7 @@
       "id": "item-drive-8980",
       "itemId": "drive-8980",
       "owner": "robbie",
-      "title": "Olive Tropical Leaf Print Shorts",
+      "title": "Bonobos Olive Tropical Leaf Print Shorts",
       "slots": {
         "bottom": "drive-8980"
       },
@@ -6031,7 +6043,7 @@
       "id": "item-drive-8981",
       "itemId": "drive-8981",
       "owner": "robbie",
-      "title": "Tan Chino Shorts",
+      "title": "Camel Chino Shorts",
       "slots": {
         "bottom": "drive-8981"
       },
@@ -6163,7 +6175,7 @@
       "id": "item-drive-8993",
       "itemId": "drive-8993",
       "owner": "robbie",
-      "title": "Green Geometric Pattern Swim Trunks",
+      "title": "Green Geometric Swim Trunks",
       "slots": {
         "bottom": "drive-8993"
       },
@@ -6175,7 +6187,7 @@
       "id": "item-drive-8994",
       "itemId": "drive-8994",
       "owner": "robbie",
-      "title": "Sunset Gradient Stripe Swim Trunks",
+      "title": "Duvin Gradient Retro Swim Trunks",
       "slots": {
         "bottom": "drive-8994"
       },
@@ -6187,7 +6199,7 @@
       "id": "item-drive-8995",
       "itemId": "drive-8995",
       "owner": "robbie",
-      "title": "Yellow Tropical Leaf Swim Trunks",
+      "title": "Yellow Tropical Botanical Swim Trunks",
       "slots": {
         "bottom": "drive-8995"
       },
@@ -6379,7 +6391,7 @@
       "id": "item-drive-9012",
       "itemId": "drive-9012",
       "owner": "robbie",
-      "title": "Charcoal Fine-Knit Crewneck Sweater",
+      "title": "Charcoal Fine-Knit V-Neck Sweater",
       "slots": {
         "outer": "drive-9012"
       },
@@ -6427,7 +6439,7 @@
       "id": "item-drive-9016",
       "itemId": "drive-9016",
       "owner": "robbie",
-      "title": "Heather Grey Cashmere Quarter-Zip",
+      "title": "Charcoal Heather Quarter-Zip Sweater",
       "slots": {
         "outer": "drive-9016"
       },
@@ -6495,7 +6507,7 @@
       "id": "item-drive-9022",
       "itemId": "drive-9022",
       "owner": "robbie",
-      "title": "Olive Green Minimalist Logo Cap",
+      "title": "Olive Green Logo Baseball Cap",
       "slots": {
         "hat": "drive-9022"
       },
@@ -6539,7 +6551,7 @@
       "id": "item-drive-9026",
       "itemId": "drive-9026",
       "owner": "robbie",
-      "title": "Olive Green Cotton Baseball Cap",
+      "title": "Tan Cotton Baseball Cap",
       "slots": {
         "hat": "drive-9026"
       },
@@ -6583,7 +6595,7 @@
       "id": "item-drive-9030",
       "itemId": "drive-9030",
       "owner": "robbie",
-      "title": "Grey Cotton Baseball Cap",
+      "title": "Grey Baseball Cap with Contrast Stitching",
       "slots": {
         "hat": "drive-9030"
       },
@@ -6627,7 +6639,7 @@
       "id": "item-drive-9034",
       "itemId": "drive-9034",
       "owner": "robbie",
-      "title": "Translucent Grey Wayfarer Sunglasses",
+      "title": "Translucent Purple Wayfarer Sunglasses",
       "slots": {
         "eyewear": "drive-9034"
       },
@@ -6638,7 +6650,7 @@
       "id": "item-drive-9035",
       "itemId": "drive-9035",
       "owner": "robbie",
-      "title": "Matte Black Wayfarer Sunglasses",
+      "title": "Ray-Ban Matte Black Wayfarer Sunglasses",
       "slots": {
         "eyewear": "drive-9035"
       },
@@ -6720,7 +6732,7 @@
       "id": "item-drive-9045",
       "itemId": "drive-9045",
       "owner": "robbie",
-      "title": "Grey Ribbed Beanie",
+      "title": "Grey Waffle-Knit Beanie",
       "slots": {
         "hat": "drive-9045"
       },
@@ -7175,7 +7187,7 @@
       "id": "item-drive-9089",
       "itemId": "drive-9089",
       "owner": "robbie",
-      "title": "Navy Diagonal Stripe Silk Tie",
+      "title": "Navy Fine Diagonal Stripe Silk Tie",
       "slots": {
         "neckwear": "drive-9089"
       },
