@@ -7528,6 +7528,41 @@
       "imageUrl": "tryon/items/robbie-cap-9562.webp"
     },
     {
+      "id": "item-robbie-hickey-freeman-cashmere-scarf-burgundy",
+      "itemId": "robbie-hickey-freeman-cashmere-scarf-burgundy",
+      "owner": "robbie",
+      "title": "Hickey Freeman Solid 100% Cashmere Scarf",
+      "slots": {
+        "neckwear": "robbie-hickey-freeman-cashmere-scarf-burgundy"
+      },
+      "styling": {},
+      "imageUrl": "tryon/items/robbie-hickey-freeman-cashmere-scarf-burgundy.webp",
+      "glassesImageUrl": "tryon/items/robbie-hickey-freeman-cashmere-scarf-burgundy_on.webp"
+    },
+    {
+      "id": "item-robbie-quince-cashmere-beanie-oatmeal",
+      "itemId": "robbie-quince-cashmere-beanie-oatmeal",
+      "owner": "robbie",
+      "title": "Quince Mongolian Cashmere Ribbed Beanie",
+      "slots": {
+        "hat": "robbie-quince-cashmere-beanie-oatmeal"
+      },
+      "styling": {},
+      "imageUrl": "tryon/items/robbie-quince-cashmere-beanie-oatmeal.webp"
+    },
+    {
+      "id": "item-robbie-trendoux-merino-gloves-charcoal",
+      "itemId": "robbie-trendoux-merino-gloves-charcoal",
+      "owner": "robbie",
+      "title": "TRENDOUX Merino Wool Winter Gloves",
+      "slots": {
+        "gloves": "robbie-trendoux-merino-gloves-charcoal"
+      },
+      "styling": {},
+      "imageUrl": "tryon/items/robbie-trendoux-merino-gloves-charcoal.webp",
+      "glassesImageUrl": "tryon/items/robbie-trendoux-merino-gloves-charcoal_on.webp"
+    },
+    {
       "id": "item-tnf-zaneck-dark-chestnut",
       "itemId": "tnf-zaneck-dark-chestnut",
       "owner": "robbie",
