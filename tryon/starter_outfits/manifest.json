@@ -217,7 +217,7 @@
       "id": "item-briar-9156",
       "itemId": "briar-9156",
       "owner": "briar",
-      "title": "Terracotta Short-Sleeve Waist-Tie Mini Dress",
+      "title": "Terracotta Short-Sleeve Side-Tie Mini Dress",
       "slots": {
         "top": "briar-9156"
       },
@@ -239,23 +239,12 @@
       "id": "item-briar-9158",
       "itemId": "briar-9158",
       "owner": "briar",
-      "title": "Red Floral Print Off-the-Shoulder Midi Dress",
+      "title": "Red Floral Print Wrap Midi Dress",
       "slots": {
         "top": "briar-9158"
       },
       "styling": {},
       "imageUrl": "tryon/items/briar-9158.webp"
-    },
-    {
-      "id": "item-briar-9159",
-      "itemId": "briar-9159",
-      "owner": "briar",
-      "title": "Red Floral Print Ruffle Dress",
-      "slots": {
-        "top": "briar-9159"
-      },
-      "styling": {},
-      "imageUrl": "tryon/items/briar-9159.webp"
     },
     {
       "id": "item-briar-9160",
@@ -788,7 +777,7 @@
       "id": "item-briar-9295",
       "itemId": "briar-9295",
       "owner": "briar",
-      "title": "Chambray Blue Striped Shirt Dress",
+      "title": "Chambray Blue Striped Cap-Sleeve Midi Shirt Dress",
       "slots": {
         "top": "briar-9295"
       },
@@ -1818,7 +1807,7 @@
       "id": "item-briar-9414",
       "itemId": "briar-9414",
       "owner": "briar",
-      "title": "Country Road Cream Button-Front Dress",
+      "title": "Country Road Belted Cream Shirt Dress",
       "slots": {
         "top": "briar-9414"
       },
@@ -1862,7 +1851,7 @@
       "id": "item-briar-9418",
       "itemId": "briar-9418",
       "owner": "briar",
-      "title": "Floral Print Sleeveless Mini Dress",
+      "title": "Floral Print Belted V-Neck Sundress",
       "slots": {
         "top": "briar-9418"
       },
@@ -1884,7 +1873,7 @@
       "id": "item-briar-9420",
       "itemId": "briar-9420",
       "owner": "briar",
-      "title": "Striped Button-Down Ruffle Hem Shirt Dress",
+      "title": "Striped Belted Ruffle-Hem Midi Shirt Dress",
       "slots": {
         "top": "briar-9420"
       },
@@ -2222,7 +2211,7 @@
       "id": "item-briar-9450",
       "itemId": "briar-9450",
       "owner": "briar",
-      "title": "Abstract Print Long-Sleeve Dress",
+      "title": "Abstract Print Long-Sleeve Mini Dress",
       "slots": {
         "top": "briar-9450"
       },
@@ -3569,7 +3558,7 @@
       "id": "item-briar-9576",
       "itemId": "briar-9576",
       "owner": "briar",
-      "title": "Red and White Striped Pajama Set",
+      "title": "Red and White Striped Two-Piece Pajama Set",
       "slots": {
         "top": "briar-9576"
       },
