@@ -698,6 +698,7 @@ export function getOutfitSubcategoryLabel(item: ClosetItem, slot: TryOnSlotKey):
   if (slot === 'top') {
     if (isDressOrOnePiece(item)) {
       if (subOnly.includes('swim') || sub.includes('bikini') || sub.includes('swimsuit')) return 'Swimsuits';
+      if (subOnly.includes('pajama') || sub.includes('pajama set') || subOnly.includes('two-piece')) return 'Pajamas & Sets';
       if (subOnly.includes('jumpsuit') || subOnly.includes('romper')) return 'Jumpsuits & Rompers';
       if (subOnly.includes('maxi')) return 'Maxi Dresses';
       if (subOnly.includes('mini')) return 'Mini Dresses';

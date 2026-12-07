@@ -155,6 +155,7 @@ export const ITEM_FAMILY_DEFS: ItemFamilyDef[] = [
       'Maxi Dresses',
       'Dresses',
       'Jumpsuits & Rompers',
+      'Pajamas & Sets',
       'Swimsuits',
     ],
   },
@@ -268,7 +269,15 @@ export function classifyItemFamilyAndSub(item: ClosetItem): {
     const subLbl = getOutfitSubcategoryLabel(item, 'top');
     const isDress =
       item.category === 'Dresses & One-Pieces' ||
-      ['Midi Dresses', 'Mini Dresses', 'Maxi Dresses', 'Dresses', 'Jumpsuits & Rompers', 'Swimsuits'].includes(subLbl);
+      [
+        'Midi Dresses',
+        'Mini Dresses',
+        'Maxi Dresses',
+        'Dresses',
+        'Jumpsuits & Rompers',
+        'Pajamas & Sets',
+        'Swimsuits',
+      ].includes(subLbl);
     return {
       familyId: isDress ? 'dresses' : 'shirts',
       subcategoryLabel: subLbl,
