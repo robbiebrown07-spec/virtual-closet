@@ -293,6 +293,8 @@ interface RawGeminiPart {
 
 interface RawGeminiResponse {
   candidates?: Array<{
+    finishReason?: string;
+    finishMessage?: string;
     content?: {
       parts?: RawGeminiPart[];
     };
@@ -302,11 +304,16 @@ interface RawGeminiResponse {
 export class GeminiQuotaOrKeyError extends Error {
   readonly isMissingKey: boolean;
   readonly isQuota: boolean;
-  constructor(message: string, opts: { isMissingKey?: boolean; isQuota?: boolean } = {}) {
+  readonly isSafetyBlocked: boolean;
+  constructor(
+    message: string,
+    opts: { isMissingKey?: boolean; isQuota?: boolean; isSafetyBlocked?: boolean } = {},
+  ) {
     super(message);
     this.name = 'GeminiQuotaOrKeyError';
     this.isMissingKey = Boolean(opts.isMissingKey);
     this.isQuota = Boolean(opts.isQuota);
+    this.isSafetyBlocked = Boolean(opts.isSafetyBlocked);
   }
 }
 
@@ -339,9 +346,14 @@ async function invokeGemini(params: {
         if (outParts.length > 0) {
           return { modelUsed: data.modelUsed, parts: outParts };
         }
+      } else if (resp.status === 402) {
+        throw new GeminiQuotaOrKeyError(
+          'Your AI Studio prepaid credits ran out. Top up credits at https://ai.studio/projects to keep generating live outfits.',
+          { isQuota: true },
+        );
       } else if (resp.status === 429) {
         throw new GeminiQuotaOrKeyError(
-          'Your AI Studio key hit Free-Tier image quota. Switch your AI Studio project to Tier-1 Pay-As-You-Go (~$0.04/render) or paste your paid key in Settings.',
+          'Your AI Studio key hit rate/quota limits. Wait a moment or check billing at https://ai.studio/projects.',
           { isQuota: true },
         );
       }
@@ -359,20 +371,67 @@ async function invokeGemini(params: {
   }
 
   let lastQuota = false;
+  let lastSafety = false;
   let lastMsg = 'Gemini request failed';
-  const isVertexKey = devKey.startsWith('AQ.');
+  const isAqKey = devKey.startsWith('AQ.');
+
   for (const model of params.models) {
-    const candidateUrls = isVertexKey
-      ? [
-          `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(devKey)}`,
-          `https://aiplatform.googleapis.com/v1beta1/publishers/google/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(devKey)}`,
-        ]
-      : [
-          `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(devKey)}`,
-        ];
-    for (const url of candidateUrls) {
+    const glUrl = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(devKey)}`;
+    const vertexUrl = `https://aiplatform.googleapis.com/v1beta1/publishers/google/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(devKey)}`;
+
+    let tryVertexFallback = false;
+    try {
+      const resp = await fetch(glUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        signal: AbortSignal.timeout(55_000),
+        body: JSON.stringify({
+          contents: [{ role: 'user', parts: params.parts }],
+          generationConfig: params.generationConfig,
+        }),
+      });
+      const data = (await resp.json().catch(() => ({}))) as RawGeminiResponse & {
+        error?: { message?: string };
+      };
+      if (resp.ok) {
+        const cand = data.candidates?.[0];
+        const outParts = cand?.content?.parts ?? [];
+        if (outParts.length > 0) {
+          return { modelUsed: model, parts: outParts };
+        }
+        const finish = (cand?.finishReason || '').toUpperCase();
+        if (finish.includes('SAFETY') || finish.includes('PROHIBITED') || finish.includes('BLOCK')) {
+          lastSafety = true;
+          lastMsg = 'Image safety filter blocked this render.';
+          continue;
+        }
+      } else {
+        const apiMsg = data.error?.message || `HTTP ${resp.status}`;
+        if (resp.status === 402 || /prepayment credits are depleted/i.test(apiMsg)) {
+          throw new GeminiQuotaOrKeyError(
+            'Your AI Studio prepaid credits ran out. Top up credits at https://ai.studio/projects to keep generating live outfits.',
+            { isQuota: true },
+          );
+        }
+        if (resp.status === 429) {
+          lastQuota = true;
+          lastMsg = apiMsg;
+        } else if ((resp.status === 401 || resp.status === 403) && isAqKey) {
+          // Only fall back to Vertex AI if the key itself is rejected by generativelanguage
+          tryVertexFallback = true;
+          lastMsg = apiMsg;
+        } else {
+          lastMsg = apiMsg;
+        }
+      }
+    } catch (e) {
+      if (e instanceof GeminiQuotaOrKeyError) throw e;
+      lastMsg = e instanceof Error ? e.message : 'Network timeout';
+    }
+
+    if (tryVertexFallback) {
       try {
-        const resp = await fetch(url, {
+        const vResp = await fetch(vertexUrl, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           signal: AbortSignal.timeout(55_000),
@@ -381,29 +440,26 @@ async function invokeGemini(params: {
             generationConfig: params.generationConfig,
           }),
         });
-        const data = (await resp.json().catch(() => ({}))) as RawGeminiResponse & {
+        const vData = (await vResp.json().catch(() => ({}))) as RawGeminiResponse & {
           error?: { message?: string };
         };
-        if (resp.ok) {
-          const outParts = data.candidates?.[0]?.content?.parts ?? [];
+        if (vResp.ok) {
+          const outParts = vData.candidates?.[0]?.content?.parts ?? [];
           if (outParts.length > 0) {
             return { modelUsed: model, parts: outParts };
           }
-        } else {
-          if (resp.status === 429) lastQuota = true;
-          lastMsg = data.error?.message || `HTTP ${resp.status}`;
         }
-      } catch (e) {
-        lastMsg = e instanceof Error ? e.message : 'Network timeout';
+      } catch {
+        // Keep primary generativelanguage error message
       }
     }
   }
 
   throw new GeminiQuotaOrKeyError(
     lastQuota
-      ? 'Image generation quota reached — enable the Vertex AI API on your Google Cloud project for live outfit renders.'
+      ? 'AI Studio rate or billing limit reached. Check credits at https://ai.studio/projects and try again.'
       : lastMsg,
-    { isQuota: lastQuota },
+    { isQuota: lastQuota, isSafetyBlocked: lastSafety },
   );
 }
 
@@ -998,50 +1054,59 @@ export async function generateAiVirtualTryOn(params: {
   });
   const shouldBeBarefoot = !hasShoes && hasSwimOrShorts;
 
-  const missingDefaults: string[] = [];
-  if (!hasTop && !hasDress) {
-    missingDefaults.push('keep the clean neutral grey studio top from Image 1');
-  }
-  if (!hasBottom) {
-    missingDefaults.push(
-      owner === 'robbie'
-        ? 'keep the neutral slim-tailored 32x32 charcoal-taupe chinos from Image 1 (natural hip waist, straight uncuffed hems)'
-        : 'keep the neutral tailored dark charcoal shorts from Image 1',
-    );
-  }
-  if (!hasShoes) {
-    if (shouldBeBarefoot) {
-      missingDefaults.push(
-        'BAREFOOT — completely remove all shoes, sneakers, sandals, and socks from Image 1 and render natural bare feet standing cleanly on the pure white studio floor (strictly NO shoes and NO socks)',
-      );
-    } else {
-      missingDefaults.push('keep the neutral footwear from Image 1');
+  const buildTryOnPrompt = (footwearMode: 'default' | 'barefoot' | 'sandals'): string => {
+    const missingDefaults: string[] = [];
+    if (!hasTop && !hasDress) {
+      missingDefaults.push('keep the clean neutral grey studio top from Image 1');
     }
-  }
+    if (!hasBottom) {
+      missingDefaults.push(
+        owner === 'robbie'
+          ? 'keep the neutral slim-tailored 32x32 charcoal-taupe chinos from Image 1 (natural hip waist, straight uncuffed hems)'
+          : 'keep the neutral tailored dark charcoal shorts from Image 1',
+      );
+    }
+    if (!hasShoes) {
+      if (footwearMode === 'barefoot') {
+        missingDefaults.push(
+          'BAREFOOT — completely remove all shoes, sneakers, sandals, and socks from Image 1 and render natural bare feet standing cleanly on the pure white studio floor (strictly NO shoes and NO socks)',
+        );
+      } else if (footwearMode === 'sandals') {
+        missingDefaults.push(
+          'wear clean casual neutral tan leather beach sandals (no black dress shoes or dark sneakers, no socks)',
+        );
+      } else {
+        missingDefaults.push('keep the neutral footwear from Image 1');
+      }
+    }
 
-  const ownerRules =
-    owner === 'robbie'
-      ? `STRICT SIZE, FIT & SHOE RULES FOR ROBBIE (5'11", 175 lbs, 32x32 pants, Medium slim-fit tops):
+    const ownerRules =
+      owner === 'robbie'
+        ? `STRICT SIZE, FIT & SHOE RULES FOR ROBBIE (5'11", 175 lbs, 32x32 pants, Medium slim-fit tops):
 1. Keep the EXACT balanced athletic-lean build from Image 1 (5'11", 175 lbs, natural athletic shoulders, chest, and legs—never overly thin/skinny and never bulky), wearing Medium slim-fit tops and 32x32 slim-tailored pants. Keep the whites of his eyes clean bright white.
 2. Pants and jeans sit at a natural slightly lower hip-level waistline and ALWAYS have straight UNCUFFED hems unless 'Rolled Cuff' is explicitly requested above.
 3. ${
-          shouldBeBarefoot
-            ? 'BAREFOOT REQUIREMENT: Because he is wearing a bathing suit or shorts with no shoes selected, he MUST be completely BAREFOOT (natural bare feet, zero shoes, zero sandals, zero socks — do NOT copy the black shoes from Image 1).'
-            : 'Match the exact shoe sole color and thickness from the shoe reference photo/details—NEVER invent thick white rubber bottoms on shoes that do not have them.'
-        }`
-      : `STRICT STYLING & LIKENESS RULES FOR BRIAR:
+            footwearMode === 'barefoot'
+              ? 'BAREFOOT REQUIREMENT: Because he is wearing a bathing suit or shorts with no shoes selected, he MUST be completely BAREFOOT (natural bare feet, zero shoes, zero sandals, zero socks — do NOT copy the black shoes from Image 1).'
+              : footwearMode === 'sandals'
+                ? 'SANDALS REQUIREMENT: Wear clean casual neutral tan leather slides/sandals — do NOT wear the black shoes from Image 1.'
+                : 'Match the exact shoe sole color and thickness from the shoe reference photo/details—NEVER invent thick white rubber bottoms on shoes that do not have them.'
+          }`
+        : `STRICT STYLING & LIKENESS RULES FOR BRIAR:
 1. Keep the EXACT woman from Image 1—identical face, warm joyful smile, ${
-          ponytailOn
-            ? 'hair brushed smoothly back into a natural ponytail resting softly over her left collarbone (right side of image)'
-            : 'sleek near-center part and chest-length medium chestnut-brown wavy hair with smooth outer hair silhouette (zero stray strands)'
-        }, and warm sun-kissed slender toned legs matching her arms and face.
+            ponytailOn
+              ? 'hair brushed smoothly back into a natural ponytail resting softly over her left collarbone (right side of image)'
+              : 'sleek near-center part and chest-length medium chestnut-brown wavy hair with smooth outer hair silhouette (zero stray strands)'
+          }, and warm sun-kissed slender toned legs matching her arms and face.
 2. ${
-          shouldBeBarefoot
-            ? 'BAREFOOT REQUIREMENT: Because she is wearing a bathing suit or shorts with no shoes selected, she MUST be completely BAREFOOT (natural bare feet, zero shoes, zero sandals, zero socks — do NOT copy the sandals from Image 1).'
-            : 'Follow every styling directive above faithfully (tuck, open/closed layering, sleeve roll, or scarf knot/drape).'
-        }`;
+            footwearMode === 'barefoot'
+              ? 'BAREFOOT REQUIREMENT: Because she is wearing a bathing suit or shorts with no shoes selected, she MUST be completely BAREFOOT (natural bare feet, zero shoes, zero sandals, zero socks — do NOT copy the sandals from Image 1).'
+              : footwearMode === 'sandals'
+                ? 'SANDALS REQUIREMENT: Wear clean neutral tan leather flat sandals matching Image 1.'
+                : 'Follow every styling directive above faithfully (tuck, open/closed layering, sleeve roll, or scarf knot/drape).'
+          }`;
 
-  const prompt = `High-resolution full-body head-to-toe e-commerce virtual try-on studio photograph on a pure solid #FFFFFF white background (3:4 portrait aspect ratio).
+    return `High-resolution full-body head-to-toe e-commerce virtual try-on studio photograph on a pure solid #FFFFFF white background (3:4 portrait aspect ratio).
 Keep the EXACT person, face, hair, skin tone, straight-on standing pose, camera distance, and full head-to-toe framing from Image 1.
 Dress them in these exact wardrobe items:
 ${itemDescriptions.join('\n')}
@@ -1049,18 +1114,37 @@ ${missingDefaults.length > 0 ? `For unselected slots: ${missingDefaults.join('; 
 
 ${ownerRules}
 Render crisp high-resolution fabric texture, natural collar/lapel/waistband layering, and soft floor contact shadow on pure #FFFFFF white.`;
+  };
 
-  parts.push({ text: prompt });
+  const runRenderWithFootwear = async (footwearMode: 'default' | 'barefoot' | 'sandals') => {
+    const { parts: outParts } = await invokeGemini({
+      models: IMAGE_MODELS_ORDERED,
+      parts: [...parts, { text: buildTryOnPrompt(footwearMode) }],
+      generationConfig: {
+        responseModalities: ['TEXT', 'IMAGE'],
+      },
+    });
+    return outParts.find((p) => p.inlineData?.data) ?? null;
+  };
 
-  const { parts: outParts } = await invokeGemini({
-    models: IMAGE_MODELS_ORDERED,
-    parts,
-    generationConfig: {
-      responseModalities: ['TEXT', 'IMAGE'],
-    },
-  });
+  let imgPart: RawGeminiPart | null = null;
+  if (shouldBeBarefoot) {
+    try {
+      imgPart = await runRenderWithFootwear('barefoot');
+    } catch (err) {
+      // Only fall back to sandals when barefoot was blocked/rejected, not when billing/quota failed
+      if (err instanceof GeminiQuotaOrKeyError && (err.isQuota || err.isMissingKey)) {
+        throw err;
+      }
+      imgPart = null;
+    }
+    if (!imgPart?.inlineData) {
+      imgPart = await runRenderWithFootwear('sandals');
+    }
+  } else {
+    imgPart = await runRenderWithFootwear('default');
+  }
 
-  const imgPart = outParts.find((p) => p.inlineData?.data);
   if (!imgPart?.inlineData) {
     throw new Error('Gemini did not return a rendered try-on image. Please try again.');
   }
