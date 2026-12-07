@@ -37,9 +37,20 @@ export type TripFormalityVibe =
 
 export type TripClimateChoice = 'Auto' | 'Warm' | 'Mild' | 'Cold';
 
+export type TripOutfitCategory =
+  | 'casual'
+  | 'smart-casual'
+  | 'formal'
+  | 'swim'
+  | 'active';
+
+export type TripOutfitCounts = Partial<Record<TripOutfitCategory, number>>;
+
 export interface TripPlannedOutfit {
   id: string;
   label: string;
+  dayIndex?: number;
+  category?: TripOutfitCategory;
   itemIds: string[];
   note?: string;
 }
@@ -48,7 +59,9 @@ export interface PackingTrip {
   id: string;
   name: string;
   nights: number;
+  days?: number;
   outfitsNeeded?: number;
+  outfitCounts?: TripOutfitCounts;
   location?: string;
   startDate?: string;
   endDate?: string;

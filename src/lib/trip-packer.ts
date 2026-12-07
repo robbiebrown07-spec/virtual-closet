@@ -10,6 +10,8 @@ import type {
   PackingTrip,
   TripDailyForecast,
   TripFormalityVibe,
+  TripOutfitCategory,
+  TripOutfitCounts,
   TripPlannedOutfit,
 } from './persistence';
 import { detectGarmentColorBucket, inferItemStyles } from './style-taxonomy';
@@ -22,6 +24,99 @@ import {
 } from './unified-filters';
 
 export type ResolvedClimate = 'Warm' | 'Mild' | 'Cold';
+
+export interface TripOutfitCategoryDef {
+  id: TripOutfitCategory;
+  label: string;
+  shortLabel: string;
+  defaultSlotLabel: string;
+  accentBg: string;
+  accentBorder: string;
+  accentText: string;
+  vibeMap: TripFormalityVibe;
+}
+
+export const TRIP_OUTFIT_CATEGORY_DEFS: ReadonlyArray<TripOutfitCategoryDef> = [
+  {
+    id: 'casual',
+    label: 'Casual',
+    shortLabel: 'Casual',
+    defaultSlotLabel: 'Casual Daytime',
+    accentBg: '#e8f0fe',
+    accentBorder: '#aecbfa',
+    accentText: '#185abc',
+    vibeMap: 'Relaxed',
+  },
+  {
+    id: 'smart-casual',
+    label: 'Smart Casual',
+    shortLabel: 'Smart Casual',
+    defaultSlotLabel: 'Smart Casual',
+    accentBg: '#e6f4ea',
+    accentBorder: '#a8dab5',
+    accentText: '#137333',
+    vibeMap: 'Smart Casual',
+  },
+  {
+    id: 'formal',
+    label: 'Formal / Dressy',
+    shortLabel: 'Formal',
+    defaultSlotLabel: 'Formal / Evening',
+    accentBg: '#f3e8fd',
+    accentBorder: '#d7aefb',
+    accentText: '#7627bb',
+    vibeMap: 'Business / Formal',
+  },
+  {
+    id: 'swim',
+    label: 'Bathing Suits',
+    shortLabel: 'Swim',
+    defaultSlotLabel: 'Pool / Beach',
+    accentBg: '#e4f7fb',
+    accentBorder: '#84d9ec',
+    accentText: '#006d84',
+    vibeMap: 'Relaxed',
+  },
+  {
+    id: 'active',
+    label: 'Active / Golf',
+    shortLabel: 'Active',
+    defaultSlotLabel: 'Active / Golf',
+    accentBg: '#fef7e0',
+    accentBorder: '#fdd663',
+    accentText: '#b06000',
+    vibeMap: 'Active / Golf',
+  },
+];
+
+export function getTripOutfitCategoryDef(cat?: TripOutfitCategory): TripOutfitCategoryDef {
+  return (
+    TRIP_OUTFIT_CATEGORY_DEFS.find((d) => d.id === cat) ?? TRIP_OUTFIT_CATEGORY_DEFS[0]
+  );
+}
+
+export function getTotalOutfitCounts(counts?: TripOutfitCounts): number {
+  if (!counts) return 0;
+  return TRIP_OUTFIT_CATEGORY_DEFS.reduce(
+    (sum, def) => sum + Math.max(0, Math.floor(counts[def.id] ?? 0)),
+    0,
+  );
+}
+
+export function isSwimwearItem(item: ClosetItem): boolean {
+  const txt = `${item.category} ${item.subcategory} ${item.name}`.toLowerCase();
+  return /\b(swim|swimsuit|swimwear|bikini|trunks|board\s*short|bathing\s*suit)\b/.test(txt);
+}
+
+export function isBeachFootwearItem(item: ClosetItem): boolean {
+  if (item.category !== 'Shoes') return false;
+  const sub = item.subcategory.toLowerCase();
+  if (/\b(sandal|slide|flip|espadrille)\b/.test(sub)) return true;
+  if (/\bsneaker\b/.test(sub)) return false;
+  const name = item.name.toLowerCase();
+  if (/\bsneaker\b/.test(name)) return false;
+  return /\b(sandal|slides|pool\s*slide|flip[\s-]?flop|espadrille|beach)\b/.test(name);
+}
 
 export interface PackerDirectives {
   rawPrompt: string;
@@ -1232,38 +1327,313 @@ export function buildSmartTripSuitcase(params: {
     }
   };
 
-  // Fill core slots in capsule order: Dresses -> Bottoms -> Separate Tops -> Layers -> Shoes -> Key Accessories
-  if (targetDresses > 0) {
-    pickBestCustom('top', targetDresses, (it) => isDressOrOnePiece(it));
-  }
-  pickBestCustom('bottom', targetBottoms);
-  pickBestCustom('top', targetSepTops, (it) => !isDressOrOnePiece(it));
-  pickBestCustom('outer', targetOuters);
-  pickBestCustom('shoes', targetShoes);
-
-  // Tasteful travel accessories
-  const hasNonShortBottom = chosenItems.some(
-    (it) => classifyTryOnSlot(it) === 'bottom' && !isBottomWarmOnly(it),
+  const counts = trip.outfitCounts;
+  const totalRequestedByCat = getTotalOutfitCounts(counts);
+  const tripDays = Math.max(
+    1,
+    trip.days ??
+      (trip.forecast && trip.forecast.length > 0 ? trip.forecast.length : (trip.nights ?? 3) + 1),
   );
-  if (hasNonShortBottom && vibe !== 'Relaxed') {
-    pickBestCustom('belt', 1);
-  }
-  pickBestCustom('watch', 1);
-  if (climate === 'Warm') {
-    pickBestCustom('eyewear', 1);
-  }
-  if (vibe === 'Business / Formal' && !directives.noTie) {
-    pickBestCustom('neckwear', 1);
-  } else if (
-    inferredOwner === 'briar' &&
-    climate !== 'Warm' &&
-    (vibe === 'Smart Casual' || vibe === 'Mixed')
-  ) {
-    pickBestCustom('neckwear', 1, (it) => /scarf/i.test(`${it.subcategory} ${it.name}`));
+
+  // Helper to score & pick items tailored to a specific formality/activity category
+  const pickForCategory = (
+    cat: TripOutfitCategory,
+    sl: TryOnSlotKey,
+    neededTotal: number,
+    extraFilter?: (it: ClosetItem) => boolean,
+  ): ClosetItem[] => {
+    const catVibe = getTripOutfitCategoryDef(cat).vibeMap;
+    const matchFn = (it: ClosetItem) =>
+      classifyTryOnSlot(it) === sl && (!extraFilter || extraFilter(it));
+    const already = chosenItems.filter(matchFn);
+    if (already.length >= neededTotal) return already.slice(0, neededTotal);
+
+    const candidates = activePool.filter(
+      (it) => !chosenIds.has(it.id) && matchFn(it) && (cat === 'swim' || itemPassesHardExclusions(it, directives)),
+    );
+
+    const pickedList = [...already];
+    while (pickedList.length < neededTotal && candidates.length > 0) {
+      const anchorBuckets = Array.from(new Set(chosenItems.map(detectGarmentColorBucket)));
+      const usedColors = new Set(pickedList.map((x) => x.color.toLowerCase()));
+      let bestIdx = -1;
+      let bestScore = -9999;
+
+      for (let i = 0; i < candidates.length; i++) {
+        const cand = candidates[i];
+        if (chosenIds.has(cand.id)) continue;
+        let sc = scoreItemForTrip(
+          cand,
+          sl,
+          cat === 'swim' ? 'Warm' : climate,
+          hasPrecip,
+          catVibe,
+          directives,
+          palette,
+          anchorBuckets,
+        );
+        const forms = inferItemFormalities(cand);
+        if (cat === 'formal') {
+          if (forms.includes('tailored-formal')) sc += 26;
+          else if (forms.includes('smart-casual')) sc += 8;
+          else sc -= 18;
+        } else if (cat === 'smart-casual') {
+          if (forms.includes('smart-casual')) sc += 20;
+          else if (forms.includes('tailored-formal')) sc += 6;
+        } else if (cat === 'casual') {
+          if (forms.includes('casual-weekend')) sc += 18;
+          if (forms.includes('tailored-formal')) sc -= 16;
+        } else if (cat === 'active') {
+          if (forms.includes('active-golf')) sc += 26;
+          else sc -= 14;
+        } else if (cat === 'swim') {
+          if (isSwimwearItem(cand)) sc += 30;
+          if (isBeachFootwearItem(cand)) sc += 26;
+        }
+        if (usedColors.has(cand.color.toLowerCase())) sc -= 12;
+        if (sc > bestScore) {
+          bestScore = sc;
+          bestIdx = i;
+        }
+      }
+      if (bestIdx === -1) break;
+      const picked = candidates.splice(bestIdx, 1)[0];
+      chosenItems.push(picked);
+      chosenIds.add(picked.id);
+      pickedList.push(picked);
+    }
+    return pickedList;
+  };
+
+  let plannedOutfits: TripPlannedOutfit[] = [];
+
+  if (totalRequestedByCat > 0 && counts) {
+    const cFormal = Math.max(0, Math.floor(counts.formal ?? 0));
+    const cSmart = Math.max(0, Math.floor(counts['smart-casual'] ?? 0));
+    const cCasual = Math.max(0, Math.floor(counts.casual ?? 0));
+    const cSwim = Math.max(0, Math.floor(counts.swim ?? 0));
+    const cActive = Math.max(0, Math.floor(counts.active ?? 0));
+
+    // 1) Pack swimwear looks first if requested (e.g. 2x Bathing Suits)
+    const swimPieces: ClosetItem[] = [];
+    if (cSwim > 0) {
+      const swimPool = activePool.filter((it) => isSwimwearItem(it));
+      const existingSwim = chosenItems.filter((it) => isSwimwearItem(it));
+      for (const s of existingSwim) swimPieces.push(s);
+      for (const cand of swimPool) {
+        if (swimPieces.length >= cSwim) break;
+        if (!chosenIds.has(cand.id)) {
+          chosenItems.push(cand);
+          chosenIds.add(cand.id);
+          swimPieces.push(cand);
+        }
+      }
+      pickForCategory('swim', 'shoes', 1, (it) => isBeachFootwearItem(it));
+      pickForCategory('swim', 'eyewear', 1);
+      if (inferredOwner === 'robbie') {
+        pickForCategory('casual', 'top', Math.max(1, Math.min(2, cSwim)), (it) => !isDressOrOnePiece(it));
+      }
+    }
+
+    // 2) Pack Formal / Dressy items
+    if (cFormal > 0) {
+      if (inferredOwner === 'briar' && !directives.noDresses) {
+        pickForCategory('formal', 'top', Math.min(cFormal, Math.max(1, cFormal)), (it) => isDressOrOnePiece(it) && !isSwimwearItem(it));
+      } else {
+        pickForCategory('formal', 'outer', Math.min(2, cFormal), (it) => /blazer|suit|jacket|coat/i.test(`${it.subcategory} ${it.name}`));
+        pickForCategory('formal', 'top', Math.max(1, cFormal), (it) => !isDressOrOnePiece(it) && !isSwimwearItem(it));
+        pickForCategory('formal', 'bottom', Math.min(2, Math.max(1, Math.ceil(cFormal * 0.6))), (it) => !isSwimwearItem(it) && !isBottomWarmOnly(it));
+        if (!directives.noTie) pickForCategory('formal', 'neckwear', 1);
+      }
+      pickForCategory('formal', 'shoes', 1, (it) => !isBeachFootwearItem(it));
+      pickForCategory('formal', 'belt', 1);
+      pickForCategory('formal', 'watch', 1);
+    }
+
+    // 3) Pack Smart Casual items
+    if (cSmart > 0) {
+      const wantDressSmart = inferredOwner === 'briar' && !directives.noDresses ? Math.ceil(cSmart * 0.4) : 0;
+      if (wantDressSmart > 0) {
+        pickForCategory('smart-casual', 'top', countMatching((it) => isDressOrOnePiece(it) && !isSwimwearItem(it)) + wantDressSmart, (it) => isDressOrOnePiece(it) && !isSwimwearItem(it));
+      }
+      const sepSmart = Math.max(0, cSmart - wantDressSmart);
+      if (sepSmart > 0) {
+        pickForCategory('smart-casual', 'top', countMatching((it) => classifyTryOnSlot(it) === 'top' && !isDressOrOnePiece(it)) + sepSmart, (it) => !isDressOrOnePiece(it) && !isSwimwearItem(it));
+        pickForCategory('smart-casual', 'bottom', Math.max(1, Math.min(3, countMatching((it) => classifyTryOnSlot(it) === 'bottom' && !isSwimwearItem(it)) + Math.ceil(sepSmart * 0.5))), (it) => !isSwimwearItem(it));
+      }
+      if (climate !== 'Warm') {
+        pickForCategory('smart-casual', 'outer', Math.max(1, countMatching((it) => classifyTryOnSlot(it) === 'outer')));
+      }
+      pickForCategory('smart-casual', 'shoes', Math.min(2, Math.max(1, countMatching((it) => classifyTryOnSlot(it) === 'shoes') + 1)));
+    }
+
+    // 4) Pack Casual items
+    if (cCasual > 0) {
+      pickForCategory('casual', 'top', countMatching((it) => classifyTryOnSlot(it) === 'top' && !isDressOrOnePiece(it)) + cCasual, (it) => !isDressOrOnePiece(it) && !isSwimwearItem(it));
+      pickForCategory('casual', 'bottom', Math.max(1, countMatching((it) => classifyTryOnSlot(it) === 'bottom' && !isSwimwearItem(it)) + Math.ceil(cCasual * 0.5)), (it) => !isSwimwearItem(it));
+      pickForCategory('casual', 'shoes', Math.max(1, countMatching((it) => classifyTryOnSlot(it) === 'shoes')));
+    }
+
+    // 5) Pack Active / Golf items
+    if (cActive > 0) {
+      pickForCategory('active', 'top', countMatching((it) => classifyTryOnSlot(it) === 'top' && !isDressOrOnePiece(it)) + cActive, (it) => !isDressOrOnePiece(it) && !isSwimwearItem(it));
+      pickForCategory('active', 'bottom', Math.max(1, countMatching((it) => classifyTryOnSlot(it) === 'bottom' && !isSwimwearItem(it)) + Math.ceil(cActive * 0.5)), (it) => !isSwimwearItem(it));
+      pickForCategory('active', 'shoes', Math.max(1, countMatching((it) => classifyTryOnSlot(it) === 'shoes')));
+    }
+
+    // Build exact planned outfits for each requested category
+    const rawOutfits: Array<{ category: TripOutfitCategory; itemIds: string[]; title: string; note: string; isEvening: boolean }> = [];
+    const usedPrimaries = new Set<string>();
+
+    const buildLooksFor = (cat: TripOutfitCategory, n: number) => {
+      if (n <= 0) return;
+      const catDef = getTripOutfitCategoryDef(cat);
+      if (cat === 'swim') {
+        const beachShoes = chosenItems.find((it) => isBeachFootwearItem(it)) ?? chosenItems.find((it) => classifyTryOnSlot(it) === 'shoes');
+        const shades = chosenItems.find((it) => classifyTryOnSlot(it) === 'eyewear');
+        const tee = inferredOwner === 'robbie'
+          ? chosenItems.find((it) => classifyTryOnSlot(it) === 'top' && !isDressOrOnePiece(it) && !isSwimwearItem(it))
+          : undefined;
+        for (let i = 0; i < n; i++) {
+          const sw = swimPieces[i % Math.max(1, swimPieces.length)];
+          const ids: string[] = [];
+          if (sw) ids.push(sw.id);
+          if (tee && sw && !isDressOrOnePiece(sw)) ids.push(tee.id);
+          if (beachShoes) ids.push(beachShoes.id);
+          if (shades) ids.push(shades.id);
+          rawOutfits.push({
+            category: 'swim',
+            itemIds: Array.from(new Set(ids)),
+            title: n > 1 ? `Pool / Beach #${i + 1}` : 'Pool / Beach',
+            note: 'Bathing Suit',
+            isEvening: false,
+          });
+        }
+        return;
+      }
+
+      const nonSwimSuitcase = chosenItems.filter((it) => !isSwimwearItem(it));
+      const catPerms = generateSuitcasePermutations({
+        suitcaseItems: nonSwimSuitcase,
+        climate,
+        vibe: catDef.vibeMap,
+        directives,
+        palette,
+        maxPermutations: 28,
+      });
+
+      const chosenSigs = new Set<string>();
+      for (let i = 0; i < n; i++) {
+        // Pick highest-scoring unused permutation with a fresh primary top/dress if available
+        let pick = catPerms.find((p) => {
+          if (chosenSigs.has(p.signature)) return false;
+          const prim = p.slots.top ?? p.itemIds[0];
+          return prim && !usedPrimaries.has(prim);
+        });
+        if (!pick) {
+          pick = catPerms.find((p) => !chosenSigs.has(p.signature)) ?? catPerms[i % Math.max(1, catPerms.length)];
+        }
+        if (pick) {
+          chosenSigs.add(pick.signature);
+          const prim = pick.slots.top ?? pick.itemIds[0];
+          if (prim) usedPrimaries.add(prim);
+          rawOutfits.push({
+            category: cat,
+            itemIds: [...pick.itemIds],
+            title: n > 1 ? `${catDef.defaultSlotLabel} #${i + 1}` : catDef.defaultSlotLabel,
+            note: `${catDef.shortLabel} · ${pick.rationale}`,
+            isEvening: cat === 'formal' || cat === 'smart-casual',
+          });
+        } else {
+          rawOutfits.push({
+            category: cat,
+            itemIds: [],
+            title: n > 1 ? `${catDef.defaultSlotLabel} #${i + 1}` : catDef.defaultSlotLabel,
+            note: catDef.label,
+            isEvening: cat === 'formal' || cat === 'smart-casual',
+          });
+        }
+      }
+    };
+
+    // Order daytime activities first, then dressier evening looks so multi-outfit days pair naturally!
+    buildLooksFor('swim', cSwim);
+    buildLooksFor('active', cActive);
+    buildLooksFor('casual', cCasual);
+    buildLooksFor('smart-casual', cSmart);
+    buildLooksFor('formal', cFormal);
+
+    // Distribute looks smartly across `tripDays` (daytime looks spread across days 1..D, evening looks layered onto days 1..D!)
+    const daytimeLooks = rawOutfits.filter((o) => !o.isEvening);
+    const eveningLooks = rawOutfits.filter((o) => o.isEvening);
+    const assigned: TripPlannedOutfit[] = [];
+
+    const dayBuckets: Array<Array<(typeof rawOutfits)[number]>> = Array.from(
+      { length: tripDays },
+      () => [],
+    );
+
+    daytimeLooks.forEach((look, idx) => {
+      dayBuckets[idx % tripDays].push(look);
+    });
+    eveningLooks.forEach((look, idx) => {
+      // Spread evening looks across days, favoring days with fewer looks first when total <= tripDays
+      if (rawOutfits.length <= tripDays) {
+        const emptyIdx = dayBuckets.findIndex((b) => b.length === 0);
+        const target = emptyIdx >= 0 ? emptyIdx : idx % tripDays;
+        dayBuckets[target].push(look);
+      } else {
+        dayBuckets[idx % tripDays].push(look);
+      }
+    });
+
+    let seq = 1;
+    for (let d = 0; d < tripDays; d++) {
+      for (const look of dayBuckets[d]) {
+        assigned.push({
+          id: `slot-${seq++}-${look.category}`,
+          dayIndex: d + 1,
+          category: look.category,
+          label: look.title,
+          itemIds: look.itemIds,
+          note: look.note,
+        });
+      }
+    }
+    plannedOutfits = assigned;
+  } else {
+    // Classic capsule mode (when no per-formality counts were entered)
+    if (targetDresses > 0) {
+      pickBestCustom('top', targetDresses, (it) => isDressOrOnePiece(it) && !isSwimwearItem(it));
+    }
+    pickBestCustom('bottom', targetBottoms, (it) => !isSwimwearItem(it));
+    pickBestCustom('top', targetSepTops, (it) => !isDressOrOnePiece(it) && !isSwimwearItem(it));
+    pickBestCustom('outer', targetOuters);
+    pickBestCustom('shoes', targetShoes);
+
+    const hasNonShortBottom = chosenItems.some(
+      (it) => classifyTryOnSlot(it) === 'bottom' && !isBottomWarmOnly(it),
+    );
+    if (hasNonShortBottom && vibe !== 'Relaxed') {
+      pickBestCustom('belt', 1);
+    }
+    pickBestCustom('watch', 1);
+    if (climate === 'Warm') {
+      pickBestCustom('eyewear', 1);
+    }
+    if (vibe === 'Business / Formal' && !directives.noTie) {
+      pickBestCustom('neckwear', 1);
+    } else if (
+      inferredOwner === 'briar' &&
+      climate !== 'Warm' &&
+      (vibe === 'Smart Casual' || vibe === 'Mixed')
+    ) {
+      pickBestCustom('neckwear', 1, (it) => /scarf/i.test(`${it.subcategory} ${it.name}`));
+    }
   }
 
   const permutations = generateSuitcasePermutations({
-    suitcaseItems: chosenItems,
+    suitcaseItems: chosenItems.filter((it) => !isSwimwearItem(it)),
     climate,
     vibe,
     directives,
@@ -1271,13 +1641,18 @@ export function buildSmartTripSuitcase(params: {
     maxPermutations: 28,
   });
 
-  const existingLabels = (trip.outfits ?? []).map((o) => o.label);
-  const plannedOutfits = selectDailyOutfitsFromPermutations({
-    permutations,
-    outfitsNeeded,
-    forecast: trip.forecast,
-    existingLabels,
-  });
+  if (plannedOutfits.length === 0) {
+    const existingLabels = (trip.outfits ?? []).map((o) => o.label);
+    plannedOutfits = selectDailyOutfitsFromPermutations({
+      permutations,
+      outfitsNeeded,
+      forecast: trip.forecast,
+      existingLabels,
+    }).map((o, idx) => ({
+      ...o,
+      dayIndex: (idx % tripDays) + 1,
+    }));
+  }
 
   const booster = findBestVersatilityBooster({
     allClosetItems: activePool,
@@ -1299,6 +1674,12 @@ export function buildSmartTripSuitcase(params: {
         ).filter((id) => chosenIds.has(id));
 
   const flavorNotes: string[] = [];
+  if (totalRequestedByCat > 0 && counts) {
+    for (const def of TRIP_OUTFIT_CATEGORY_DEFS) {
+      const n = Math.floor(counts[def.id] ?? 0);
+      if (n > 0) flavorNotes.push(`${n}× ${def.shortLabel}`);
+    }
+  }
   if (directives.wantsRelaxed) flavorNotes.push('relaxed comfort');
   if (directives.wantsDresses) flavorNotes.push('dresses & one-pieces');
   if (directives.wantsPatternMix) flavorNotes.push('pattern mixing');
@@ -1309,8 +1690,8 @@ export function buildSmartTripSuitcase(params: {
 
   const summary =
     mode === 'fill' && lockedIdList.length > 0
-      ? `Kept your ${lockedIdList.length} selected ${lockedIdList.length === 1 ? 'item' : 'items'}, added ${addedIds.length} coordinating ${addedIds.length === 1 ? 'piece' : 'pieces'}${flavorNotes.length ? ` (${flavorNotes.join(', ')})` : ''}, and built ${plannedOutfits.length} outfits (${permutations.length} mix-and-match combinations).`
-      : `Packed ${chosenItems.length} mix-and-match pieces for ${climate.toLowerCase()} ${vibe.toLowerCase()} wear${flavorNotes.length ? ` (${flavorNotes.join(', ')})` : ''} → ${plannedOutfits.length} daily outfits & ${permutations.length} total combinations.`;
+      ? `Kept your ${lockedIdList.length} selected ${lockedIdList.length === 1 ? 'item' : 'items'}, added ${addedIds.length} coordinating ${addedIds.length === 1 ? 'piece' : 'pieces'}${flavorNotes.length ? ` (${flavorNotes.join(', ')})` : ''}, and built ${plannedOutfits.length} outfits across ${tripDays} ${tripDays === 1 ? 'day' : 'days'}.`
+      : `Packed ${chosenItems.length} mix-and-match pieces${flavorNotes.length ? ` (${flavorNotes.join(', ')})` : ''} → ${plannedOutfits.length} outfits across ${tripDays} ${tripDays === 1 ? 'day' : 'days'}.`;
 
   return {
     itemIds: chosenItems.map((i) => i.id),
@@ -1322,6 +1703,62 @@ export function buildSmartTripSuitcase(params: {
     resolvedClimate: climate,
     summary,
   };
+}
+
+/**
+ * Builds a single ready-to-wear outfit for a specific formality/activity category
+ * (used when the user clicks "+ Add Outfit" on a specific Day in the Trip Planner).
+ */
+export function buildSingleCategoryOutfit(params: {
+  category: TripOutfitCategory;
+  suitcaseItems: ClosetItem[];
+  allItems: ClosetItem[];
+  climate: ResolvedClimate;
+  palette: OwnerColorPalette;
+  avoidItemIds?: Set<string>;
+}): string[] {
+  const { category, suitcaseItems, allItems, climate, palette, avoidItemIds = new Set() } = params;
+  const activePool = allItems.filter((i) => !i.archived);
+  const inferredOwner: OwnerId = activePool.some((i) => i.owner === 'briar') ? 'briar' : 'robbie';
+
+  if (category === 'swim') {
+    const swim =
+      suitcaseItems.find((i) => isSwimwearItem(i) && !avoidItemIds.has(i.id)) ??
+      activePool.find((i) => isSwimwearItem(i) && !avoidItemIds.has(i.id)) ??
+      activePool.find((i) => isSwimwearItem(i));
+    const shoe =
+      suitcaseItems.find((i) => isBeachFootwearItem(i)) ??
+      activePool.find((i) => isBeachFootwearItem(i));
+    const shades =
+      suitcaseItems.find((i) => classifyTryOnSlot(i) === 'eyewear') ??
+      activePool.find((i) => classifyTryOnSlot(i) === 'eyewear');
+    const out: string[] = [];
+    if (swim) out.push(swim.id);
+    if (inferredOwner === 'robbie' && swim && !isDressOrOnePiece(swim)) {
+      const tee = suitcaseItems.find((i) => classifyTryOnSlot(i) === 'top' && !isDressOrOnePiece(i) && !isSwimwearItem(i));
+      if (tee) out.push(tee.id);
+    }
+    if (shoe) out.push(shoe.id);
+    if (shades) out.push(shades.id);
+    return Array.from(new Set(out));
+  }
+
+  const catDef = getTripOutfitCategoryDef(category);
+  const directives = parsePackerDirectives('', inferredOwner);
+  const pool = suitcaseItems.filter((i) => !isSwimwearItem(i));
+  const perms = generateSuitcasePermutations({
+    suitcaseItems: pool.length >= 3 ? pool : activePool.filter((i) => !isSwimwearItem(i)).slice(0, 60),
+    climate,
+    vibe: catDef.vibeMap,
+    directives,
+    palette,
+    maxPermutations: 16,
+  });
+  const fresh = perms.find((p) => {
+    const prim = p.slots.top ?? p.itemIds[0];
+    return prim && !avoidItemIds.has(prim);
+  });
+  return (fresh ?? perms[0])?.itemIds ?? [];
 }
 
 /**

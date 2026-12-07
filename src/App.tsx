@@ -1206,6 +1206,32 @@ export const App: React.FC = () => {
               items={displayedItems}
               palette={activePalette}
               trips={ownerState.trips}
+              glassesOn={Boolean(ownerState.glassesOn)}
+              ponytailOn={Boolean(ownerState.ponytailOn)}
+              onToggleGlasses={() =>
+                updateOverlay((prev) => ({
+                  ...prev,
+                  owners: {
+                    ...prev.owners,
+                    [activeOwner]: {
+                      ...prev.owners[activeOwner],
+                      glassesOn: !prev.owners[activeOwner].glassesOn,
+                    },
+                  },
+                }))
+              }
+              onTogglePonytail={() =>
+                updateOverlay((prev) => ({
+                  ...prev,
+                  owners: {
+                    ...prev.owners,
+                    [activeOwner]: {
+                      ...prev.owners[activeOwner],
+                      ponytailOn: !prev.owners[activeOwner].ponytailOn,
+                    },
+                  },
+                }))
+              }
               onChangeTrips={(nextTrips) =>
                 updateOverlay((prev) => {
                   const nowIso = new Date().toISOString();

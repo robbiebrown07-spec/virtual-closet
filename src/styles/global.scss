@@ -1474,3 +1474,28 @@ mark.kw-hit {
     animation: none;
   }
 }
+
+.trip-planner-split {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 18px;
+  align-items: start;
+}
+
+.trip-tryon-sticky {
+  min-width: 0;
+}
+
+@media (min-width: 1020px) {
+  .trip-planner-split {
+    grid-template-columns: minmax(0, 1.38fr) minmax(320px, 372px);
+    gap: 20px;
+  }
+
+  .trip-tryon-sticky {
+    position: sticky;
+    top: 84px;
+    align-self: start;
+  }
+}
+

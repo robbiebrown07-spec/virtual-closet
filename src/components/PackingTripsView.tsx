@@ -1,6 +1,5 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
-  ArrowRight,
   Briefcase,
   Check,
   Clipboard,
@@ -20,6 +19,7 @@ import {
   Sparkles,
   Sun,
   Trash2,
+  User,
   X,
 } from 'lucide-react';
 import type { ClosetItem, ClothingCategory, OwnerId } from '../types';
@@ -29,12 +29,19 @@ import type {
   TripClimateChoice,
   TripDailyForecast,
   TripFormalityVibe,
+  TripOutfitCategory,
+  TripOutfitCounts,
   TripPlannedOutfit,
 } from '../lib/persistence';
 import {
+  TRIP_OUTFIT_CATEGORY_DEFS,
+  buildSingleCategoryOutfit,
   buildSmartTripSuitcase,
   findBestVersatilityBooster,
   generateSuitcasePermutations,
+  getTotalOutfitCounts,
+  getTripOutfitCategoryDef,
+  isSwimwearItem,
   parsePackerDirectives,
   resolveTripClimate,
   selectDailyOutfitsFromPermutations,
@@ -55,6 +62,7 @@ import {
 import { DestinationAutocompleteInput } from './DestinationAutocompleteInput';
 import { GarmentFlatLaySvg } from './GarmentFlatLaySvg';
 import type { LightboxImageTarget } from './ImageLightboxModal';
+import { TripInlineTryOnCard } from './TripInlineTryOnCard';
 import { UnifiedFilterBar } from './UnifiedFilterBar';
 
 function itemImgSrc(it: ClosetItem): string {
@@ -92,6 +100,10 @@ interface PackingTripsViewProps {
   onOpenItem: (item: ClosetItem) => void;
   onZoomImage: (target: LightboxImageTarget) => void;
   onTryOnOutfit?: (itemIds: string[]) => void;
+  glassesOn?: boolean;
+  ponytailOn?: boolean;
+  onToggleGlasses?: () => void;
+  onTogglePonytail?: () => void;
 }
 
 type SuitcaseTab = 'outfits' | 'suitcase' | 'select';
@@ -186,6 +198,10 @@ export const PackingTripsView: React.FC<PackingTripsViewProps> = ({
   onOpenItem,
   onZoomImage,
   onTryOnOutfit,
+  glassesOn = false,
+  ponytailOn = false,
+  onToggleGlasses,
+  onTogglePonytail,
 }) => {
   const [activeTripId, setActiveTripId] = useState<string>(() => trips[0]?.id ?? '');
   const [suitcaseTab, setSuitcaseTab] = useState<SuitcaseTab>('outfits');
@@ -197,11 +213,18 @@ export const PackingTripsView: React.FC<PackingTripsViewProps> = ({
   const [tripFilters, setTripFilters] = useState<UnifiedFilterState>(EMPTY_UNIFIED_FILTERS);
   const [selectQuery, setSelectQuery] = useState<string>('');
 
-  const [pickingForOutfitIdx, setPickingForOutfitIdx] = useState<number | null>(null);
+  const [editingOutfitId, setEditingOutfitId] = useState<string | null>(null);
   const [outfitPickerSource, setOutfitPickerSource] = useState<'suitcase' | 'closet'>('suitcase');
   const [outfitPickerQuery, setOutfitPickerQuery] = useState<string>('');
   const [outfitPickerFilters, setOutfitPickerFilters] =
     useState<UnifiedFilterState>(EMPTY_UNIFIED_FILTERS);
+
+  const [previewOutfitId, setPreviewOutfitId] = useState<string | null>(null);
+  const [adHocPreviewOutfit, setAdHocPreviewOutfit] = useState<TripPlannedOutfit | null>(null);
+  const [renderTriggerToken, setRenderTriggerToken] = useState<number>(0);
+  const [addingOutfitForDay, setAddingOutfitForDay] = useState<number | null>(null);
+  const tryOnCardRef = useRef<HTMLDivElement | null>(null);
+  const nextOutfitSeqRef = useRef<number>(1);
 
   const [permFilter, setPermFilter] = useState<PermutationFilter>('all');
   const [showAllPerms, setShowAllPerms] = useState<boolean>(false);
@@ -223,12 +246,31 @@ export const PackingTripsView: React.FC<PackingTripsViewProps> = ({
     onChangeTrips(trips.map((t) => (t.id === activeTrip.id ? updater(t) : t)));
   };
 
-  const outfitsNeeded = Math.max(1, activeTrip?.outfitsNeeded ?? (activeTrip?.nights ?? 3) + 1);
+  const tripDays = Math.max(
+    1,
+    Math.min(
+      21,
+      activeTrip?.days ??
+        (activeTrip?.forecast?.length ? activeTrip.forecast.length : undefined) ??
+        (activeTrip?.nights ? activeTrip.nights + 1 : undefined) ??
+        4,
+    ),
+  );
+  const outfitCounts: TripOutfitCounts = useMemo(
+    () => activeTrip?.outfitCounts ?? {},
+    [activeTrip?.outfitCounts],
+  );
+  const totalRequestedByCat = useMemo(() => getTotalOutfitCounts(outfitCounts), [outfitCounts]);
+  const outfitsNeeded =
+    totalRequestedByCat > 0
+      ? totalRequestedByCat
+      : Math.max(1, activeTrip?.outfitsNeeded ?? tripDays);
+
   const activeVibe: TripFormalityVibe = activeTrip?.vibe ?? 'Mixed';
   const activeClimateChoice: TripClimateChoice = activeTrip?.climateOverride ?? 'Auto';
   const promptText = activeTrip?.assistantPrompt ?? '';
 
-  const directives = useMemo(() => parsePackerDirectives(promptText), [promptText]);
+  const directives = useMemo(() => parsePackerDirectives(promptText, owner), [promptText, owner]);
   const resolvedClimateInfo = useMemo(
     () =>
       activeTrip
@@ -237,28 +279,72 @@ export const PackingTripsView: React.FC<PackingTripsViewProps> = ({
     [activeTrip, directives],
   );
 
-  // Materialize N outfit slots matching outfitsNeeded while keeping any saved outfit items/labels
+  // Materialize planned outfits preserving multiple outfits per day (via dayIndex 1..tripDays)
   const outfitSlots: TripPlannedOutfit[] = useMemo(() => {
     if (!activeTrip) return [];
     const existing = activeTrip.outfits ?? [];
+    if (existing.length > 0) {
+      return existing.map((o, idx) => {
+        const dIdx =
+          typeof o.dayIndex === 'number' && o.dayIndex >= 1
+            ? Math.min(tripDays, Math.floor(o.dayIndex))
+            : (idx % tripDays) + 1;
+        return { ...o, dayIndex: dIdx };
+      });
+    }
     const out: TripPlannedOutfit[] = [];
-    for (let i = 0; i < outfitsNeeded; i++) {
-      const ex = existing[i];
-      const dayFx = activeTrip.forecast?.[i];
-      out.push(
-        ex ?? {
-          id: `slot-${i + 1}`,
-          label: dayFx ? `Day ${i + 1} · ${formatShortForecastDay(dayFx.date)}` : `Day ${i + 1}`,
-          itemIds: [],
-        },
-      );
+    for (let d = 1; d <= tripDays; d++) {
+      const dayFx = activeTrip.forecast?.[d - 1];
+      out.push({
+        id: `slot-day-${d}`,
+        dayIndex: d,
+        label: dayFx ? `Day ${d} · ${formatShortForecastDay(dayFx.date)}` : `Day ${d}`,
+        itemIds: [],
+      });
     }
     return out;
-  }, [activeTrip, outfitsNeeded]);
+  }, [activeTrip, tripDays]);
+
+  const outfitsByDay = useMemo(() => {
+    const map = new Map<number, TripPlannedOutfit[]>();
+    for (let d = 1; d <= tripDays; d++) map.set(d, []);
+    for (const o of outfitSlots) {
+      const d = Math.max(1, Math.min(tripDays, o.dayIndex ?? 1));
+      const arr = map.get(d);
+      if (arr) arr.push(o);
+    }
+    return map;
+  }, [outfitSlots, tripDays]);
 
   const filledOutfitsCount = useMemo(
     () => outfitSlots.filter((o) => o.itemIds.some((id) => itemsById.has(id))).length,
     [outfitSlots, itemsById],
+  );
+
+  // Combine saved outfits with any ad-hoc combo previewed from Mix & Match
+  const tryOnCandidateOutfits = useMemo(() => {
+    if (adHocPreviewOutfit && !outfitSlots.some((o) => o.id === adHocPreviewOutfit.id)) {
+      return [adHocPreviewOutfit, ...outfitSlots];
+    }
+    return outfitSlots;
+  }, [adHocPreviewOutfit, outfitSlots]);
+
+  const activePreviewOutfit = useMemo(() => {
+    if (previewOutfitId) {
+      const exact = tryOnCandidateOutfits.find((o) => o.id === previewOutfitId);
+      if (exact) return exact;
+    }
+    return outfitSlots.find((o) => o.itemIds.length > 0) ?? outfitSlots[0] ?? null;
+  }, [previewOutfitId, tryOnCandidateOutfits, outfitSlots]);
+
+  const previewItemIdSet = useMemo(
+    () => new Set(activePreviewOutfit?.itemIds ?? []),
+    [activePreviewOutfit],
+  );
+
+  const editingOutfit = useMemo(
+    () => (editingOutfitId ? outfitSlots.find((o) => o.id === editingOutfitId) ?? null : null),
+    [editingOutfitId, outfitSlots],
   );
 
   const suitcaseItems = useMemo(
@@ -268,6 +354,40 @@ export const PackingTripsView: React.FC<PackingTripsViewProps> = ({
         .filter((x): x is ClosetItem => Boolean(x)),
     [activeTrip, itemsById],
   );
+
+  const suitcaseBreakdownSummary = useMemo(() => {
+    if (suitcaseItems.length === 0) return '';
+    let tops = 0;
+    let bottoms = 0;
+    let dresses = 0;
+    let swim = 0;
+    let shoes = 0;
+    let layers = 0;
+    let acc = 0;
+    for (const it of suitcaseItems) {
+      if (isSwimwearItem(it)) swim++;
+      else if (it.category === 'Dresses & One-Pieces') dresses++;
+      else if (it.category === 'Tops') tops++;
+      else if (it.category === 'Bottoms') bottoms++;
+      else if (it.category === 'Shoes') shoes++;
+      else if (
+        it.category === 'Outerwear' ||
+        it.category === 'Sweaters & Knits' ||
+        it.category === 'Tailoring & Formal'
+      )
+        layers++;
+      else acc++;
+    }
+    const parts: string[] = [];
+    if (dresses > 0) parts.push(`${dresses} ${dresses === 1 ? 'Dress' : 'Dresses'}`);
+    if (tops > 0) parts.push(`${tops} ${tops === 1 ? 'Top' : 'Tops'}`);
+    if (bottoms > 0) parts.push(`${bottoms} ${bottoms === 1 ? 'Bottom' : 'Bottoms'}`);
+    if (layers > 0) parts.push(`${layers} ${layers === 1 ? 'Layer' : 'Layers'}`);
+    if (swim > 0) parts.push(`${swim} Swim`);
+    if (shoes > 0) parts.push(`${shoes} ${shoes === 1 ? 'Shoe' : 'Shoes'}`);
+    if (acc > 0) parts.push(`${acc} Acc`);
+    return parts.join(' · ');
+  }, [suitcaseItems]);
 
   const pinnedSet = useMemo(() => new Set(activeTrip?.pinnedIds ?? []), [activeTrip]);
   const pinnedInSuitcaseCount = useMemo(
@@ -397,7 +517,8 @@ export const PackingTripsView: React.FC<PackingTripsViewProps> = ({
       const days: number[] = [];
       outfitSlots.forEach((slot, idx) => {
         if (slot.itemIds.length > 0 && sameIdSet(slot.itemIds, perm.itemIds)) {
-          days.push(idx + 1);
+          const dNum = slot.dayIndex ?? idx + 1;
+          if (!days.includes(dNum)) days.push(dNum);
         }
       });
       if (days.length > 0) map.set(perm.id, days);
@@ -417,6 +538,42 @@ export const PackingTripsView: React.FC<PackingTripsViewProps> = ({
     ? filteredPermutations
     : filteredPermutations.slice(0, 10);
 
+  const scrollToInlineTryOnIfNarrow = () => {
+    if (typeof window !== 'undefined' && window.innerWidth < 1020) {
+      tryOnCardRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  };
+
+  const handlePreviewOutfitInline = (outfitId: string, triggerRender = true) => {
+    setAdHocPreviewOutfit(null);
+    setPreviewOutfitId(outfitId);
+    if (triggerRender) {
+      setRenderTriggerToken((t) => t + 1);
+    }
+    scrollToInlineTryOnIfNarrow();
+  };
+
+  const handlePreviewComboInline = (perm: OutfitPermutation) => {
+    const matchingSlot = outfitSlots.find(
+      (o) => o.itemIds.length > 0 && sameIdSet(o.itemIds, perm.itemIds),
+    );
+    if (matchingSlot) {
+      handlePreviewOutfitInline(matchingSlot.id, true);
+      return;
+    }
+    const synthetic: TripPlannedOutfit = {
+      id: `preview-combo-${perm.id}`,
+      dayIndex: 1,
+      label: perm.title,
+      itemIds: perm.itemIds,
+      note: perm.rationale,
+    };
+    setAdHocPreviewOutfit(synthetic);
+    setPreviewOutfitId(synthetic.id);
+    setRenderTriggerToken((t) => t + 1);
+    scrollToInlineTryOnIfNarrow();
+  };
+
   const handleRunSmartPack = (
     mode: 'recommend' | 'fill' | 'remix',
     promptOverride?: string,
@@ -424,13 +581,15 @@ export const PackingTripsView: React.FC<PackingTripsViewProps> = ({
     if (!activeTrip) return;
     const res = buildSmartTripSuitcase({
       mode,
-      trip: activeTrip,
+      trip: { ...activeTrip, days: tripDays, outfitsNeeded },
       allItems: activeItems,
       palette,
       promptOverride,
     });
     updateActiveTrip((curr) => ({
       ...curr,
+      days: tripDays,
+      outfitsNeeded: Math.max(res.plannedOutfits.length, outfitsNeeded),
       assistantPrompt: promptOverride ?? curr.assistantPrompt,
       itemIds: res.itemIds,
       pinnedIds: res.pinnedIds,
@@ -438,42 +597,194 @@ export const PackingTripsView: React.FC<PackingTripsViewProps> = ({
       packedIds: curr.packedIds.filter((id) => res.itemIds.includes(id)),
       lastSummary: res.summary,
     }));
+    setAdHocPreviewOutfit(null);
+    setPreviewOutfitId(res.plannedOutfits[0]?.id ?? null);
     setSuitcaseTab('outfits');
-    setPickingForOutfitIdx(null);
+    setEditingOutfitId(null);
+    setAddingOutfitForDay(null);
+  };
+
+  const handleAdjustOutfitCount = (cat: TripOutfitCategory, delta: number) => {
+    updateActiveTrip((curr) => {
+      const prevCounts: TripOutfitCounts = { ...(curr.outfitCounts ?? {}) };
+      const currVal = Math.max(0, Math.floor(prevCounts[cat] ?? 0));
+      const nextVal = Math.max(0, Math.min(14, currVal + delta));
+      if (nextVal === 0) {
+        delete prevCounts[cat];
+      } else {
+        prevCounts[cat] = nextVal;
+      }
+      const nextTotal = getTotalOutfitCounts(prevCounts);
+      return {
+        ...curr,
+        outfitCounts: prevCounts,
+        outfitsNeeded: nextTotal > 0 ? nextTotal : (curr.days ?? tripDays),
+      };
+    });
+  };
+
+  const handleClearOutfitCounts = () => {
+    updateActiveTrip((curr) => ({
+      ...curr,
+      outfitCounts: {},
+      outfitsNeeded: curr.days ?? tripDays,
+    }));
+  };
+
+  const handleAdjustTripDays = (delta: number) => {
+    const nextDays = Math.max(1, Math.min(21, tripDays + delta));
+    updateActiveTrip((curr) => {
+      const nextEnd = curr.startDate
+        ? addDaysIso(curr.startDate, Math.max(1, nextDays - 1))
+        : curr.endDate;
+      const customTotal = getTotalOutfitCounts(curr.outfitCounts);
+      return {
+        ...curr,
+        days: nextDays,
+        nights: Math.max(1, nextDays - 1),
+        endDate: nextEnd,
+        outfitsNeeded: customTotal > 0 ? customTotal : nextDays,
+      };
+    });
+  };
+
+  const handleAddOutfitToDay = (dayNum: number, category?: TripOutfitCategory) => {
+    if (!activeTrip) return;
+    const sameDayOutfits = outfitsByDay.get(dayNum) ?? [];
+    const avoidIds = new Set<string>(sameDayOutfits.flatMap((o) => o.itemIds));
+    const suggestedIds = category
+      ? buildSingleCategoryOutfit({
+          category,
+          suitcaseItems,
+          allItems: activeItems,
+          climate: resolvedClimateInfo.climate,
+          palette,
+          avoidItemIds: avoidIds,
+        })
+      : [];
+    const catDef = category ? getTripOutfitCategoryDef(category) : null;
+    const seq = nextOutfitSeqRef.current++;
+    const newId = `outfit-d${dayNum}-${outfitSlots.length + 1}-${seq}`;
+    const newOutfit: TripPlannedOutfit = {
+      id: newId,
+      dayIndex: dayNum,
+      category,
+      label: catDef
+        ? `Day ${dayNum} · ${catDef.defaultSlotLabel}`
+        : `Day ${dayNum} · Outfit ${sameDayOutfits.length + 1}`,
+      itemIds: suggestedIds,
+      note: catDef ? `${catDef.label} look` : undefined,
+    };
+
+    updateActiveTrip((curr) => {
+      const nextOutfits = [...outfitSlots, newOutfit];
+      const nextItemIds = Array.from(new Set([...curr.itemIds, ...suggestedIds]));
+      return {
+        ...curr,
+        days: tripDays,
+        itemIds: nextItemIds,
+        outfits: nextOutfits,
+        outfitsNeeded: Math.max(curr.outfitsNeeded ?? 1, nextOutfits.length),
+      };
+    });
+    setAddingOutfitForDay(null);
+    setAdHocPreviewOutfit(null);
+    setPreviewOutfitId(newId);
+    if (!category || suggestedIds.length === 0) {
+      setEditingOutfitId(newId);
+    }
+  };
+
+  const handleRemoveOutfitById = (outfitId: string) => {
+    updateActiveTrip((curr) => {
+      const nextOutfits = outfitSlots.filter((o) => o.id !== outfitId);
+      return {
+        ...curr,
+        outfits: nextOutfits,
+      };
+    });
+    if (editingOutfitId === outfitId) setEditingOutfitId(null);
+    if (previewOutfitId === outfitId) setPreviewOutfitId(null);
+  };
+
+  const handleCycleOutfitCategory = (outfitId: string) => {
+    updateActiveTrip((curr) => ({
+      ...curr,
+      outfits: outfitSlots.map((slot) => {
+        if (slot.id !== outfitId) return slot;
+        const currIdx = TRIP_OUTFIT_CATEGORY_DEFS.findIndex((d) => d.id === slot.category);
+        const nextDef =
+          TRIP_OUTFIT_CATEGORY_DEFS[(currIdx + 1) % TRIP_OUTFIT_CATEGORY_DEFS.length];
+        return { ...slot, category: nextDef.id };
+      }),
+    }));
   };
 
   const handleShuffleDailyPlan = () => {
     if (!activeTrip || permutations.length === 0) return;
     const nextSeed = shuffleSeed + 1;
     setShuffleSeed(nextSeed);
-    const nextPlanned = selectDailyOutfitsFromPermutations({
+    const nonSwimOutfits = outfitSlots.filter((o) => o.category !== 'swim');
+    const nextNonSwim = selectDailyOutfitsFromPermutations({
       permutations,
-      outfitsNeeded,
+      outfitsNeeded: Math.max(1, nonSwimOutfits.length),
       forecast: activeTrip.forecast,
-      existingLabels: outfitSlots.map((o) => o.label),
+      existingLabels: nonSwimOutfits.map((o) => o.label),
       shuffleSeed: nextSeed,
+    });
+    let cursor = 0;
+    const merged = outfitSlots.map((slot) => {
+      if (slot.category === 'swim') return slot;
+      const replacement = nextNonSwim[cursor++];
+      return replacement
+        ? { ...slot, itemIds: replacement.itemIds, note: replacement.note }
+        : slot;
     });
     updateActiveTrip((curr) => ({
       ...curr,
-      outfits: nextPlanned,
-      lastSummary: `Remixed your ${outfitsNeeded} daily outfits across ${permutations.length} mix-and-match combinations from the same ${suitcaseItems.length} packed items.`,
+      outfits: merged,
+      lastSummary: `Remixed your ${merged.length} outfits across ${permutations.length} mix-and-match combinations from the same ${suitcaseItems.length} packed items.`,
     }));
   };
 
-  const handleCycleSingleDayOutfit = (dayIdx: number) => {
+  const handleCycleSingleOutfit = (outfitId: string) => {
+    const currentSlot = outfitSlots.find((o) => o.id === outfitId);
+    if (!currentSlot) return;
+
+    // Special handling for swimwear slots: cycle through available bathing suits
+    if (currentSlot.category === 'swim') {
+      const avoidIds = new Set(currentSlot.itemIds);
+      const nextSwimIds = buildSingleCategoryOutfit({
+        category: 'swim',
+        suitcaseItems,
+        allItems: activeItems,
+        climate: resolvedClimateInfo.climate,
+        palette,
+        avoidItemIds: avoidIds,
+      });
+      if (nextSwimIds.length > 0) {
+        updateActiveTrip((curr) => ({
+          ...curr,
+          itemIds: Array.from(new Set([...curr.itemIds, ...nextSwimIds])),
+          outfits: outfitSlots.map((slot) =>
+            slot.id === outfitId ? { ...slot, itemIds: nextSwimIds } : slot,
+          ),
+        }));
+      }
+      return;
+    }
+
     if (permutations.length === 0) return;
-    const currentSlot = outfitSlots[dayIdx];
     const currentPermIdx = permutations.findIndex((p) =>
-      sameIdSet(p.itemIds, currentSlot?.itemIds ?? []),
+      sameIdSet(p.itemIds, currentSlot.itemIds),
     );
-    // Prefer a permutation not already assigned to another day if possible
-    const otherDayItemLists = outfitSlots
-      .filter((_, idx) => idx !== dayIdx)
+    const otherItemLists = outfitSlots
+      .filter((o) => o.id !== outfitId)
       .map((s) => s.itemIds);
     let chosenPerm: OutfitPermutation | null = null;
     for (let offset = 1; offset <= permutations.length; offset++) {
       const cand = permutations[(Math.max(0, currentPermIdx) + offset) % permutations.length];
-      const usedElsewhere = otherDayItemLists.some((ids) => sameIdSet(ids, cand.itemIds));
+      const usedElsewhere = otherItemLists.some((ids) => sameIdSet(ids, cand.itemIds));
       if (!usedElsewhere) {
         chosenPerm = cand;
         break;
@@ -483,22 +794,43 @@ export const PackingTripsView: React.FC<PackingTripsViewProps> = ({
       chosenPerm ?? permutations[(Math.max(0, currentPermIdx) + 1) % permutations.length];
     updateActiveTrip((curr) => ({
       ...curr,
-      outfits: outfitSlots.map((slot, idx) =>
-        idx === dayIdx
+      outfits: outfitSlots.map((slot) =>
+        slot.id === outfitId
           ? { ...slot, itemIds: nextPerm.itemIds, note: nextPerm.rationale }
           : slot,
       ),
     }));
   };
 
-  const handleAssignPermutationToDay = (perm: OutfitPermutation, dayIdx: number) => {
-    if (dayIdx < 0 || dayIdx >= outfitsNeeded) return;
+  const handleAssignPermutationToOutfit = (perm: OutfitPermutation, targetValue: string) => {
+    if (targetValue.startsWith('add-day-')) {
+      const dayNum = Number(targetValue.replace('add-day-', ''));
+      if (!Number.isFinite(dayNum) || dayNum < 1) return;
+      const newId = `outfit-d${dayNum}-${Date.now()}`;
+      const newSlot: TripPlannedOutfit = {
+        id: newId,
+        dayIndex: dayNum,
+        label: `Day ${dayNum} · ${perm.title}`,
+        itemIds: perm.itemIds,
+        note: perm.rationale,
+      };
+      updateActiveTrip((curr) => ({
+        ...curr,
+        outfits: [...outfitSlots, newSlot],
+      }));
+      setPreviewOutfitId(newId);
+      return;
+    }
+
     updateActiveTrip((curr) => ({
       ...curr,
-      outfits: outfitSlots.map((slot, idx) =>
-        idx === dayIdx ? { ...slot, itemIds: perm.itemIds, note: perm.rationale } : slot,
+      outfits: outfitSlots.map((slot) =>
+        slot.id === targetValue
+          ? { ...slot, itemIds: perm.itemIds, note: perm.rationale }
+          : slot,
       ),
     }));
+    setPreviewOutfitId(targetValue);
   };
 
   const handleAcceptBooster = () => {
@@ -515,16 +847,9 @@ export const PackingTripsView: React.FC<PackingTripsViewProps> = ({
       palette,
       maxPermutations: 30,
     });
-    const nextPlanned = selectDailyOutfitsFromPermutations({
-      permutations: nextPerms,
-      outfitsNeeded,
-      forecast: activeTrip.forecast,
-      existingLabels: outfitSlots.map((o) => o.label),
-    });
     updateActiveTrip((curr) => ({
       ...curr,
       itemIds: nextItemIds,
-      outfits: nextPlanned,
       lastSummary: `Added ${booster.item.name} (+1 piece) → unlocked ${nextPerms.length} total mix-and-match combinations!`,
     }));
   };
@@ -587,7 +912,9 @@ export const PackingTripsView: React.FC<PackingTripsViewProps> = ({
       outfits: [],
       lastSummary: undefined,
     }));
-    setPickingForOutfitIdx(null);
+    setEditingOutfitId(null);
+    setPreviewOutfitId(null);
+    setAdHocPreviewOutfit(null);
   };
 
   const handleCreateTripSubmit = async (e: React.FormEvent) => {
@@ -610,8 +937,10 @@ export const PackingTripsView: React.FC<PackingTripsViewProps> = ({
     const created: PackingTrip = {
       id: `trip-${Date.now()}`,
       name: trimmed,
+      days: Math.max(1, newTripOutfits),
       nights: Math.max(1, newTripOutfits - 1),
       outfitsNeeded: Math.max(1, newTripOutfits),
+      outfitCounts: {},
       location: newTripLocation.trim() || undefined,
       startDate: newTripLocation.trim() ? defs.start : undefined,
       endDate: newTripLocation.trim() ? endForOutfits || defs.end : undefined,
@@ -631,15 +960,6 @@ export const PackingTripsView: React.FC<PackingTripsViewProps> = ({
     setNewTripLocation('');
     setNewTripOpen(false);
     setSuitcaseTab('outfits');
-  };
-
-  const handleAdjustOutfitsNeeded = (delta: number) => {
-    const nextN = Math.max(1, Math.min(21, outfitsNeeded + delta));
-    updateActiveTrip((curr) => ({
-      ...curr,
-      nights: Math.max(1, nextN - 1),
-      outfitsNeeded: nextN,
-    }));
   };
 
   // Manually toggling an item in `+ Add From Closet` adds it to `itemIds` AND auto-pins it so Option B keeps it!
@@ -682,10 +1002,10 @@ export const PackingTripsView: React.FC<PackingTripsViewProps> = ({
     });
   };
 
-  const toggleItemInOutfitSlot = (slotIdx: number, itemId: string) => {
+  const toggleItemInOutfitSlot = (outfitId: string, itemId: string) => {
     updateActiveTrip((curr) => {
-      const nextSlots = outfitSlots.map((slot, idx) => {
-        if (idx !== slotIdx) return slot;
+      const nextSlots = outfitSlots.map((slot) => {
+        if (slot.id !== outfitId) return slot;
         const has = slot.itemIds.includes(itemId);
         return {
           ...slot,
@@ -703,11 +1023,11 @@ export const PackingTripsView: React.FC<PackingTripsViewProps> = ({
     });
   };
 
-  const handleRenameOutfitSlot = (slotIdx: number, nextLabel: string) => {
+  const handleRenameOutfitSlot = (outfitId: string, nextLabel: string) => {
     updateActiveTrip((curr) => ({
       ...curr,
-      outfits: outfitSlots.map((slot, idx) =>
-        idx === slotIdx ? { ...slot, label: nextLabel } : slot,
+      outfits: outfitSlots.map((slot) =>
+        slot.id === outfitId ? { ...slot, label: nextLabel } : slot,
       ),
     }));
   };
@@ -730,22 +1050,26 @@ export const PackingTripsView: React.FC<PackingTripsViewProps> = ({
     if (!loc) return;
     const defs = defaultDates();
     const start = overrideStart || activeTrip.startDate || defs.start;
-    const rawEnd = overrideEnd || activeTrip.endDate || addDaysIso(start, Math.max(1, outfitsNeeded - 1));
+    const rawEnd = overrideEnd || activeTrip.endDate || addDaysIso(start, Math.max(1, tripDays - 1));
     const end = rawEnd > start ? rawEnd : addDaysIso(start, 1);
     const derivedDays = inclusiveTripDays(start, end);
     setWxLoading(true);
     try {
       const res = await fetchOrEstimateTripWeather(loc, start, end);
-      updateActiveTrip((curr) => ({
-        ...curr,
-        location: loc,
-        startDate: start,
-        endDate: end,
-        outfitsNeeded: derivedDays ?? curr.outfitsNeeded,
-        nights: derivedDays ? Math.max(1, derivedDays - 1) : curr.nights,
-        forecast: res.days,
-        forecastSource: res.source,
-      }));
+      updateActiveTrip((curr) => {
+        const customTotal = getTotalOutfitCounts(curr.outfitCounts);
+        return {
+          ...curr,
+          location: loc,
+          startDate: start,
+          endDate: end,
+          days: derivedDays ?? curr.days ?? tripDays,
+          outfitsNeeded: customTotal > 0 ? customTotal : (derivedDays ?? curr.outfitsNeeded),
+          nights: derivedDays ? Math.max(1, derivedDays - 1) : curr.nights,
+          forecast: res.days,
+          forecastSource: res.source,
+        };
+      });
     } finally {
       setWxLoading(false);
     }
@@ -939,7 +1263,7 @@ export const PackingTripsView: React.FC<PackingTripsViewProps> = ({
         >
           {trips.map((t) => {
             const active = activeTrip?.id === t.id;
-            const oNeeded = t.outfitsNeeded ?? (t.nights ?? 3) + 1;
+            const dCount = t.days ?? (t.nights ? t.nights + 1 : 4);
             return (
               <button
                 key={t.id}
@@ -948,13 +1272,16 @@ export const PackingTripsView: React.FC<PackingTripsViewProps> = ({
                 style={{ flexShrink: 0, whiteSpace: 'nowrap' }}
                 onClick={() => {
                   setActiveTripId(t.id);
-                  setPickingForOutfitIdx(null);
+                  setEditingOutfitId(null);
+                  setPreviewOutfitId(null);
+                  setAdHocPreviewOutfit(null);
+                  setAddingOutfitForDay(null);
                 }}
               >
                 <Briefcase size={13} />
                 <span>{t.name}</span>
                 <span style={{ opacity: 0.78, fontSize: 12 }}>
-                  · {oNeeded} {oNeeded === 1 ? 'outfit' : 'outfits'}
+                  · {dCount} {dCount === 1 ? 'day' : 'days'}
                 </span>
               </button>
             );
@@ -983,7 +1310,7 @@ export const PackingTripsView: React.FC<PackingTripsViewProps> = ({
       ) : (
         <div style={{ display: 'grid', gap: 16, minWidth: 0 }}>
           {/* =================================================================
-              ZONE 1: TRIP SETUP (Destination, Dates, Outfits Count, Climate & Vibe)
+              ZONE 1: TRIP SETUP (Destination, Dates, Days, Climate & Formality Counts)
              ================================================================= */}
           <div
             style={{
@@ -1044,20 +1371,25 @@ export const PackingTripsView: React.FC<PackingTripsViewProps> = ({
                     value={activeTrip.startDate ?? ''}
                     onChange={(e) => {
                       const nextStart = e.target.value;
-                      const defaultSpan = Math.max(1, outfitsNeeded - 1);
+                      const defaultSpan = Math.max(1, tripDays - 1);
                       const nextEnd = nextStart
                         ? activeTrip.endDate && activeTrip.endDate > nextStart
                           ? activeTrip.endDate
                           : addDaysIso(nextStart, defaultSpan)
                         : activeTrip.endDate;
                       const derivedDays = inclusiveTripDays(nextStart, nextEnd);
-                      updateActiveTrip((curr) => ({
-                        ...curr,
-                        startDate: nextStart,
-                        endDate: nextEnd,
-                        outfitsNeeded: derivedDays ?? curr.outfitsNeeded,
-                        nights: derivedDays ? Math.max(1, derivedDays - 1) : curr.nights,
-                      }));
+                      updateActiveTrip((curr) => {
+                        const customTotal = getTotalOutfitCounts(curr.outfitCounts);
+                        return {
+                          ...curr,
+                          startDate: nextStart,
+                          endDate: nextEnd,
+                          days: derivedDays ?? curr.days ?? tripDays,
+                          outfitsNeeded:
+                            customTotal > 0 ? customTotal : (derivedDays ?? curr.outfitsNeeded),
+                          nights: derivedDays ? Math.max(1, derivedDays - 1) : curr.nights,
+                        };
+                      });
                       if (nextStart && nextEnd && (activeTrip.location ?? '').trim()) {
                         void handleFetchForecast(undefined, nextStart, nextEnd);
                       }
@@ -1086,7 +1418,7 @@ export const PackingTripsView: React.FC<PackingTripsViewProps> = ({
                       if (!activeTrip.endDate && activeTrip.startDate) {
                         const nextMinEnd = addDaysIso(
                           activeTrip.startDate,
-                          Math.max(1, outfitsNeeded - 1),
+                          Math.max(1, tripDays - 1),
                         );
                         updateActiveTrip((curr) => ({ ...curr, endDate: nextMinEnd }));
                       }
@@ -1099,12 +1431,17 @@ export const PackingTripsView: React.FC<PackingTripsViewProps> = ({
                           ? addDaysIso(startIso, 1)
                           : rawEnd;
                       const derivedDays = inclusiveTripDays(startIso, nextEnd);
-                      updateActiveTrip((curr) => ({
-                        ...curr,
-                        endDate: nextEnd,
-                        outfitsNeeded: derivedDays ?? curr.outfitsNeeded,
-                        nights: derivedDays ? Math.max(1, derivedDays - 1) : curr.nights,
-                      }));
+                      updateActiveTrip((curr) => {
+                        const customTotal = getTotalOutfitCounts(curr.outfitCounts);
+                        return {
+                          ...curr,
+                          endDate: nextEnd,
+                          days: derivedDays ?? curr.days ?? tripDays,
+                          outfitsNeeded:
+                            customTotal > 0 ? customTotal : (derivedDays ?? curr.outfitsNeeded),
+                          nights: derivedDays ? Math.max(1, derivedDays - 1) : curr.nights,
+                        };
+                      });
                       if (startIso && nextEnd && (activeTrip.location ?? '').trim()) {
                         void handleFetchForecast(undefined, startIso, nextEnd);
                       }
@@ -1123,9 +1460,9 @@ export const PackingTripsView: React.FC<PackingTripsViewProps> = ({
                   />
                 </label>
 
-                {/* Outfits Needed Stepper right alongside Dates */}
+                {/* Trip Days Stepper right alongside Dates */}
                 <div style={{ fontSize: 12, color: 'var(--ink-2)' }}>
-                  <span>Outfits</span>
+                  <span>Days</span>
                   <div
                     style={{
                       marginTop: 4,
@@ -1142,9 +1479,9 @@ export const PackingTripsView: React.FC<PackingTripsViewProps> = ({
                     <button
                       type="button"
                       className="btn btn--sm"
-                      aria-label="Fewer outfits"
-                      onClick={() => handleAdjustOutfitsNeeded(-1)}
-                      disabled={outfitsNeeded <= 1}
+                      aria-label="Fewer days"
+                      onClick={() => handleAdjustTripDays(-1)}
+                      disabled={tripDays <= 1}
                       style={{ width: 26, height: 26, padding: 0, borderRadius: 7 }}
                     >
                       <Minus size={12} />
@@ -1159,14 +1496,14 @@ export const PackingTripsView: React.FC<PackingTripsViewProps> = ({
                         color: 'var(--ink)',
                       }}
                     >
-                      {outfitsNeeded}
+                      {tripDays}
                     </span>
                     <button
                       type="button"
                       className="btn btn--sm"
-                      aria-label="More outfits"
-                      onClick={() => handleAdjustOutfitsNeeded(1)}
-                      disabled={outfitsNeeded >= 21}
+                      aria-label="More days"
+                      onClick={() => handleAdjustTripDays(1)}
+                      disabled={tripDays >= 21}
                       style={{ width: 26, height: 26, padding: 0, borderRadius: 7 }}
                     >
                       <Plus size={12} />
@@ -1205,10 +1542,199 @@ export const PackingTripsView: React.FC<PackingTripsViewProps> = ({
               )}
             </div>
 
-            {/* Compact Climate & Dress Vibe Selector Strip */}
+            {/* Outfits Needed by Formality & Activity */}
             <div
+              data-testid="trip-outfit-counts-bar"
               style={{
                 marginTop: 14,
+                paddingTop: 12,
+                borderTop: '1px solid var(--line)',
+                display: 'grid',
+                gap: 10,
+              }}
+            >
+              <div
+                style={{
+                  display: 'flex',
+                  flexWrap: 'wrap',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: 8,
+                }}
+              >
+                <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
+                  <span
+                    style={{
+                      fontSize: 11.5,
+                      fontWeight: 700,
+                      letterSpacing: '0.04em',
+                      textTransform: 'uppercase',
+                      color: 'var(--ink-2)',
+                    }}
+                  >
+                    Outfits Needed by Type
+                  </span>
+                  <span style={{ fontSize: 12, color: 'var(--ink-2)' }}>
+                    Set exact counts (e.g. 3× Formal, 2× Bathing Suits)
+                  </span>
+                </div>
+
+                {totalRequestedByCat > 0 && (
+                  <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
+                    <span
+                      style={{
+                        padding: '3px 10px',
+                        borderRadius: 999,
+                        background: 'var(--accent-soft)',
+                        color: 'var(--accent)',
+                        fontSize: 12,
+                        fontWeight: 600,
+                      }}
+                    >
+                      {totalRequestedByCat} {totalRequestedByCat === 1 ? 'outfit' : 'outfits'}:{' '}
+                      {TRIP_OUTFIT_CATEGORY_DEFS.filter((d) => (outfitCounts[d.id] ?? 0) > 0)
+                        .map((d) => `${outfitCounts[d.id]}× ${d.shortLabel}`)
+                        .join(' · ')}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={handleClearOutfitCounts}
+                      style={{
+                        border: 'none',
+                        background: 'transparent',
+                        color: 'var(--ink-2)',
+                        fontSize: 12,
+                        textDecoration: 'underline',
+                        cursor: 'pointer',
+                      }}
+                    >
+                      Clear
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn--primary btn--sm"
+                      style={{ height: 30, padding: '0 12px' }}
+                      onClick={() =>
+                        handleRunSmartPack(suitcaseItems.length > 0 ? 'fill' : 'recommend')
+                      }
+                    >
+                      <Sparkles size={12} />
+                      <span>Build Packing Plan</span>
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              <div
+                style={{
+                  display: 'flex',
+                  flexWrap: 'wrap',
+                  gap: 8,
+                }}
+              >
+                {TRIP_OUTFIT_CATEGORY_DEFS.map((cat) => {
+                  const val = Math.max(0, Math.floor(outfitCounts[cat.id] ?? 0));
+                  const active = val > 0;
+                  return (
+                    <div
+                      key={cat.id}
+                      data-testid={`outfit-count-${cat.id}`}
+                      style={{
+                        flex: '1 1 196px',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: 10,
+                        padding: '7px 11px',
+                        borderRadius: 12,
+                        border: active
+                          ? `1.5px solid ${cat.accentBorder}`
+                          : '1px solid var(--line-strong)',
+                        background: active ? cat.accentBg : 'var(--bg)',
+                      }}
+                    >
+                      <div style={{ minWidth: 0 }}>
+                        <div
+                          style={{
+                            fontSize: 12.5,
+                            fontWeight: active ? 700 : 600,
+                            color: active ? cat.accentText : 'var(--ink)',
+                            whiteSpace: 'nowrap',
+                            overflow: 'hidden',
+                            textOverflow: 'ellipsis',
+                          }}
+                        >
+                          {cat.label}
+                        </div>
+                      </div>
+                      <div style={{ display: 'inline-flex', alignItems: 'center', gap: 5, flexShrink: 0 }}>
+                        <button
+                          type="button"
+                          aria-label={`Fewer ${cat.label}`}
+                          disabled={val <= 0}
+                          onClick={() => handleAdjustOutfitCount(cat.id, -1)}
+                          style={{
+                            width: 24,
+                            height: 24,
+                            borderRadius: 7,
+                            border: '1px solid var(--line-strong)',
+                            background: 'var(--surface)',
+                            color: 'var(--ink)',
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            cursor: val <= 0 ? 'not-allowed' : 'pointer',
+                            opacity: val <= 0 ? 0.4 : 1,
+                            padding: 0,
+                          }}
+                        >
+                          <Minus size={11} />
+                        </button>
+                        <span
+                          data-testid={`outfit-count-val-${cat.id}`}
+                          style={{
+                            fontFamily: 'var(--font-mono)',
+                            fontSize: 13,
+                            fontWeight: 700,
+                            minWidth: 18,
+                            textAlign: 'center',
+                            color: active ? cat.accentText : 'var(--ink)',
+                          }}
+                        >
+                          {val}
+                        </span>
+                        <button
+                          type="button"
+                          aria-label={`More ${cat.label}`}
+                          disabled={val >= 14}
+                          onClick={() => handleAdjustOutfitCount(cat.id, 1)}
+                          style={{
+                            width: 24,
+                            height: 24,
+                            borderRadius: 7,
+                            border: '1px solid var(--line-strong)',
+                            background: 'var(--surface)',
+                            color: 'var(--ink)',
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            cursor: val >= 14 ? 'not-allowed' : 'pointer',
+                            padding: 0,
+                          }}
+                        >
+                          <Plus size={11} />
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Compact Climate & Overall Vibe Selector Strip */}
+            <div
+              style={{
+                marginTop: 12,
                 paddingTop: 12,
                 borderTop: '1px solid var(--line)',
                 display: 'flex',
@@ -1272,7 +1798,7 @@ export const PackingTripsView: React.FC<PackingTripsViewProps> = ({
                     marginRight: 2,
                   }}
                 >
-                  Formality
+                  Overall Vibe
                 </span>
                 {VIBE_CHOICES.map((v) => {
                   const active = activeVibe === v;
@@ -1873,7 +2399,7 @@ export const PackingTripsView: React.FC<PackingTripsViewProps> = ({
                     </div>
                   </div>
                 ) : (
-                  <div style={{ display: 'grid', gap: 26 }}>
+                  <div style={{ display: 'grid', gap: 24 }}>
                     {/* Option B Helper Banner when user has packed items but hasn't filled all N outfits yet */}
                     {filledOutfitsCount < outfitsNeeded && (
                       <div
@@ -1910,174 +2436,400 @@ export const PackingTripsView: React.FC<PackingTripsViewProps> = ({
                     )}
 
                     {/* --------------------------------------------------------
-                        SUBSECTION A: YOUR N PLANNED DAILY OUTFITS
+                        TOP COMPACT COLLECTION STRIP: ALL SELECTED PIECES AT ONCE
                        -------------------------------------------------------- */}
-                    <div>
+                    <div
+                      data-testid="trip-selected-collection"
+                      style={{
+                        padding: '14px 16px',
+                        borderRadius: 18,
+                        border: '1px solid var(--line)',
+                        background: 'var(--bg)',
+                        display: 'grid',
+                        gap: 10,
+                      }}
+                    >
                       <div
                         style={{
                           display: 'flex',
                           flexWrap: 'wrap',
                           alignItems: 'center',
                           justifyContent: 'space-between',
-                          gap: 10,
-                          marginBottom: 12,
+                          gap: 8,
                         }}
                       >
-                        <div>
+                        <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'baseline', gap: 8 }}>
                           <h3
                             style={{
                               fontFamily: 'var(--font-display)',
-                              fontSize: 18,
-                              fontWeight: 500,
+                              fontSize: 15.5,
+                              fontWeight: 600,
                               margin: 0,
+                              color: 'var(--ink)',
                             }}
                           >
-                            Planned Outfits ({filledOutfitsCount} of {outfitsNeeded})
+                            Selected for This Trip ({suitcaseItems.length}{' '}
+                            {suitcaseItems.length === 1 ? 'piece' : 'pieces'})
                           </h3>
-                          <p style={{ margin: '2px 0 0', fontSize: 12.5, color: 'var(--ink-2)' }}>
-                            Pieces with a <span style={{ fontFamily: 'var(--font-mono)' }}>×2</span>{' '}
-                            badge are reused across outfits while packed once in your suitcase.
-                          </p>
+                          {suitcaseBreakdownSummary && (
+                            <span style={{ fontSize: 12, color: 'var(--ink-2)' }}>
+                              {suitcaseBreakdownSummary}
+                            </span>
+                          )}
                         </div>
 
-                        {permutations.length > 1 && (
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                           <button
                             type="button"
                             className="btn btn--sm"
-                            onClick={handleShuffleDailyPlan}
-                            title="Shuffle daily looks using only your currently packed suitcase items"
+                            style={{ height: 30, padding: '0 10px' }}
+                            onClick={() => setSuitcaseTab('select')}
                           >
-                            <Shuffle size={13} />
-                            <span>Remix {outfitsNeeded}-Day Plan</span>
+                            <Plus size={12} />
+                            <span>Add Items</span>
                           </button>
-                        )}
+                          <button
+                            type="button"
+                            className="btn btn--sm"
+                            style={{ height: 30, padding: '0 10px' }}
+                            onClick={() => setSuitcaseTab('suitcase')}
+                          >
+                            <span>Pack Bag ({packedCount}/{suitcaseItems.length})</span>
+                          </button>
+                        </div>
                       </div>
 
                       <div
                         style={{
-                          display: 'grid',
-                          gridTemplateColumns:
-                            'repeat(auto-fill, minmax(min(100%, 310px), 1fr))',
-                          gap: 14,
+                          display: 'flex',
+                          flexWrap: 'wrap',
+                          gap: 7,
                         }}
                       >
-                        {outfitSlots.map((slot, idx) => {
-                          const slotItems = slot.itemIds
-                            .map((id) => itemsById.get(id))
-                            .filter((x): x is ClosetItem => Boolean(x));
-                          const isPicking = pickingForOutfitIdx === idx;
+                        {suitcaseItems.map((it) => {
+                          const reuseCount = itemOutfitUseCount.get(it.id) ?? 0;
+                          const inActivePreview = previewItemIdSet.has(it.id);
+                          const isPinned = pinnedSet.has(it.id);
+                          return (
+                            <div
+                              key={it.id}
+                              data-testid={`selected-tile-${it.id}`}
+                              style={{
+                                position: 'relative',
+                                width: 54,
+                                height: 54,
+                                borderRadius: 11,
+                                background: '#ffffff',
+                                border: inActivePreview
+                                  ? '2px solid var(--accent)'
+                                  : '1px solid var(--line)',
+                                boxShadow: inActivePreview
+                                  ? '0 0 0 2px var(--accent-soft)'
+                                  : 'none',
+                                padding: 4,
+                                display: 'flex',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                                transition: 'border-color 0.15s ease',
+                              }}
+                            >
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const src = itemImgSrc(it);
+                                  if (src) {
+                                    onZoomImage({
+                                      src,
+                                      title: it.name,
+                                      subtitle: `${it.designer} · ${it.color}`,
+                                    });
+                                  } else {
+                                    onOpenItem(it);
+                                  }
+                                }}
+                                style={{
+                                  width: '100%',
+                                  height: '100%',
+                                  border: 'none',
+                                  background: 'transparent',
+                                  padding: 0,
+                                  cursor: 'zoom-in',
+                                }}
+                                title={`${it.name} (${it.color})${reuseCount > 0 ? ` · worn in ${reuseCount} outfit${reuseCount === 1 ? '' : 's'}` : ''}`}
+                              >
+                                <ItemThumb item={it} />
+                              </button>
+
+                              {reuseCount > 1 && (
+                                <span
+                                  title={`Worn in ${reuseCount} outfits`}
+                                  style={{
+                                    position: 'absolute',
+                                    bottom: 2,
+                                    left: 2,
+                                    padding: '0px 4px',
+                                    borderRadius: 999,
+                                    background: 'var(--accent-soft)',
+                                    color: 'var(--accent)',
+                                    fontSize: 9,
+                                    fontFamily: 'var(--font-mono)',
+                                    fontWeight: 700,
+                                    lineHeight: '14px',
+                                  }}
+                                >
+                                  ×{reuseCount}
+                                </span>
+                              )}
+
+                              {isPinned && (
+                                <span
+                                  title="Pinned must-pack item"
+                                  style={{
+                                    position: 'absolute',
+                                    top: 2,
+                                    left: 2,
+                                    width: 14,
+                                    height: 14,
+                                    borderRadius: '50%',
+                                    background: 'var(--accent)',
+                                    color: '#ffffff',
+                                    display: 'inline-flex',
+                                    alignItems: 'center',
+                                    justifyContent: 'center',
+                                  }}
+                                >
+                                  <Pin size={8} />
+                                </span>
+                              )}
+
+                              <button
+                                type="button"
+                                aria-label={`Remove ${it.name} from trip`}
+                                onClick={() => toggleItemInSuitcase(it.id)}
+                                style={{
+                                  position: 'absolute',
+                                  top: 2,
+                                  right: 2,
+                                  width: 16,
+                                  height: 16,
+                                  borderRadius: '50%',
+                                  border: 'none',
+                                  background: 'rgba(32,33,36,0.66)',
+                                  color: '#ffffff',
+                                  display: 'inline-flex',
+                                  alignItems: 'center',
+                                  justifyContent: 'center',
+                                  cursor: 'pointer',
+                                  padding: 0,
+                                }}
+                              >
+                                <X size={9} />
+                              </button>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    {/* --------------------------------------------------------
+                        SUBSECTION A: DAY-BY-DAY MULTI-OUTFIT + INLINE AVATAR TRY-ON
+                       -------------------------------------------------------- */}
+                    <div className="trip-planner-split">
+                      {/* LEFT COLUMN: DAY-BY-DAY ITINERARY */}
+                      <div style={{ minWidth: 0, display: 'grid', gap: 14 }}>
+                        <div
+                          style={{
+                            display: 'flex',
+                            flexWrap: 'wrap',
+                            alignItems: 'center',
+                            justifyContent: 'space-between',
+                            gap: 10,
+                          }}
+                        >
+                          <div>
+                            <h3
+                              style={{
+                                fontFamily: 'var(--font-display)',
+                                fontSize: 18,
+                                fontWeight: 500,
+                                margin: 0,
+                              }}
+                            >
+                              Day-by-Day Outfits ({filledOutfitsCount}{' '}
+                              {filledOutfitsCount === 1 ? 'outfit' : 'outfits'} across {tripDays}{' '}
+                              {tripDays === 1 ? 'day' : 'days'})
+                            </h3>
+                            <p style={{ margin: '2px 0 0', fontSize: 12.5, color: 'var(--ink-2)' }}>
+                              Add multiple outfits to any day (e.g., daytime swim + evening formal) and tap <strong>Try On</strong> to preview on your avatar right here.
+                            </p>
+                          </div>
+
+                          {permutations.length > 1 && (
+                            <button
+                              type="button"
+                              className="btn btn--sm"
+                              onClick={handleShuffleDailyPlan}
+                              title="Shuffle daily looks using only your currently packed suitcase items"
+                            >
+                              <Shuffle size={13} />
+                              <span>Remix Plan</span>
+                            </button>
+                          )}
+                        </div>
+
+                        {Array.from({ length: tripDays }, (_, idx) => idx + 1).map((dayNum) => {
+                          const dayOutfits = outfitsByDay.get(dayNum) ?? [];
+                          const dayFx = activeTrip.forecast?.[dayNum - 1];
+                          const isAddingHere = addingOutfitForDay === dayNum;
+                          const hi = dayFx ? convertTempForOwner(dayFx.highC, owner) : null;
+                          const lo = dayFx ? convertTempForOwner(dayFx.lowC, owner) : null;
 
                           return (
                             <div
-                              key={slot.id}
+                              key={dayNum}
+                              data-testid={`trip-day-card-${dayNum}`}
                               style={{
                                 borderRadius: 18,
-                                border: isPicking
-                                  ? '2px solid var(--accent)'
-                                  : '1px solid var(--line)',
+                                border: '1px solid var(--line)',
                                 background: 'var(--bg)',
                                 padding: 14,
-                                display: 'flex',
-                                flexDirection: 'column',
+                                display: 'grid',
                                 gap: 10,
                               }}
                             >
-                              {/* Outfit Card Header */}
+                              {/* Day Header */}
                               <div
                                 style={{
                                   display: 'flex',
-                                  alignItems: 'flex-start',
+                                  flexWrap: 'wrap',
+                                  alignItems: 'center',
                                   justifyContent: 'space-between',
                                   gap: 8,
                                 }}
                               >
-                                <div style={{ flex: 1, minWidth: 0 }}>
-                                  <input
-                                    type="text"
-                                    value={slot.label}
-                                    aria-label={`Outfit ${idx + 1} name`}
-                                    onChange={(e) => handleRenameOutfitSlot(idx, e.target.value)}
+                                <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
+                                  <span
                                     style={{
                                       fontFamily: 'var(--font-display)',
-                                      fontSize: 15,
+                                      fontSize: 16,
                                       fontWeight: 600,
                                       color: 'var(--ink)',
-                                      background: 'transparent',
-                                      border: 'none',
-                                      padding: '2px 4px',
-                                      borderRadius: 6,
-                                      width: '100%',
                                     }}
-                                  />
-                                  {slot.note && (
-                                    <div
+                                  >
+                                    Day {dayNum}
+                                  </span>
+                                  {dayFx && (
+                                    <span
                                       style={{
-                                        fontSize: 11.5,
+                                        display: 'inline-flex',
+                                        alignItems: 'center',
+                                        gap: 5,
+                                        fontSize: 12,
                                         color: 'var(--ink-2)',
-                                        paddingLeft: 4,
-                                        marginTop: 1,
+                                        padding: '2px 8px',
+                                        borderRadius: 999,
+                                        background: 'var(--surface)',
+                                        border: '1px solid var(--line)',
                                       }}
                                     >
-                                      {slot.note}
-                                    </div>
+                                      {renderWeatherIcon(dayFx.condition)}
+                                      <span>{formatShortForecastDay(dayFx.date)}</span>
+                                      <span style={{ fontFamily: 'var(--font-mono)', fontWeight: 600, color: 'var(--ink)' }}>
+                                        {hi}°/{lo}°{unit.replace('°', '')}
+                                      </span>
+                                    </span>
                                   )}
-                                </div>
-
-                                <div
-                                  style={{
-                                    display: 'flex',
-                                    alignItems: 'center',
-                                    gap: 5,
-                                    flexShrink: 0,
-                                  }}
-                                >
-                                  {permutations.length > 1 && (
-                                    <button
-                                      type="button"
-                                      className="btn btn--sm"
-                                      onClick={() => handleCycleSingleDayOutfit(idx)}
-                                      title="Swap to another mix-and-match combination from your suitcase"
-                                      style={{ padding: '0 8px', height: 30 }}
-                                    >
-                                      <RefreshCw size={12} />
-                                      <span>Swap</span>
-                                    </button>
-                                  )}
-                                  <button
-                                    type="button"
-                                    className={`btn btn--sm ${isPicking ? 'btn--primary' : ''}`}
-                                    onClick={() =>
-                                      setPickingForOutfitIdx(isPicking ? null : idx)
-                                    }
-                                    style={{ padding: '0 9px', height: 30 }}
+                                  <span
+                                    style={{
+                                      fontSize: 11.5,
+                                      fontFamily: 'var(--font-mono)',
+                                      color: 'var(--ink-2)',
+                                    }}
                                   >
-                                    {isPicking ? <Check size={12} /> : <Plus size={12} />}
-                                    <span>{isPicking ? 'Done' : 'Edit'}</span>
-                                  </button>
-                                  {slotItems.length > 0 && onTryOnOutfit && (
-                                    <button
-                                      type="button"
-                                      className="btn btn--sm"
-                                      onClick={() =>
-                                        onTryOnOutfit(slotItems.map((x) => x.id))
-                                      }
-                                      title="Open in Outfit Builder"
-                                      style={{ padding: '0 9px', height: 30 }}
-                                    >
-                                      <span>Try On</span>
-                                      <ArrowRight size={12} />
-                                    </button>
-                                  )}
+                                    {dayOutfits.length}{' '}
+                                    {dayOutfits.length === 1 ? 'outfit' : 'outfits'}
+                                  </span>
                                 </div>
-                              </div>
 
-                              {/* Outfit Visual Flat-Lay Strip */}
-                              {slotItems.length === 0 ? (
                                 <button
                                   type="button"
-                                  onClick={() => setPickingForOutfitIdx(idx)}
+                                  className={`btn btn--sm ${isAddingHere ? 'btn--primary' : ''}`}
+                                  data-testid={`add-outfit-day-${dayNum}`}
+                                  onClick={() =>
+                                    setAddingOutfitForDay(isAddingHere ? null : dayNum)
+                                  }
+                                  style={{ height: 29, padding: '0 10px', fontSize: 12 }}
+                                >
+                                  <Plus size={12} />
+                                  <span>Add Outfit</span>
+                                </button>
+                              </div>
+
+                              {/* Inline Category Picker when adding another outfit to this day */}
+                              {isAddingHere && (
+                                <div
+                                  data-testid={`add-outfit-picker-day-${dayNum}`}
                                   style={{
-                                    padding: '18px 12px',
+                                    padding: '10px 12px',
+                                    borderRadius: 12,
+                                    background: 'var(--surface)',
+                                    border: '1.5px solid var(--accent)',
+                                    display: 'flex',
+                                    flexWrap: 'wrap',
+                                    alignItems: 'center',
+                                    gap: 6,
+                                  }}
+                                >
+                                  <span style={{ fontSize: 11.5, fontWeight: 600, color: 'var(--ink-2)', marginRight: 4 }}>
+                                    Pick outfit type for Day {dayNum}:
+                                  </span>
+                                  {TRIP_OUTFIT_CATEGORY_DEFS.map((cat) => (
+                                    <button
+                                      key={cat.id}
+                                      type="button"
+                                      onClick={() => handleAddOutfitToDay(dayNum, cat.id)}
+                                      style={{
+                                        height: 28,
+                                        padding: '0 10px',
+                                        borderRadius: 999,
+                                        border: `1px solid ${cat.accentBorder}`,
+                                        background: cat.accentBg,
+                                        color: cat.accentText,
+                                        fontSize: 12,
+                                        fontWeight: 600,
+                                        cursor: 'pointer',
+                                      }}
+                                    >
+                                      + {cat.label}
+                                    </button>
+                                  ))}
+                                  <button
+                                    type="button"
+                                    onClick={() => handleAddOutfitToDay(dayNum)}
+                                    style={{
+                                      height: 28,
+                                      padding: '0 10px',
+                                      borderRadius: 999,
+                                      border: '1px solid var(--line-strong)',
+                                      background: 'var(--bg)',
+                                      color: 'var(--ink-2)',
+                                      fontSize: 12,
+                                      fontWeight: 500,
+                                      cursor: 'pointer',
+                                    }}
+                                  >
+                                    + Empty Slot
+                                  </button>
+                                </div>
+                              )}
+
+                              {/* Outfits inside Day K */}
+                              {dayOutfits.length === 0 ? (
+                                <button
+                                  type="button"
+                                  onClick={() => setAddingOutfitForDay(dayNum)}
+                                  style={{
+                                    padding: '14px 12px',
                                     borderRadius: 12,
                                     border: '1px dashed var(--line-strong)',
                                     background: 'var(--surface)',
@@ -2087,104 +2839,455 @@ export const PackingTripsView: React.FC<PackingTripsViewProps> = ({
                                     textAlign: 'center',
                                   }}
                                 >
-                                  + Assign items or click &ldquo;Fill In the Rest&rdquo; above
+                                  + Add an outfit for Day {dayNum}
                                 </button>
                               ) : (
-                                <div
-                                  style={{
-                                    display: 'flex',
-                                    flexWrap: 'wrap',
-                                    gap: 8,
-                                  }}
-                                >
-                                  {slotItems.map((it) => {
-                                    const reuseCount = itemOutfitUseCount.get(it.id) ?? 1;
+                                <div style={{ display: 'grid', gap: 10 }}>
+                                  {dayOutfits.map((slot) => {
+                                    const slotItems = slot.itemIds
+                                      .map((id) => itemsById.get(id))
+                                      .filter((x): x is ClosetItem => Boolean(x));
+                                    const isPicking = editingOutfitId === slot.id;
+                                    const isPreviewed = activePreviewOutfit?.id === slot.id;
+                                    const catDef = slot.category
+                                      ? getTripOutfitCategoryDef(slot.category)
+                                      : null;
+
                                     return (
                                       <div
-                                        key={it.id}
+                                        key={slot.id}
+                                        data-testid={`day-outfit-card-${slot.id}`}
                                         style={{
-                                          position: 'relative',
-                                          width: 64,
-                                          height: 64,
-                                          borderRadius: 12,
-                                          background: '#ffffff',
-                                          border: '1px solid var(--line)',
-                                          padding: 5,
+                                          borderRadius: 14,
+                                          border: isPicking
+                                            ? '2px solid var(--accent)'
+                                            : isPreviewed
+                                              ? '1.5px solid var(--accent)'
+                                              : '1px solid var(--line)',
+                                          background: 'var(--surface)',
+                                          padding: 12,
                                           display: 'flex',
-                                          alignItems: 'center',
-                                          justifyContent: 'center',
+                                          flexDirection: 'column',
+                                          gap: 10,
                                         }}
                                       >
-                                        <button
-                                          type="button"
-                                          onClick={() => {
-                                            const src = itemImgSrc(it);
-                                            if (src) {
-                                              onZoomImage({
-                                                src,
-                                                title: it.name,
-                                                subtitle: `${it.designer} · ${it.color}`,
-                                              });
-                                            } else {
-                                              onOpenItem(it);
-                                            }
-                                          }}
+                                        {/* Outfit Row Header */}
+                                        <div
                                           style={{
-                                            width: '100%',
-                                            height: '100%',
-                                            border: 'none',
-                                            background: 'transparent',
-                                            padding: 0,
-                                            cursor: 'zoom-in',
+                                            display: 'flex',
+                                            flexWrap: 'wrap',
+                                            alignItems: 'center',
+                                            justifyContent: 'space-between',
+                                            gap: 8,
                                           }}
-                                          title={`${it.name} (click to zoom)`}
                                         >
-                                          <ItemThumb item={it} />
-                                        </button>
-
-                                        {reuseCount > 1 && (
-                                          <span
-                                            title={`Reused in ${reuseCount} outfits (packed once)`}
+                                          <div
                                             style={{
-                                              position: 'absolute',
-                                              top: 4,
-                                              left: 4,
-                                              padding: '1px 5px',
-                                              borderRadius: 999,
-                                              background: 'var(--accent-soft)',
-                                              color: 'var(--accent)',
-                                              fontSize: 9.5,
-                                              fontFamily: 'var(--font-mono)',
-                                              fontWeight: 700,
+                                              display: 'flex',
+                                              alignItems: 'center',
+                                              gap: 6,
+                                              flex: '1 1 160px',
+                                              minWidth: 0,
                                             }}
                                           >
-                                            ×{reuseCount}
-                                          </span>
+                                            <button
+                                              type="button"
+                                              onClick={() => handleCycleOutfitCategory(slot.id)}
+                                              title="Click to change formality/activity tag"
+                                              style={{
+                                                flexShrink: 0,
+                                                padding: '2px 8px',
+                                                borderRadius: 999,
+                                                border: catDef
+                                                  ? `1px solid ${catDef.accentBorder}`
+                                                  : '1px solid var(--line-strong)',
+                                                background: catDef
+                                                  ? catDef.accentBg
+                                                  : 'var(--bg)',
+                                                color: catDef
+                                                  ? catDef.accentText
+                                                  : 'var(--ink-2)',
+                                                fontSize: 11,
+                                                fontWeight: 700,
+                                                cursor: 'pointer',
+                                              }}
+                                            >
+                                              {catDef ? catDef.shortLabel : 'Tag'}
+                                            </button>
+
+                                            <input
+                                              type="text"
+                                              value={slot.label}
+                                              aria-label={`Outfit ${slot.label} name`}
+                                              onChange={(e) =>
+                                                handleRenameOutfitSlot(slot.id, e.target.value)
+                                              }
+                                              style={{
+                                                fontFamily: 'var(--font-display)',
+                                                fontSize: 14,
+                                                fontWeight: 600,
+                                                color: 'var(--ink)',
+                                                background: 'transparent',
+                                                border: 'none',
+                                                padding: '2px 4px',
+                                                borderRadius: 6,
+                                                width: '100%',
+                                                minWidth: 0,
+                                              }}
+                                            />
+                                          </div>
+
+                                          <div
+                                            style={{
+                                              display: 'flex',
+                                              alignItems: 'center',
+                                              gap: 5,
+                                              flexShrink: 0,
+                                            }}
+                                          >
+                                            {slotItems.length > 0 && (
+                                              <button
+                                                type="button"
+                                                className={`btn btn--sm ${isPreviewed ? 'btn--primary' : ''}`}
+                                                onClick={() =>
+                                                  handlePreviewOutfitInline(slot.id, true)
+                                                }
+                                                title="Try this outfit on your avatar right here"
+                                                style={{ padding: '0 9px', height: 28, fontSize: 12 }}
+                                              >
+                                                <User size={12} />
+                                                <span>{isPreviewed ? 'Trying On' : 'Try On'}</span>
+                                              </button>
+                                            )}
+                                            {(permutations.length > 1 || slot.category === 'swim') && (
+                                              <button
+                                                type="button"
+                                                className="btn btn--sm"
+                                                onClick={() => handleCycleSingleOutfit(slot.id)}
+                                                title="Swap to another combination"
+                                                style={{ padding: '0 8px', height: 28, fontSize: 12 }}
+                                              >
+                                                <RefreshCw size={11} />
+                                                <span>Swap</span>
+                                              </button>
+                                            )}
+                                            <button
+                                              type="button"
+                                              className={`btn btn--sm ${isPicking ? 'btn--primary' : ''}`}
+                                              onClick={() =>
+                                                setEditingOutfitId(isPicking ? null : slot.id)
+                                              }
+                                              style={{ padding: '0 8px', height: 28, fontSize: 12 }}
+                                            >
+                                              {isPicking ? <Check size={11} /> : <Plus size={11} />}
+                                              <span>{isPicking ? 'Done' : 'Edit'}</span>
+                                            </button>
+                                            {outfitSlots.length > 1 && (
+                                              <button
+                                                type="button"
+                                                aria-label={`Remove ${slot.label}`}
+                                                onClick={() => handleRemoveOutfitById(slot.id)}
+                                                title="Remove this outfit from day"
+                                                style={{
+                                                  width: 26,
+                                                  height: 28,
+                                                  borderRadius: 8,
+                                                  border: '1px solid var(--line)',
+                                                  background: 'transparent',
+                                                  color: 'var(--ink-2)',
+                                                  display: 'inline-flex',
+                                                  alignItems: 'center',
+                                                  justifyContent: 'center',
+                                                  cursor: 'pointer',
+                                                  padding: 0,
+                                                }}
+                                              >
+                                                <X size={12} />
+                                              </button>
+                                            )}
+                                          </div>
+                                        </div>
+
+                                        {/* Outfit Piece Tiles */}
+                                        {slotItems.length === 0 ? (
+                                          <button
+                                            type="button"
+                                            onClick={() => setEditingOutfitId(slot.id)}
+                                            style={{
+                                              padding: '12px 10px',
+                                              borderRadius: 10,
+                                              border: '1px dashed var(--line-strong)',
+                                              background: 'var(--bg)',
+                                              color: 'var(--ink-2)',
+                                              fontSize: 12,
+                                              cursor: 'pointer',
+                                              textAlign: 'center',
+                                            }}
+                                          >
+                                            + Click Edit to pick pieces for this outfit
+                                          </button>
+                                        ) : (
+                                          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 7 }}>
+                                            {slotItems.map((it) => {
+                                              const reuseCount = itemOutfitUseCount.get(it.id) ?? 1;
+                                              return (
+                                                <div
+                                                  key={it.id}
+                                                  style={{
+                                                    position: 'relative',
+                                                    width: 58,
+                                                    height: 58,
+                                                    borderRadius: 11,
+                                                    background: '#ffffff',
+                                                    border: '1px solid var(--line)',
+                                                    padding: 4,
+                                                    display: 'flex',
+                                                    alignItems: 'center',
+                                                    justifyContent: 'center',
+                                                  }}
+                                                >
+                                                  <button
+                                                    type="button"
+                                                    onClick={() => {
+                                                      const src = itemImgSrc(it);
+                                                      if (src) {
+                                                        onZoomImage({
+                                                          src,
+                                                          title: it.name,
+                                                          subtitle: `${it.designer} · ${it.color}`,
+                                                        });
+                                                      } else {
+                                                        onOpenItem(it);
+                                                      }
+                                                    }}
+                                                    style={{
+                                                      width: '100%',
+                                                      height: '100%',
+                                                      border: 'none',
+                                                      background: 'transparent',
+                                                      padding: 0,
+                                                      cursor: 'zoom-in',
+                                                    }}
+                                                    title={`${it.name} (click to zoom)`}
+                                                  >
+                                                    <ItemThumb item={it} />
+                                                  </button>
+
+                                                  {reuseCount > 1 && (
+                                                    <span
+                                                      title={`Reused in ${reuseCount} outfits`}
+                                                      style={{
+                                                        position: 'absolute',
+                                                        top: 3,
+                                                        left: 3,
+                                                        padding: '0px 4px',
+                                                        borderRadius: 999,
+                                                        background: 'var(--accent-soft)',
+                                                        color: 'var(--accent)',
+                                                        fontSize: 9,
+                                                        fontFamily: 'var(--font-mono)',
+                                                        fontWeight: 700,
+                                                      }}
+                                                    >
+                                                      ×{reuseCount}
+                                                    </span>
+                                                  )}
+
+                                                  <button
+                                                    type="button"
+                                                    aria-label={`Remove ${it.name} from ${slot.label}`}
+                                                    onClick={() =>
+                                                      toggleItemInOutfitSlot(slot.id, it.id)
+                                                    }
+                                                    style={{
+                                                      position: 'absolute',
+                                                      top: 2,
+                                                      right: 2,
+                                                      width: 16,
+                                                      height: 16,
+                                                      borderRadius: '50%',
+                                                      border: 'none',
+                                                      background: 'rgba(32,33,36,0.68)',
+                                                      color: '#ffffff',
+                                                      display: 'inline-flex',
+                                                      alignItems: 'center',
+                                                      justifyContent: 'center',
+                                                      cursor: 'pointer',
+                                                      padding: 0,
+                                                    }}
+                                                  >
+                                                    <X size={9} />
+                                                  </button>
+                                                </div>
+                                              );
+                                            })}
+                                          </div>
                                         )}
 
-                                        <button
-                                          type="button"
-                                          aria-label={`Remove ${it.name} from ${slot.label}`}
-                                          onClick={() => toggleItemInOutfitSlot(idx, it.id)}
-                                          style={{
-                                            position: 'absolute',
-                                            top: 3,
-                                            right: 3,
-                                            width: 18,
-                                            height: 18,
-                                            borderRadius: '50%',
-                                            border: 'none',
-                                            background: 'rgba(32,33,36,0.68)',
-                                            color: '#ffffff',
-                                            display: 'inline-flex',
-                                            alignItems: 'center',
-                                            justifyContent: 'center',
-                                            cursor: 'pointer',
-                                            padding: 0,
-                                          }}
-                                        >
-                                          <X size={10} />
-                                        </button>
+                                        {/* Inline Piece Picker Drawer right inside this outfit when editing */}
+                                        {isPicking && editingOutfit && (
+                                          <div
+                                            style={{
+                                              marginTop: 4,
+                                              padding: 12,
+                                              borderRadius: 14,
+                                              border: '1px solid var(--accent)',
+                                              background: 'var(--bg)',
+                                            }}
+                                          >
+                                            <div
+                                              style={{
+                                                display: 'flex',
+                                                flexWrap: 'wrap',
+                                                alignItems: 'center',
+                                                justifyContent: 'space-between',
+                                                gap: 8,
+                                                marginBottom: 10,
+                                              }}
+                                            >
+                                              <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                                                <Layers size={14} style={{ color: 'var(--accent)' }} />
+                                                <strong style={{ fontSize: 13 }}>
+                                                  Edit Pieces · {editingOutfit.label}
+                                                </strong>
+                                              </div>
+                                              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5 }}>
+                                                <button
+                                                  type="button"
+                                                  className={`btn btn--sm ${outfitPickerSource === 'suitcase' ? 'btn--primary' : ''}`}
+                                                  onClick={() => setOutfitPickerSource('suitcase')}
+                                                  style={{ height: 28, fontSize: 11.5 }}
+                                                >
+                                                  Trip ({suitcaseItems.length})
+                                                </button>
+                                                <button
+                                                  type="button"
+                                                  className={`btn btn--sm ${outfitPickerSource === 'closet' ? 'btn--primary' : ''}`}
+                                                  onClick={() => setOutfitPickerSource('closet')}
+                                                  style={{ height: 28, fontSize: 11.5 }}
+                                                >
+                                                  Closet ({activeItems.length})
+                                                </button>
+                                                <button
+                                                  type="button"
+                                                  className="btn btn--sm"
+                                                  onClick={() => setEditingOutfitId(null)}
+                                                  style={{ height: 28, fontSize: 11.5 }}
+                                                >
+                                                  Done
+                                                </button>
+                                              </div>
+                                            </div>
+
+                                            <div style={{ display: 'grid', gap: 8, marginBottom: 10 }}>
+                                              <input
+                                                type="search"
+                                                value={outfitPickerQuery}
+                                                onChange={(e) => setOutfitPickerQuery(e.target.value)}
+                                                placeholder="Search piece to add or remove…"
+                                                style={{
+                                                  width: '100%',
+                                                  maxWidth: 320,
+                                                  height: 32,
+                                                  padding: '0 12px',
+                                                  borderRadius: 999,
+                                                  border: '1px solid var(--line-strong)',
+                                                  background: 'var(--surface)',
+                                                  color: 'var(--ink)',
+                                                  fontSize: 12,
+                                                }}
+                                              />
+                                              <UnifiedFilterBar
+                                                items={outfitPickerBase}
+                                                palette={palette}
+                                                filters={outfitPickerFilters}
+                                                onChange={setOutfitPickerFilters}
+                                              />
+                                            </div>
+
+                                            <div
+                                              style={{
+                                                display: 'grid',
+                                                gridTemplateColumns:
+                                                  'repeat(auto-fill, minmax(min(100%, 104px), 1fr))',
+                                                gap: 7,
+                                                maxHeight: 260,
+                                                overflowY: 'auto',
+                                                paddingRight: 4,
+                                              }}
+                                            >
+                                              {outfitPickerPool.slice(0, 60).map((cand) => {
+                                                const inThisOutfit = editingOutfit.itemIds.includes(
+                                                  cand.id,
+                                                );
+                                                const totalUses =
+                                                  itemOutfitUseCount.get(cand.id) ?? 0;
+                                                return (
+                                                  <button
+                                                    key={cand.id}
+                                                    type="button"
+                                                    onClick={() =>
+                                                      toggleItemInOutfitSlot(slot.id, cand.id)
+                                                    }
+                                                    style={{
+                                                      textAlign: 'left',
+                                                      padding: 6,
+                                                      borderRadius: 10,
+                                                      border: inThisOutfit
+                                                        ? '2px solid var(--accent)'
+                                                        : '1px solid var(--line)',
+                                                      background: inThisOutfit
+                                                        ? 'var(--accent-soft)'
+                                                        : 'var(--surface)',
+                                                      cursor: 'pointer',
+                                                      display: 'flex',
+                                                      flexDirection: 'column',
+                                                      gap: 4,
+                                                    }}
+                                                  >
+                                                    <div
+                                                      style={{
+                                                        width: '100%',
+                                                        aspectRatio: '1 / 1',
+                                                        borderRadius: 7,
+                                                        background: '#ffffff',
+                                                        padding: 3,
+                                                        display: 'flex',
+                                                        alignItems: 'center',
+                                                        justifyContent: 'center',
+                                                      }}
+                                                    >
+                                                      <ItemThumb item={cand} />
+                                                    </div>
+                                                    <div
+                                                      style={{
+                                                        fontSize: 10.5,
+                                                        fontWeight: 600,
+                                                        color: 'var(--ink)',
+                                                        overflow: 'hidden',
+                                                        textOverflow: 'ellipsis',
+                                                        whiteSpace: 'nowrap',
+                                                      }}
+                                                    >
+                                                      {cand.name}
+                                                    </div>
+                                                    {totalUses > 0 && (
+                                                      <span
+                                                        style={{
+                                                          fontSize: 9.5,
+                                                          color: 'var(--accent)',
+                                                        }}
+                                                      >
+                                                        In {totalUses}{' '}
+                                                        {totalUses === 1 ? 'outfit' : 'outfits'}
+                                                      </span>
+                                                    )}
+                                                  </button>
+                                                );
+                                              })}
+                                            </div>
+                                          </div>
+                                        )}
                                       </div>
                                     );
                                   })}
@@ -2195,175 +3298,27 @@ export const PackingTripsView: React.FC<PackingTripsViewProps> = ({
                         })}
                       </div>
 
-                      {/* Inline Piece Picker Drawer when editing a specific day's outfit */}
-                      {pickingForOutfitIdx !== null && outfitSlots[pickingForOutfitIdx] && (
-                        <div
-                          style={{
-                            marginTop: 16,
-                            padding: 16,
-                            borderRadius: 18,
-                            border: '1.5px solid var(--accent)',
-                            background: 'var(--surface)',
-                            boxShadow: 'var(--shadow-2)',
+                      {/* RIGHT COLUMN: STICKY INLINE AVATAR TRY-ON STUDIO */}
+                      <div className="trip-tryon-sticky">
+                        <TripInlineTryOnCard
+                          owner={owner}
+                          itemsById={itemsById}
+                          outfits={tryOnCandidateOutfits}
+                          selectedOutfitId={activePreviewOutfit?.id ?? null}
+                          onSelectOutfitId={(oid) => {
+                            setPreviewOutfitId(oid);
                           }}
-                        >
-                          <div
-                            style={{
-                              display: 'flex',
-                              flexWrap: 'wrap',
-                              alignItems: 'center',
-                              justifyContent: 'space-between',
-                              gap: 10,
-                              marginBottom: 12,
-                            }}
-                          >
-                            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                              <Layers size={16} style={{ color: 'var(--accent)' }} />
-                              <strong style={{ fontSize: 14 }}>
-                                Edit Pieces for {outfitSlots[pickingForOutfitIdx].label}
-                              </strong>
-                            </div>
-
-                            <div
-                              style={{
-                                display: 'flex',
-                                flexWrap: 'wrap',
-                                alignItems: 'center',
-                                gap: 6,
-                              }}
-                            >
-                              <button
-                                type="button"
-                                className={`btn btn--sm ${outfitPickerSource === 'suitcase' ? 'btn--primary' : ''}`}
-                                onClick={() => setOutfitPickerSource('suitcase')}
-                              >
-                                Packed Suitcase ({suitcaseItems.length})
-                              </button>
-                              <button
-                                type="button"
-                                className={`btn btn--sm ${outfitPickerSource === 'closet' ? 'btn--primary' : ''}`}
-                                onClick={() => setOutfitPickerSource('closet')}
-                              >
-                                Full Closet ({activeItems.length})
-                              </button>
-                              <button
-                                type="button"
-                                className="btn btn--sm"
-                                onClick={() => setPickingForOutfitIdx(null)}
-                              >
-                                Done
-                              </button>
-                            </div>
-                          </div>
-
-                          <div
-                            style={{
-                              display: 'grid',
-                              gap: 10,
-                              marginBottom: 12,
-                            }}
-                          >
-                            <input
-                              type="search"
-                              value={outfitPickerQuery}
-                              onChange={(e) => setOutfitPickerQuery(e.target.value)}
-                              placeholder="Search piece to add or toggle…"
-                              style={{
-                                width: '100%',
-                                maxWidth: 340,
-                                height: 34,
-                                padding: '0 12px',
-                                borderRadius: 999,
-                                border: '1px solid var(--line-strong)',
-                                background: 'var(--bg)',
-                                color: 'var(--ink)',
-                                fontSize: 12.5,
-                              }}
-                            />
-                            <UnifiedFilterBar
-                              items={outfitPickerBase}
-                              palette={palette}
-                              filters={outfitPickerFilters}
-                              onChange={setOutfitPickerFilters}
-                            />
-                          </div>
-
-                          <div
-                            style={{
-                              display: 'grid',
-                              gridTemplateColumns:
-                                'repeat(auto-fill, minmax(min(100%, 116px), 1fr))',
-                              gap: 8,
-                              maxHeight: 300,
-                              overflowY: 'auto',
-                              paddingRight: 4,
-                            }}
-                          >
-                            {outfitPickerPool.slice(0, 60).map((cand) => {
-                              const inThisOutfit =
-                                outfitSlots[pickingForOutfitIdx].itemIds.includes(cand.id);
-                              const totalUses = itemOutfitUseCount.get(cand.id) ?? 0;
-                              return (
-                                <button
-                                  key={cand.id}
-                                  type="button"
-                                  onClick={() =>
-                                    toggleItemInOutfitSlot(pickingForOutfitIdx, cand.id)
-                                  }
-                                  style={{
-                                    textAlign: 'left',
-                                    padding: 7,
-                                    borderRadius: 12,
-                                    border: inThisOutfit
-                                      ? '2px solid var(--accent)'
-                                      : '1px solid var(--line)',
-                                    background: inThisOutfit
-                                      ? 'var(--accent-soft)'
-                                      : 'var(--bg)',
-                                    cursor: 'pointer',
-                                    display: 'flex',
-                                    flexDirection: 'column',
-                                    gap: 4,
-                                    position: 'relative',
-                                  }}
-                                >
-                                  <div
-                                    style={{
-                                      width: '100%',
-                                      aspectRatio: '1 / 1',
-                                      borderRadius: 8,
-                                      background: '#ffffff',
-                                      padding: 4,
-                                      display: 'flex',
-                                      alignItems: 'center',
-                                      justifyContent: 'center',
-                                    }}
-                                  >
-                                    <ItemThumb item={cand} />
-                                  </div>
-                                  <div
-                                    style={{
-                                      fontSize: 11,
-                                      fontWeight: 600,
-                                      color: 'var(--ink)',
-                                      overflow: 'hidden',
-                                      textOverflow: 'ellipsis',
-                                      whiteSpace: 'nowrap',
-                                    }}
-                                  >
-                                    {cand.name}
-                                  </div>
-                                  {totalUses > 0 && (
-                                    <span style={{ fontSize: 10, color: 'var(--accent)' }}>
-                                      In {totalUses} {totalUses === 1 ? 'outfit' : 'outfits'}
-                                    </span>
-                                  )}
-                                </button>
-                              );
-                            })}
-                          </div>
-                        </div>
-                      )}
+                          renderTriggerToken={renderTriggerToken}
+                          glassesOn={glassesOn}
+                          ponytailOn={ponytailOn}
+                          onToggleGlasses={onToggleGlasses}
+                          onTogglePonytail={onTogglePonytail}
+                          onOpenItem={onOpenItem}
+                          onZoomImage={onZoomImage}
+                          onOpenInOutfitBuilder={onTryOnOutfit}
+                          cardRef={tryOnCardRef}
+                        />
+                      </div>
                     </div>
 
                     {/* --------------------------------------------------------
@@ -2679,7 +3634,7 @@ export const PackingTripsView: React.FC<PackingTripsViewProps> = ({
                                       onChange={(e) => {
                                         const val = e.target.value;
                                         if (val !== '') {
-                                          handleAssignPermutationToDay(perm, Number(val));
+                                          handleAssignPermutationToOutfit(perm, val);
                                         }
                                       }}
                                       style={{
@@ -2697,23 +3652,34 @@ export const PackingTripsView: React.FC<PackingTripsViewProps> = ({
                                       }}
                                     >
                                       <option value="">Use for Day…</option>
-                                      {outfitSlots.map((sl, dIdx) => (
-                                        <option key={sl.id} value={dIdx}>
-                                          {sl.label}
-                                        </option>
-                                      ))}
+                                      <optgroup label="Replace existing outfit">
+                                        {outfitSlots.map((sl) => (
+                                          <option key={sl.id} value={sl.id}>
+                                            {sl.label}
+                                          </option>
+                                        ))}
+                                      </optgroup>
+                                      <optgroup label="Add as extra outfit on day">
+                                        {Array.from({ length: tripDays }, (_, idx) => idx + 1).map(
+                                          (dNum) => (
+                                            <option key={`add-day-${dNum}`} value={`add-day-${dNum}`}>
+                                              + Add to Day {dNum}
+                                            </option>
+                                          ),
+                                        )}
+                                      </optgroup>
                                     </select>
 
-                                    {onTryOnOutfit && (
-                                      <button
-                                        type="button"
-                                        className="btn btn--sm"
-                                        onClick={() => onTryOnOutfit(perm.itemIds)}
-                                        style={{ height: 30, padding: '0 10px', flexShrink: 0 }}
-                                      >
-                                        <span>Try On</span>
-                                      </button>
-                                    )}
+                                    <button
+                                      type="button"
+                                      className="btn btn--sm"
+                                      onClick={() => handlePreviewComboInline(perm)}
+                                      title="Try this combination on your avatar right in this tab"
+                                      style={{ height: 30, padding: '0 10px', flexShrink: 0 }}
+                                    >
+                                      <User size={12} />
+                                      <span>Try On</span>
+                                    </button>
                                   </div>
                                 </div>
                               );
