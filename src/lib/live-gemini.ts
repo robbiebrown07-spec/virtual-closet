@@ -39,7 +39,7 @@ function basePrefix(): string {
 
 export function publicTryOnAssetUrl(relPath: string): string {
   const clean = relPath.startsWith('/') ? relPath.slice(1) : relPath;
-  return `${basePrefix()}${clean}?v=49`;
+  return `${basePrefix()}${clean}?v=51`;
 }
 
 export function getMasterAvatarUrl(
@@ -624,7 +624,7 @@ export async function loadCachedAiTryOn(
   ponytailOn = false,
 ): Promise<string | null> {
   const hairSuffix = owner === 'briar' && ponytailOn ? '|pony:1' : '';
-  const rec = await loadIdbValue<CachedTryOnRecord>(`tryon_v3_${cacheKey}${hairSuffix}`);
+  const rec = await loadIdbValue<CachedTryOnRecord>(`tryon_v4_${cacheKey}${hairSuffix}`);
   if (!rec) return null;
   if (owner === 'robbie' && glassesOn && rec.onUrl) return rec.onUrl;
   return rec.offUrl;
@@ -986,6 +986,18 @@ export async function generateAiVirtualTryOn(params: {
   const hasBottom = Boolean(slots.bottom) || hasDress;
   const hasShoes = Boolean(slots.shoes);
 
+  const selectedItemsForRules = SLOT_ORDER_FOR_SIG.map((sl) =>
+    slots[sl] ? itemsById.get(slots[sl]!) : undefined,
+  ).filter((x): x is ClosetItem => Boolean(x));
+
+  const hasSwimOrShorts = selectedItemsForRules.some((it) => {
+    const txt = `${it.category} ${it.subcategory} ${it.name}`.toLowerCase();
+    return /\b(swim|swimsuit|swimwear|bikini|trunks|bathing\s*suit|board\s*short|shorts)\b/.test(
+      txt,
+    );
+  });
+  const shouldBeBarefoot = !hasShoes && hasSwimOrShorts;
+
   const missingDefaults: string[] = [];
   if (!hasTop && !hasDress) {
     missingDefaults.push('keep the clean neutral grey studio top from Image 1');
@@ -998,7 +1010,13 @@ export async function generateAiVirtualTryOn(params: {
     );
   }
   if (!hasShoes) {
-    missingDefaults.push('keep the neutral footwear from Image 1');
+    if (shouldBeBarefoot) {
+      missingDefaults.push(
+        'BAREFOOT — completely remove all shoes, sneakers, sandals, and socks from Image 1 and render natural bare feet standing cleanly on the pure white studio floor (strictly NO shoes and NO socks)',
+      );
+    } else {
+      missingDefaults.push('keep the neutral footwear from Image 1');
+    }
   }
 
   const ownerRules =
@@ -1006,14 +1024,22 @@ export async function generateAiVirtualTryOn(params: {
       ? `STRICT SIZE, FIT & SHOE RULES FOR ROBBIE (5'11", 175 lbs, 32x32 pants, Medium slim-fit tops):
 1. Keep the EXACT balanced athletic-lean build from Image 1 (5'11", 175 lbs, natural athletic shoulders, chest, and legs—never overly thin/skinny and never bulky), wearing Medium slim-fit tops and 32x32 slim-tailored pants. Keep the whites of his eyes clean bright white.
 2. Pants and jeans sit at a natural slightly lower hip-level waistline and ALWAYS have straight UNCUFFED hems unless 'Rolled Cuff' is explicitly requested above.
-3. Match the exact shoe sole color and thickness from the shoe reference photo/details—NEVER invent thick white rubber bottoms on shoes that do not have them.`
+3. ${
+          shouldBeBarefoot
+            ? 'BAREFOOT REQUIREMENT: Because he is wearing a bathing suit or shorts with no shoes selected, he MUST be completely BAREFOOT (natural bare feet, zero shoes, zero sandals, zero socks — do NOT copy the black shoes from Image 1).'
+            : 'Match the exact shoe sole color and thickness from the shoe reference photo/details—NEVER invent thick white rubber bottoms on shoes that do not have them.'
+        }`
       : `STRICT STYLING & LIKENESS RULES FOR BRIAR:
 1. Keep the EXACT woman from Image 1—identical face, warm joyful smile, ${
           ponytailOn
             ? 'hair brushed smoothly back into a natural ponytail resting softly over her left collarbone (right side of image)'
             : 'sleek near-center part and chest-length medium chestnut-brown wavy hair with smooth outer hair silhouette (zero stray strands)'
         }, and warm sun-kissed slender toned legs matching her arms and face.
-2. Follow every styling directive above faithfully (tuck, open/closed layering, sleeve roll, or scarf knot/drape).`;
+2. ${
+          shouldBeBarefoot
+            ? 'BAREFOOT REQUIREMENT: Because she is wearing a bathing suit or shorts with no shoes selected, she MUST be completely BAREFOOT (natural bare feet, zero shoes, zero sandals, zero socks — do NOT copy the sandals from Image 1).'
+            : 'Follow every styling directive above faithfully (tuck, open/closed layering, sleeve roll, or scarf knot/drape).'
+        }`;
 
   const prompt = `High-resolution full-body head-to-toe e-commerce virtual try-on studio photograph on a pure solid #FFFFFF white background (3:4 portrait aspect ratio).
 Keep the EXACT person, face, hair, skin tone, straight-on standing pose, camera distance, and full head-to-toe framing from Image 1.
@@ -1051,7 +1077,7 @@ Render crisp high-resolution fabric texture, natural collar/lapel/waistband laye
   const locked = await buildFaceLockedPair(normalizedUrl, owner, skipUpperFaceLock, ponytailOn);
 
   const hairSuffix = owner === 'briar' && ponytailOn ? '|pony:1' : '';
-  await saveIdbValue<CachedTryOnRecord>(`tryon_v3_${cacheKey}${hairSuffix}`, {
+  await saveIdbValue<CachedTryOnRecord>(`tryon_v4_${cacheKey}${hairSuffix}`, {
     offUrl: locked.offUrl,
     onUrl: locked.onUrl,
     createdAt: new Date().toISOString(),

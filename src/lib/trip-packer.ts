@@ -1489,7 +1489,6 @@ export function buildSmartTripSuitcase(params: {
       if (n <= 0) return;
       const catDef = getTripOutfitCategoryDef(cat);
       if (cat === 'swim') {
-        const beachShoes = chosenItems.find((it) => isBeachFootwearItem(it)) ?? chosenItems.find((it) => classifyTryOnSlot(it) === 'shoes');
         const shades = chosenItems.find((it) => classifyTryOnSlot(it) === 'eyewear');
         const tee = inferredOwner === 'robbie'
           ? chosenItems.find((it) => classifyTryOnSlot(it) === 'top' && !isDressOrOnePiece(it) && !isSwimwearItem(it))
@@ -1499,13 +1498,12 @@ export function buildSmartTripSuitcase(params: {
           const ids: string[] = [];
           if (sw) ids.push(sw.id);
           if (tee && sw && !isDressOrOnePiece(sw)) ids.push(tee.id);
-          if (beachShoes) ids.push(beachShoes.id);
           if (shades) ids.push(shades.id);
           rawOutfits.push({
             category: 'swim',
             itemIds: Array.from(new Set(ids)),
             title: n > 1 ? `Pool / Beach #${i + 1}` : 'Pool / Beach',
-            note: 'Bathing Suit',
+            note: 'Bathing Suit · Barefoot',
             isEvening: false,
           });
         }
@@ -1726,9 +1724,6 @@ export function buildSingleCategoryOutfit(params: {
       suitcaseItems.find((i) => isSwimwearItem(i) && !avoidItemIds.has(i.id)) ??
       activePool.find((i) => isSwimwearItem(i) && !avoidItemIds.has(i.id)) ??
       activePool.find((i) => isSwimwearItem(i));
-    const shoe =
-      suitcaseItems.find((i) => isBeachFootwearItem(i)) ??
-      activePool.find((i) => isBeachFootwearItem(i));
     const shades =
       suitcaseItems.find((i) => classifyTryOnSlot(i) === 'eyewear') ??
       activePool.find((i) => classifyTryOnSlot(i) === 'eyewear');
@@ -1738,7 +1733,6 @@ export function buildSingleCategoryOutfit(params: {
       const tee = suitcaseItems.find((i) => classifyTryOnSlot(i) === 'top' && !isDressOrOnePiece(i) && !isSwimwearItem(i));
       if (tee) out.push(tee.id);
     }
-    if (shoe) out.push(shoe.id);
     if (shades) out.push(shades.id);
     return Array.from(new Set(out));
   }
