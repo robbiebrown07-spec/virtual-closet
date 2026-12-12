@@ -1834,5 +1834,42 @@ Show ONLY a ${meta.designer && meta.designer !== 'Unknown' ? meta.designer + ' '
   };
 }
 
+export async function extractPackingListFromImage(file: File): Promise<string> {
+  const objUrl = URL.createObjectURL(file);
+  try {
+    const imgPart = await urlToInlineImagePart(objUrl, 1400, 0.9);
+    if (!imgPart) {
+      throw new Error('Could not read the uploaded packing list image.');
+    }
+    const { parts } = await invokeGemini({
+      models: TEXT_MODELS_ORDERED,
+      parts: [
+        imgPart,
+        {
+          text: `Read every item from this packing list screenshot or photo.
+Return ONLY a clean plain-text list with one item per line, preserving any quantities (for example: "Polos x3", "Shorts x5", "Vivaia sneakers", "Light sweater").
+Do NOT include markdown bullets, checkboxes, numbering, or extra commentary.`,
+        },
+      ],
+      generationConfig: {
+        temperature: 0.1,
+      },
+    });
+    const text = parts
+      .map((p) => p.text ?? '')
+      .join('\n')
+      .replace(/```[a-z]*\n?/gi, '')
+      .replace(/```/g, '')
+      .trim();
+    if (!text) {
+      throw new Error('No packing list items were found in that image.');
+    }
+    return text;
+  } finally {
+    URL.revokeObjectURL(objUrl);
+  }
+}
+
 export type { ClothingCategory, ClothingPattern };
+
 

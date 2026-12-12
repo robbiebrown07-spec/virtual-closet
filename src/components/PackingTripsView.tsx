@@ -1,5 +1,6 @@
 import React, { useMemo, useRef, useState } from 'react';
 import {
+  ArrowLeftRight,
   Briefcase,
   Check,
   Clipboard,
@@ -7,7 +8,9 @@ import {
   CloudRain,
   CloudSnow,
   CloudSun,
+  FileText,
   Layers,
+  Loader2,
   MapPin,
   Maximize2,
   Minus,
@@ -19,11 +22,18 @@ import {
   Sparkles,
   Sun,
   Trash2,
+  Upload,
   User,
   X,
 } from 'lucide-react';
 import type { ClosetItem, ClothingCategory, OwnerId } from '../types';
 import type { OwnerColorPalette } from '../lib/best-colors';
+import { extractPackingListFromImage } from '../lib/live-gemini';
+import {
+  buildSuitcaseFromPackingList,
+  getSameTypeSwapCandidates,
+  parsePackingListText,
+} from '../lib/packing-list-import';
 import type {
   PackingTrip,
   TripClimateChoice,
@@ -225,6 +235,16 @@ export const PackingTripsView: React.FC<PackingTripsViewProps> = ({
   const [addingOutfitForDay, setAddingOutfitForDay] = useState<number | null>(null);
   const tryOnCardRef = useRef<HTMLDivElement | null>(null);
   const nextOutfitSeqRef = useRef<number>(1);
+  const importFileRef = useRef<HTMLInputElement | null>(null);
+
+  const [importListOpen, setImportListOpen] = useState<boolean>(false);
+  const [importTripName, setImportTripName] = useState<string>('');
+  const [importDays, setImportDays] = useState<number>(7);
+  const [importListText, setImportListText] = useState<string>('');
+  const [importOcrLoading, setImportOcrLoading] = useState<boolean>(false);
+  const [importOcrError, setImportOcrError] = useState<string | null>(null);
+
+  const [swappingItemId, setSwappingItemId] = useState<string | null>(null);
 
   const [permFilter, setPermFilter] = useState<PermutationFilter>('all');
   const [showAllPerms, setShowAllPerms] = useState<boolean>(false);
@@ -892,6 +912,116 @@ export const PackingTripsView: React.FC<PackingTripsViewProps> = ({
     }));
   };
 
+  const handleReplaceItemDirectly = (oldItemId: string, newItemId: string) => {
+    if (!activeTrip || oldItemId === newItemId) return;
+    const oldItem = itemsById.get(oldItemId);
+    const newItem = itemsById.get(newItemId);
+    if (!newItem) return;
+    updateActiveTrip((curr) => {
+      const nextItemIds = Array.from(
+        new Set(curr.itemIds.map((id) => (id === oldItemId ? newItemId : id))),
+      );
+      const nextOutfits = (curr.outfits ?? []).map((o) => ({
+        ...o,
+        itemIds: Array.from(
+          new Set(o.itemIds.map((id) => (id === oldItemId ? newItemId : id))),
+        ),
+      }));
+      return {
+        ...curr,
+        itemIds: nextItemIds,
+        outfits: nextOutfits,
+        pinnedIds: (curr.pinnedIds ?? []).map((id) => (id === oldItemId ? newItemId : id)),
+        packedIds: curr.packedIds.filter((id) => id !== oldItemId),
+        lastSummary: `Swapped ${oldItem?.name ?? 'item'} → ${newItem.name} across your suitcase & outfits.`,
+      };
+    });
+    setSwappingItemId(null);
+  };
+
+  const swapPanelData = useMemo(() => {
+    if (!swappingItemId || !activeTrip) return null;
+    const targetItem = itemsById.get(swappingItemId);
+    if (!targetItem) return null;
+    const packedIds = new Set(activeTrip.itemIds);
+    const { groupLabel, candidates } = getSameTypeSwapCandidates({
+      targetItem,
+      allItems: activeItems,
+      packedIds,
+      palette,
+    });
+    return { targetItem, groupLabel, candidates };
+  }, [swappingItemId, activeTrip, itemsById, activeItems, palette]);
+
+  const importParsedPreview = useMemo(() => {
+    if (!importListText.trim()) return null;
+    const { entries, inferredDays } = parsePackingListText(importListText);
+    const activeEntries = entries.filter((e) => !e.ignored);
+    const skippedEntries = entries.filter((e) => e.ignored);
+    const totalCount = activeEntries.reduce((sum, e) => sum + e.count, 0);
+    return { activeEntries, skippedEntries, totalCount, inferredDays };
+  }, [importListText]);
+
+  const handleUploadPackingListPhoto = async (file: File) => {
+    setImportOcrLoading(true);
+    setImportOcrError(null);
+    try {
+      const extracted = await extractPackingListFromImage(file);
+      setImportListText(extracted);
+      const { inferredDays } = parsePackingListText(extracted);
+      if (inferredDays) {
+        setImportDays(inferredDays);
+      }
+    } catch (err) {
+      setImportOcrError(
+        err instanceof Error ? err.message : 'Could not read that packing list image.',
+      );
+    } finally {
+      setImportOcrLoading(false);
+    }
+  };
+
+  const handleGenerateFromPackingList = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!importListText.trim()) return;
+    const res = buildSuitcaseFromPackingList({
+      rawText: importListText,
+      days: importDays,
+      allItems: activeItems,
+      palette,
+      owner,
+    });
+    const tripTitle =
+      importTripName.trim() || `${res.days}-Day Packing List`;
+    const nowIso = new Date().toISOString();
+    const newTripId = `trip-list-${nextOutfitSeqRef.current++}-${Math.floor(Date.now() / 1000)}`;
+    const created: PackingTrip = {
+      id: newTripId,
+      name: tripTitle,
+      days: res.days,
+      nights: Math.max(1, res.days - 1),
+      outfitsNeeded: Math.max(1, res.plannedOutfits.length),
+      outfitCounts: {},
+      vibe: 'Mixed',
+      climateOverride: 'Auto',
+      pinnedIds: [],
+      itemIds: res.itemIds,
+      outfits: res.plannedOutfits,
+      packedIds: [],
+      lastSummary: res.summary,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    };
+    onChangeTrips([created, ...trips]);
+    setActiveTripId(created.id);
+    setPreviewOutfitId(res.plannedOutfits[0]?.id ?? null);
+    setAdHocPreviewOutfit(null);
+    setEditingOutfitId(null);
+    setSwappingItemId(null);
+    setImportListOpen(false);
+    setSuitcaseTab('outfits');
+  };
+
   const handleTogglePinItem = (itemId: string) => {
     updateActiveTrip((curr) => {
       const pins = curr.pinnedIds ?? [];
@@ -1151,15 +1281,247 @@ export const PackingTripsView: React.FC<PackingTripsViewProps> = ({
           </p>
         </div>
 
-        <button
-          type="button"
-          className="btn btn--primary btn--sm"
-          onClick={() => setNewTripOpen((v) => !v)}
-        >
-          <Plus size={14} />
-          <span>New Trip</span>
-        </button>
+        <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
+          <button
+            type="button"
+            className={`btn btn--sm ${importListOpen ? 'btn--primary' : ''}`}
+            data-testid="open-import-packing-list-btn"
+            onClick={() => {
+              setImportListOpen((v) => !v);
+              setNewTripOpen(false);
+            }}
+          >
+            <Upload size={14} />
+            <span>Import Packing List</span>
+          </button>
+          <button
+            type="button"
+            className="btn btn--primary btn--sm"
+            onClick={() => {
+              setNewTripOpen((v) => !v);
+              setImportListOpen(false);
+            }}
+          >
+            <Plus size={14} />
+            <span>New Trip</span>
+          </button>
+        </div>
       </div>
+
+      {/* Inline Import Packing List Composer (Upload Photo/Screenshot OR Paste Text) */}
+      {importListOpen && (
+        <form
+          data-testid="import-packing-list-panel"
+          onSubmit={handleGenerateFromPackingList}
+          style={{
+            background: 'var(--surface)',
+            border: '1.5px solid var(--accent)',
+            borderRadius: 'var(--radius)',
+            padding: 18,
+            marginBottom: 18,
+            display: 'grid',
+            gap: 12,
+            boxShadow: 'var(--shadow-2)',
+          }}
+        >
+          <div
+            style={{
+              display: 'flex',
+              flexWrap: 'wrap',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 10,
+            }}
+          >
+            <div>
+              <div
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 6,
+                  fontSize: 12,
+                  fontWeight: 700,
+                  letterSpacing: '0.05em',
+                  textTransform: 'uppercase',
+                  color: 'var(--accent)',
+                }}
+              >
+                <FileText size={13} />
+                <span>Import Packing List</span>
+              </div>
+              <p style={{ margin: '3px 0 0', fontSize: 12.5, color: 'var(--ink-2)' }}>
+                Upload a screenshot of your packing list or paste it below. We’ll draft a matching suitcase from your closet (skipping basics like underwear) and show day-by-day outfit combinations you can swap in 1 tap.
+              </p>
+            </div>
+
+            <div>
+              <input
+                ref={importFileRef}
+                type="file"
+                accept="image/*"
+                style={{ display: 'none' }}
+                onChange={(e) => {
+                  const f = e.target.files?.[0];
+                  if (f) void handleUploadPackingListPhoto(f);
+                  e.target.value = '';
+                }}
+              />
+              <button
+                type="button"
+                className="btn btn--sm"
+                disabled={importOcrLoading}
+                onClick={() => importFileRef.current?.click()}
+              >
+                {importOcrLoading ? (
+                  <Loader2 size={14} className="spin" />
+                ) : (
+                  <Upload size={14} />
+                )}
+                <span>{importOcrLoading ? 'Reading List…' : 'Upload List Screenshot'}</span>
+              </button>
+            </div>
+          </div>
+
+          {importOcrError && (
+            <div
+              style={{
+                padding: '8px 12px',
+                borderRadius: 10,
+                background: '#fce8e6',
+                color: '#c5221f',
+                fontSize: 12,
+              }}
+            >
+              {importOcrError}
+            </div>
+          )}
+
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10 }}>
+            <label style={{ flex: '1 1 220px', minWidth: 0, fontSize: 12, color: 'var(--ink-2)' }}>
+              Trip Name
+              <input
+                type="text"
+                value={importTripName}
+                onChange={(e) => setImportTripName(e.target.value)}
+                placeholder="e.g., 7-Day Warm Weather Trip"
+                style={{
+                  marginTop: 4,
+                  width: '100%',
+                  height: 36,
+                  padding: '0 12px',
+                  borderRadius: 10,
+                  border: '1px solid var(--line-strong)',
+                  background: 'var(--bg)',
+                  color: 'var(--ink)',
+                  fontSize: 13,
+                }}
+              />
+            </label>
+
+            <label style={{ width: 120, fontSize: 12, color: 'var(--ink-2)' }}>
+              Trip Days
+              <input
+                type="number"
+                min={1}
+                max={21}
+                value={importDays}
+                onChange={(e) =>
+                  setImportDays(Math.max(1, Math.min(21, parseInt(e.target.value, 10) || 1)))
+                }
+                style={{
+                  marginTop: 4,
+                  width: '100%',
+                  height: 36,
+                  padding: '0 12px',
+                  borderRadius: 10,
+                  border: '1px solid var(--line-strong)',
+                  background: 'var(--bg)',
+                  color: 'var(--ink)',
+                  fontSize: 13,
+                }}
+              />
+            </label>
+          </div>
+
+          <label style={{ fontSize: 12, color: 'var(--ink-2)' }}>
+            Packing List Items (one per line — quantities like &ldquo;Polos x3&rdquo; or &ldquo;Shorts x5&rdquo; supported)
+            <textarea
+              data-testid="import-packing-list-textarea"
+              rows={6}
+              value={importListText}
+              onChange={(e) => {
+                const next = e.target.value;
+                setImportListText(next);
+                const { inferredDays } = parsePackingListText(next);
+                if (inferredDays) setImportDays(inferredDays);
+              }}
+              placeholder={
+                'Sandals\nVivaia sneakers\nBaseball hat\nSunglasses\nPolos x3\nT shirts x3\nShorts x5\nBathing suits x3\nLong pants x2\nLight sweater\nLight sweatshirt'
+              }
+              style={{
+                marginTop: 4,
+                width: '100%',
+                padding: '10px 12px',
+                borderRadius: 12,
+                border: '1px solid var(--line-strong)',
+                background: 'var(--bg)',
+                color: 'var(--ink)',
+                fontSize: 13,
+                fontFamily: 'inherit',
+                resize: 'vertical',
+                lineHeight: 1.45,
+              }}
+            />
+          </label>
+
+          <div
+            style={{
+              display: 'flex',
+              flexWrap: 'wrap',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 10,
+            }}
+          >
+            <div style={{ fontSize: 12, color: 'var(--ink-2)' }}>
+              {importParsedPreview ? (
+                <span>
+                  Detected <strong>{importParsedPreview.totalCount}</strong> closet items across{' '}
+                  <strong>{importDays}</strong> {importDays === 1 ? 'day' : 'days'}
+                  {importParsedPreview.skippedEntries.length > 0 && (
+                    <>
+                      {' '}
+                      · skipping{' '}
+                      {importParsedPreview.skippedEntries.map((s) => s.rawLine).join(', ')}
+                    </>
+                  )}
+                </span>
+              ) : (
+                <span>Upload a screenshot or paste your list to generate a starting suitcase.</span>
+              )}
+            </div>
+
+            <div style={{ display: 'flex', gap: 8 }}>
+              <button
+                type="submit"
+                className="btn btn--primary btn--sm"
+                data-testid="submit-import-packing-list-btn"
+                disabled={!importListText.trim()}
+              >
+                <Sparkles size={14} />
+                <span>Generate Suitcase &amp; Outfits</span>
+              </button>
+              <button
+                type="button"
+                className="btn btn--sm"
+                onClick={() => setImportListOpen(false)}
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+        </form>
+      )}
 
       {/* Inline New Trip Composer */}
       {newTripOpen && (
@@ -2604,6 +2966,38 @@ export const PackingTripsView: React.FC<PackingTripsViewProps> = ({
 
                               <button
                                 type="button"
+                                aria-label={`Swap ${it.name}`}
+                                data-testid={`swap-tile-${it.id}`}
+                                onClick={() =>
+                                  setSwappingItemId((curr) => (curr === it.id ? null : it.id))
+                                }
+                                title={`Swap ${it.name} for another item of the same type`}
+                                style={{
+                                  position: 'absolute',
+                                  bottom: 2,
+                                  right: 2,
+                                  width: 17,
+                                  height: 17,
+                                  borderRadius: '50%',
+                                  border:
+                                    swappingItemId === it.id
+                                      ? '1px solid var(--accent)'
+                                      : '1px solid rgba(32,33,36,0.18)',
+                                  background:
+                                    swappingItemId === it.id ? 'var(--accent)' : 'rgba(255,255,255,0.94)',
+                                  color: swappingItemId === it.id ? '#ffffff' : 'var(--ink)',
+                                  display: 'inline-flex',
+                                  alignItems: 'center',
+                                  justifyContent: 'center',
+                                  cursor: 'pointer',
+                                  padding: 0,
+                                }}
+                              >
+                                <ArrowLeftRight size={9} />
+                              </button>
+
+                              <button
+                                type="button"
                                 aria-label={`Remove ${it.name} from trip`}
                                 onClick={() => toggleItemInSuitcase(it.id)}
                                 style={{
@@ -2629,6 +3023,137 @@ export const PackingTripsView: React.FC<PackingTripsViewProps> = ({
                           );
                         })}
                       </div>
+
+                      {/* 1-Tap Same-Type Item Swap Drawer */}
+                      {swapPanelData && (
+                        <div
+                          data-testid="same-type-swap-drawer"
+                          style={{
+                            marginTop: 4,
+                            padding: 12,
+                            borderRadius: 14,
+                            border: '1.5px solid var(--accent)',
+                            background: 'var(--surface)',
+                            display: 'grid',
+                            gap: 10,
+                          }}
+                        >
+                          <div
+                            style={{
+                              display: 'flex',
+                              flexWrap: 'wrap',
+                              alignItems: 'center',
+                              justifyContent: 'space-between',
+                              gap: 8,
+                            }}
+                          >
+                            <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
+                              <ArrowLeftRight size={14} style={{ color: 'var(--accent)', flexShrink: 0 }} />
+                              <span style={{ fontSize: 13, fontWeight: 600, color: 'var(--ink)' }}>
+                                Swap <strong>{swapPanelData.targetItem.name}</strong> for another{' '}
+                                {swapPanelData.groupLabel} ({swapPanelData.candidates.length} available)
+                              </span>
+                            </div>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                              {swapPanelData.candidates.length > 0 && (
+                                <button
+                                  type="button"
+                                  className="btn btn--sm"
+                                  style={{ height: 28, fontSize: 11.5 }}
+                                  onClick={() =>
+                                    handleReplaceItemDirectly(
+                                      swapPanelData.targetItem.id,
+                                      swapPanelData.candidates[0].id,
+                                    )
+                                  }
+                                >
+                                  <RefreshCw size={11} />
+                                  <span>Auto-Swap</span>
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                className="btn btn--sm"
+                                style={{ height: 28, fontSize: 11.5 }}
+                                onClick={() => setSwappingItemId(null)}
+                              >
+                                Close
+                              </button>
+                            </div>
+                          </div>
+
+                          {swapPanelData.candidates.length === 0 ? (
+                            <div style={{ fontSize: 12, color: 'var(--ink-2)' }}>
+                              No other {swapPanelData.groupLabel.toLowerCase()} available outside your current suitcase.
+                            </div>
+                          ) : (
+                            <div
+                              style={{
+                                display: 'grid',
+                                gridTemplateColumns:
+                                  'repeat(auto-fill, minmax(min(100%, 108px), 1fr))',
+                                gap: 8,
+                                maxHeight: 240,
+                                overflowY: 'auto',
+                                paddingRight: 4,
+                              }}
+                            >
+                              {swapPanelData.candidates.slice(0, 36).map((cand) => (
+                                <button
+                                  key={cand.id}
+                                  type="button"
+                                  data-testid={`swap-candidate-${cand.id}`}
+                                  onClick={() =>
+                                    handleReplaceItemDirectly(swapPanelData.targetItem.id, cand.id)
+                                  }
+                                  style={{
+                                    textAlign: 'left',
+                                    padding: 6,
+                                    borderRadius: 10,
+                                    border: '1px solid var(--line)',
+                                    background: 'var(--bg)',
+                                    cursor: 'pointer',
+                                    display: 'flex',
+                                    flexDirection: 'column',
+                                    gap: 4,
+                                  }}
+                                >
+                                  <div
+                                    style={{
+                                      width: '100%',
+                                      aspectRatio: '1 / 1',
+                                      borderRadius: 7,
+                                      background: '#ffffff',
+                                      padding: 3,
+                                      display: 'flex',
+                                      alignItems: 'center',
+                                      justifyContent: 'center',
+                                    }}
+                                  >
+                                    <ItemThumb item={cand} />
+                                  </div>
+                                  <div
+                                    style={{
+                                      fontSize: 10.5,
+                                      fontWeight: 600,
+                                      color: 'var(--ink)',
+                                      overflow: 'hidden',
+                                      textOverflow: 'ellipsis',
+                                      whiteSpace: 'nowrap',
+                                    }}
+                                    title={cand.name}
+                                  >
+                                    {cand.name}
+                                  </div>
+                                  <span style={{ fontSize: 9.5, color: 'var(--ink-2)' }}>
+                                    {cand.color}
+                                  </span>
+                                </button>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                      )}
                     </div>
 
                     {/* --------------------------------------------------------

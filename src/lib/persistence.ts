@@ -108,6 +108,7 @@ export interface PersistentAppOverlay {
   outfitBuilderFirstV10?: boolean;
   emptyAvatarDefaultV11?: boolean;
   starterOutfitsSeededV12?: boolean;
+  packingListDemoSeededV53?: boolean;
   activeOwner: OwnerId;
   activeView: PrimaryView;
   privacyBlur: boolean;
@@ -258,12 +259,159 @@ const DEFAULT_STARTER_OUTFITS: Record<OwnerId, SavedOutfit[]> = {
   ],
 };
 
+const ROBBIE_IMPORTED_PACKING_LIST_TRIP: PackingTrip = {
+  id: 'trip-imported-7day-example',
+  name: '7-Day Warm Weather Trip',
+  days: 7,
+  nights: 6,
+  outfitsNeeded: 13,
+  climateOverride: 'Warm',
+  vibe: 'Mixed',
+  pinnedIds: [],
+  lastSummary:
+    'Built from your uploaded packing list (22 pieces · skipped Underwear x7): Sandals, Vivaia sneakers, Baseball hat, Sunglasses, Polos ×3, T-shirts ×3, Shorts ×5, Bathing suits ×3, Long pants ×2, Light sweater, Light sweatshirt. Tap ⇄ on any tile to swap it.',
+  itemIds: [
+    'drive-9069',
+    'vivaia-urban-mesh-white',
+    'drive-9023',
+    'drive-9035',
+    'drive-8763',
+    'drive-8958',
+    'drive-8764',
+    'drive-8817',
+    'drive-8811',
+    'drive-8809',
+    'drive-8770',
+    'drive-8771',
+    'drive-8984',
+    'drive-8982',
+    'drive-8976',
+    'drive-8985',
+    'drive-8997',
+    'drive-8989',
+    'drive-8768',
+    'drive-8769',
+    'drive-9111',
+    'drive-9011',
+  ],
+  packedIds: [],
+  outfits: [
+    {
+      id: 'imp-demo-1-day',
+      dayIndex: 1,
+      category: 'casual',
+      label: 'Day 1 · Daytime',
+      itemIds: ['drive-8763', 'drive-8771', 'vivaia-urban-mesh-white', 'drive-9035', 'drive-9023'],
+      note: 'Beige Knit Polo + Navy Chino Shorts',
+    },
+    {
+      id: 'imp-demo-1-swim',
+      dayIndex: 1,
+      category: 'swim',
+      label: 'Pool / Beach #1',
+      itemIds: ['drive-8985', 'drive-8817', 'drive-9035'],
+      note: 'Navy White Striped Swim Trunks · Barefoot',
+    },
+    {
+      id: 'imp-demo-2-day',
+      dayIndex: 2,
+      category: 'casual',
+      label: 'Day 2 · Daytime',
+      itemIds: ['drive-8958', 'drive-8770', 'vivaia-urban-mesh-white', 'drive-9035'],
+      note: 'Vintage Blue Polo + Tan Chino Shorts',
+    },
+    {
+      id: 'imp-demo-2-eve',
+      dayIndex: 2,
+      category: 'smart-casual',
+      label: 'Evening / Dinner #1',
+      itemIds: ['drive-8817', 'drive-9111', 'drive-8768', 'vivaia-urban-mesh-white'],
+      note: 'Italian Merino Light Sweater + Tan Chinos',
+    },
+    {
+      id: 'imp-demo-3-day',
+      dayIndex: 3,
+      category: 'casual',
+      label: 'Day 3 · Daytime',
+      itemIds: ['drive-8817', 'drive-8982', 'vivaia-urban-mesh-white', 'drive-9035', 'drive-9023'],
+      note: 'White Crewneck T-Shirt + Olive Technical Shorts',
+    },
+    {
+      id: 'imp-demo-3-swim',
+      dayIndex: 3,
+      category: 'swim',
+      label: 'Pool / Beach #2',
+      itemIds: ['drive-8997', 'drive-8811', 'drive-9035'],
+      note: 'Mint Green Performance Swim Trunks · Barefoot',
+    },
+    {
+      id: 'imp-demo-4-day',
+      dayIndex: 4,
+      category: 'casual',
+      label: 'Day 4 · Daytime',
+      itemIds: ['drive-8764', 'drive-8976', 'vivaia-urban-mesh-white', 'drive-9035'],
+      note: 'Olive Green Polo + White Pineapple Shorts',
+    },
+    {
+      id: 'imp-demo-4-eve',
+      dayIndex: 4,
+      category: 'smart-casual',
+      label: 'Evening / Dinner #2',
+      itemIds: ['drive-8809', 'drive-9011', 'drive-8769', 'vivaia-urban-mesh-white'],
+      note: 'Navy Light Sweatshirt + Grey Chinos',
+    },
+    {
+      id: 'imp-demo-5-day',
+      dayIndex: 5,
+      category: 'casual',
+      label: 'Day 5 · Daytime',
+      itemIds: ['drive-8811', 'drive-8984', 'vivaia-urban-mesh-white', 'drive-9035', 'drive-9023'],
+      note: 'Heather Grey T-Shirt + Slate Blue Chino Shorts',
+    },
+    {
+      id: 'imp-demo-5-swim',
+      dayIndex: 5,
+      category: 'swim',
+      label: 'Pool / Beach #3',
+      itemIds: ['drive-8989', 'drive-8817', 'drive-9035'],
+      note: 'Pink Palm Leaf Swim Trunks · Barefoot',
+    },
+    {
+      id: 'imp-demo-6-day',
+      dayIndex: 6,
+      category: 'casual',
+      label: 'Day 6 · Daytime',
+      itemIds: ['drive-8809', 'drive-8770', 'vivaia-urban-mesh-white', 'drive-9035'],
+      note: 'Light Blue T-Shirt + Tan Chino Shorts',
+    },
+    {
+      id: 'imp-demo-6-eve',
+      dayIndex: 6,
+      category: 'smart-casual',
+      label: 'Evening / Dinner #3',
+      itemIds: ['drive-8958', 'drive-9111', 'drive-8769', 'vivaia-urban-mesh-white'],
+      note: 'Vintage Blue Polo + Italian Merino Sweater + Grey Chinos',
+    },
+    {
+      id: 'imp-demo-7-day',
+      dayIndex: 7,
+      category: 'smart-casual',
+      label: 'Day 7 · Travel / Departure',
+      itemIds: ['drive-8763', 'drive-9011', 'drive-8768', 'vivaia-urban-mesh-white', 'drive-9023'],
+      note: 'Beige Polo + Navy Sweatshirt + Tan Chinos',
+    },
+  ],
+  createdAt: '2026-12-12T17:20:00.000Z',
+  updatedAt: '2026-12-12T17:20:00.000Z',
+};
+
 function normalizeOwnerState(
   base: OwnerOverlayState,
   incoming?: Partial<OwnerOverlayState>,
   resetToEmptyAvatar?: boolean,
   stripSuggestedTrips?: boolean,
   seedStartersForOwner?: OwnerId,
+  seedImportedTripForRobbie?: boolean,
 ): OwnerOverlayState {
   const merged = { ...base, ...(incoming ?? {}) };
   merged.archivedIds = Array.isArray(merged.archivedIds) ? merged.archivedIds : [];
@@ -288,6 +436,15 @@ function normalizeOwnerState(
           packedIds: Array.isArray(t.packedIds) ? t.packedIds : [],
         }))
       : base.trips;
+
+  if (seedImportedTripForRobbie) {
+    const delTrips = new Set(merged.deletedTripIds ?? []);
+    const hasDemo = merged.trips.some((t) => t.id === ROBBIE_IMPORTED_PACKING_LIST_TRIP.id);
+    if (!hasDemo && !delTrips.has(ROBBIE_IMPORTED_PACKING_LIST_TRIP.id)) {
+      merged.trips = [ROBBIE_IMPORTED_PACKING_LIST_TRIP, ...merged.trips];
+    }
+  }
+
   merged.savedOutfits = Array.isArray(merged.savedOutfits)
     ? merged.savedOutfits.map((o) => ({
         ...o,
@@ -318,6 +475,7 @@ export function loadSyncOverlay(): PersistentAppOverlay {
   const robbieBase = emptyOwnerOverlay(
     { ...EMPTY_ACTIVE_SLOTS },
     [
+      ROBBIE_IMPORTED_PACKING_LIST_TRIP,
       {
         id: 'suitcase-default',
         name: 'My Suitcase',
@@ -357,6 +515,7 @@ export function loadSyncOverlay(): PersistentAppOverlay {
     outfitBuilderFirstV10: true,
     emptyAvatarDefaultV11: true,
     starterOutfitsSeededV12: true,
+    packingListDemoSeededV53: true,
     activeOwner: 'robbie',
     activeView: 'tryon',
     privacyBlur: localStorage.getItem('vc_privacy_blur') === '1',
@@ -385,6 +544,7 @@ export function loadSyncOverlay(): PersistentAppOverlay {
     const shouldResetAvatar = !parsed.emptyAvatarDefaultV11;
     const shouldStripSuggested = !parsed.tripsCleanedV9;
     const shouldSeedStarters = !parsed.starterOutfitsSeededV12;
+    const shouldSeedPackingListDemo = !parsed.packingListDemoSeededV53;
     return {
       ...fallback,
       ...parsed,
@@ -393,6 +553,7 @@ export function loadSyncOverlay(): PersistentAppOverlay {
       outfitBuilderFirstV10: true,
       emptyAvatarDefaultV11: true,
       starterOutfitsSeededV12: true,
+      packingListDemoSeededV53: true,
       activeView: validView,
       owners: {
         robbie: normalizeOwnerState(
@@ -401,6 +562,7 @@ export function loadSyncOverlay(): PersistentAppOverlay {
           shouldResetAvatar,
           shouldStripSuggested,
           shouldSeedStarters ? 'robbie' : undefined,
+          shouldSeedPackingListDemo,
         ),
         briar: normalizeOwnerState(
           fallback.owners.briar,
@@ -408,6 +570,7 @@ export function loadSyncOverlay(): PersistentAppOverlay {
           shouldResetAvatar,
           shouldStripSuggested,
           shouldSeedStarters ? 'briar' : undefined,
+          false,
         ),
       },
     };
