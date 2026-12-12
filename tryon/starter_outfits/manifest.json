@@ -4160,6 +4160,39 @@
       "ponytailImageUrl": "tryon/items/briar-9629_pony.webp"
     },
     {
+      "id": "item-briar-9630",
+      "itemId": "briar-9630",
+      "owner": "briar",
+      "title": "Abstract Watercolor Sleeveless Midi Dress",
+      "slots": {
+        "top": "briar-9630"
+      },
+      "styling": {},
+      "imageUrl": "tryon/items/briar-9630.webp"
+    },
+    {
+      "id": "item-briar-9631",
+      "itemId": "briar-9631",
+      "owner": "briar",
+      "title": "White Fish Print Spaghetti-Strap Mini Dress",
+      "slots": {
+        "top": "briar-9631"
+      },
+      "styling": {},
+      "imageUrl": "tryon/items/briar-9631.webp"
+    },
+    {
+      "id": "item-briar-9632",
+      "itemId": "briar-9632",
+      "owner": "briar",
+      "title": "Multicolor Snake Print Sleeveless Shift Dress",
+      "slots": {
+        "top": "briar-9632"
+      },
+      "styling": {},
+      "imageUrl": "tryon/items/briar-9632.webp"
+    },
+    {
       "id": "item-briar-cap-8773",
       "itemId": "briar-cap-8773",
       "owner": "briar",
