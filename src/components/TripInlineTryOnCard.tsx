@@ -3,6 +3,7 @@ import {
   ArrowRight,
   Check,
   Glasses,
+  KeyRound,
   Loader2,
   Maximize2,
   RefreshCw,
@@ -11,6 +12,7 @@ import {
 } from 'lucide-react';
 import type { ClosetItem, OwnerId } from '../types';
 import { classifyTryOnSlot, isDressOrOnePiece } from '../lib/best-colors';
+import { applyPairingInput } from '../lib/cloud-sync';
 import {
   computeAiTryOnCacheKey,
   GeminiQuotaOrKeyError,
@@ -95,7 +97,11 @@ export const TripInlineTryOnCard: React.FC<TripInlineTryOnCardProps> = ({
 }) => {
   const [resolvedMap, setResolvedMap] = useState<Record<string, ResolvedRender>>({});
   const [renderingKey, setRenderingKey] = useState<string | null>(null);
-  const [errorByKey, setErrorByKey] = useState<Record<string, string>>({});
+  const [errorByKey, setErrorByKey] = useState<
+    Record<string, { message: string; isMissingKey?: boolean }>
+  >({});
+  const [pairInput, setPairInput] = useState('');
+  const [pairErr, setPairErr] = useState<string | null>(null);
   const lastHandledTriggerRef = useRef<number>(0);
 
   const activeOutfit = useMemo(() => {
@@ -193,7 +199,8 @@ export const TripInlineTryOnCard: React.FC<TripInlineTryOnCardProps> = ({
           : err instanceof Error
             ? err.message
             : 'Could not render avatar try-on right now.';
-      setErrorByKey((prev) => ({ ...prev, [targetKey]: msg }));
+      const isMissingKey = err instanceof GeminiQuotaOrKeyError && err.isMissingKey;
+      setErrorByKey((prev) => ({ ...prev, [targetKey]: { message: msg, isMissingKey } }));
     } finally {
       setRenderingKey((curr) => (curr === targetKey ? null : curr));
     }
@@ -259,7 +266,8 @@ export const TripInlineTryOnCard: React.FC<TripInlineTryOnCardProps> = ({
               : err instanceof Error
                 ? err.message
                 : 'Could not render avatar try-on right now.';
-          setErrorByKey((prev) => ({ ...prev, [targetKey]: msg }));
+          const isMissingKey = err instanceof GeminiQuotaOrKeyError && err.isMissingKey;
+          setErrorByKey((prev) => ({ ...prev, [targetKey]: { message: msg, isMissingKey } }));
         }
       } finally {
         if (!cancelled) {
@@ -288,7 +296,7 @@ export const TripInlineTryOnCard: React.FC<TripInlineTryOnCardProps> = ({
   const resolved = hasWornItems ? resolvedMap[fullKey] ?? null : null;
   const displayUrl = resolved?.url ?? masterUrl;
   const isRendering = renderingKey === fullKey;
-  const errorMsg = errorByKey[fullKey] ?? null;
+  const errorInfo = errorByKey[fullKey] ?? null;
 
   const ownerName = owner === 'briar' ? 'Briar' : 'Robbie';
   const catDef = activeOutfit?.category ? getTripOutfitCategoryDef(activeOutfit.category) : null;
@@ -563,30 +571,83 @@ export const TripInlineTryOnCard: React.FC<TripInlineTryOnCardProps> = ({
         )}
       </div>
 
-      {/* Error Message */}
-      {errorMsg && (
+      {/* Error Message / Inline Pairing */}
+      {errorInfo && (
         <div
           style={{
-            padding: '9px 12px',
-            background: '#fce8e6',
-            color: '#c5221f',
+            padding: '10px 12px',
+            background: errorInfo.isMissingKey ? '#fef7e0' : '#fce8e6',
+            color: errorInfo.isMissingKey ? '#3c4043' : '#c5221f',
             fontSize: 12,
-            borderTop: '1px solid #f6aea9',
+            borderTop: errorInfo.isMissingKey ? '1px solid #fde293' : '1px solid #f6aea9',
             display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
+            flexDirection: 'column',
             gap: 8,
           }}
         >
-          <span>{errorMsg}</span>
-          <button
-            type="button"
-            className="btn btn--sm"
-            onClick={() => void triggerLiveRender(true)}
-            style={{ height: 26, padding: '0 8px', fontSize: 11 }}
-          >
-            Retry
-          </button>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+            <span style={{ lineHeight: 1.4 }}>{errorInfo.message}</span>
+            {!errorInfo.isMissingKey && (
+              <button
+                type="button"
+                className="btn btn--sm"
+                onClick={() => void triggerLiveRender(true)}
+                style={{ height: 26, padding: '0 8px', fontSize: 11, flexShrink: 0 }}
+              >
+                Retry
+              </button>
+            )}
+          </div>
+
+          {errorInfo.isMissingKey && (
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                const res = applyPairingInput(pairInput);
+                if (!res.ok) {
+                  setPairErr(res.error);
+                  return;
+                }
+                setPairErr(null);
+                setPairInput('');
+                void triggerLiveRender(true);
+              }}
+              style={{ display: 'flex', gap: 6, alignItems: 'center' }}
+            >
+              <input
+                type="password"
+                value={pairInput}
+                onChange={(e) => {
+                  setPairInput(e.target.value);
+                  if (pairErr) setPairErr(null);
+                }}
+                placeholder="Paste private household link or AI key…"
+                style={{
+                  flex: 1,
+                  minWidth: 0,
+                  height: 32,
+                  padding: '0 10px',
+                  borderRadius: 8,
+                  border: '1px solid var(--line-strong)',
+                  background: '#ffffff',
+                  fontSize: 12,
+                  color: 'var(--ink)',
+                }}
+              />
+              <button
+                type="submit"
+                className="btn btn--sm btn--primary"
+                disabled={!pairInput.trim()}
+                style={{ height: 32, padding: '0 10px', fontSize: 11.5, flexShrink: 0 }}
+              >
+                <KeyRound size={12} />
+                <span>Connect</span>
+              </button>
+            </form>
+          )}
+          {pairErr && (
+            <span style={{ fontSize: 11.5, color: '#c5221f' }}>{pairErr}</span>
+          )}
         </div>
       )}
 

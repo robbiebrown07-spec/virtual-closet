@@ -9,7 +9,12 @@ import type {
   OwnerId,
 } from '../types';
 import { classifyTryOnSlot, isDressOrOnePiece, type TryOnSlotKey } from './best-colors';
-import { loadDeviceGeminiKey } from './cloud-sync';
+import {
+  loadCloudSyncConfig,
+  loadDeviceGeminiKey,
+  pullHouseholdSync,
+  saveDeviceGeminiKey,
+} from './cloud-sync';
 import { loadIdbValue, saveIdbValue } from './persistence';
 
 export const TEXT_MODELS_ORDERED = [
@@ -39,7 +44,7 @@ function basePrefix(): string {
 
 export function publicTryOnAssetUrl(relPath: string): string {
   const clean = relPath.startsWith('/') ? relPath.slice(1) : relPath;
-  return `${basePrefix()}${clean}?v=54`;
+  return `${basePrefix()}${clean}?v=55`;
 }
 
 export function getMasterAvatarUrl(
@@ -326,7 +331,27 @@ async function invokeGemini(params: {
   parts: RawGeminiPart[];
   generationConfig?: Record<string, unknown>;
 }): Promise<{ modelUsed: string; parts: RawGeminiPart[] }> {
-  const devKey = loadDeviceGeminiKey();
+  let devKey = loadDeviceGeminiKey();
+
+  // 0. If household sync is configured on this device but the AI key isn't cached yet, try pulling it silently
+  if (!devKey) {
+    const syncCfg = loadCloudSyncConfig();
+    if (syncCfg?.enabled) {
+      try {
+        const { docs } = await pullHouseholdSync(syncCfg);
+        for (let i = docs.length - 1; i >= 0; i -= 1) {
+          const k = docs[i]?.sharedGeminiKey?.trim();
+          if (k) {
+            saveDeviceGeminiKey(k);
+            devKey = k;
+            break;
+          }
+        }
+      } catch {
+        // Ignore offline/relay failures and fall through
+      }
+    }
+  }
 
   // 1. If no browser key is pasted yet, try local server proxy first (works in `npm run dev` / `npm start`)
   if (!devKey) {
@@ -365,7 +390,7 @@ async function invokeGemini(params: {
 
   if (!devKey) {
     throw new GeminiQuotaOrKeyError(
-      'Open Virtual Closet using your synced household link to enable live AI outfit generation.',
+      'This browser is not connected to your private household link yet. Paste your synced link below once to enable live AI try-on.',
       { isMissingKey: true },
     );
   }

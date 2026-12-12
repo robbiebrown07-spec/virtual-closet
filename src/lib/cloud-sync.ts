@@ -313,6 +313,94 @@ export function consumePairingHashFromUrl(): {
   }
 }
 
+export type ApplyPairingResult =
+  | {
+      ok: true;
+      kind: 'household-link';
+      config: CloudSyncConfig;
+      targetOwner?: OwnerId;
+      hasAiKey: boolean;
+    }
+  | {
+      ok: true;
+      kind: 'api-key';
+      hasAiKey: true;
+    }
+  | {
+      ok: false;
+      error: string;
+    };
+
+/**
+ * Lets a user pair a browser or iOS Home Screen PWA directly by pasting either
+ * their full private `#vc-sync=...` household link or a raw Gemini API key.
+ */
+export function applyPairingInput(rawInput: string): ApplyPairingResult {
+  const trimmed = rawInput.trim();
+  if (!trimmed) {
+    return { ok: false, error: 'Paste your private household sync link or Gemini API key.' };
+  }
+
+  const syncMatch = /(?:vc-sync=)([A-Za-z0-9_-]+)/.exec(trimmed);
+  if (syncMatch) {
+    try {
+      const rawJson = new TextDecoder().decode(base64UrlToBytes(syncMatch[1]));
+      const parsed = JSON.parse(rawJson) as Partial<PairingPayloadV1>;
+      if (parsed.v !== 1 || !parsed.t || !parsed.k) {
+        return { ok: false, error: 'That household sync link looks incomplete. Try copying the full link.' };
+      }
+
+      if (parsed.gk) {
+        saveDeviceGeminiKey(parsed.gk);
+      }
+      if (parsed.ef && parsed.ef.startsWith('https://')) {
+        saveEmailFeedUrl(parsed.ef);
+      }
+
+      const existing = loadCloudSyncConfig();
+      const cfg: CloudSyncConfig = {
+        enabled: true,
+        deviceId: existing?.deviceId || `dev-${bytesToHex(randomBytes(6))}`,
+        topic: parsed.t,
+        aesKeyB64: parsed.k,
+        gistId: parsed.g || existing?.gistId,
+        gistToken: parsed.gt || existing?.gistToken,
+      };
+      saveCloudSyncConfig(cfg);
+
+      const targetOwner = parsed.o === 'briar' || parsed.o === 'robbie' ? parsed.o : undefined;
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(
+          new CustomEvent('vc:pairing-updated', { detail: { config: cfg, targetOwner } }),
+        );
+      }
+      return {
+        ok: true,
+        kind: 'household-link',
+        config: cfg,
+        targetOwner,
+        hasAiKey: Boolean(parsed.gk || loadDeviceGeminiKey()),
+      };
+    } catch {
+      return { ok: false, error: 'Could not read that household sync link. Please copy the full link.' };
+    }
+  }
+
+  // Raw Gemini / AI Studio key fallback (AQ.Ab8... or AIza...)
+  if (trimmed.startsWith('AQ.') || trimmed.startsWith('AIza') || (trimmed.length >= 24 && !/\s/.test(trimmed))) {
+    saveDeviceGeminiKey(trimmed);
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('vc:pairing-updated', { detail: { apiKeyOnly: true } }));
+    }
+    return { ok: true, kind: 'api-key', hasAiKey: true };
+  }
+
+  return {
+    ok: false,
+    error: 'Please paste your full private household sync link (with #vc-sync=...) or your Gemini API key.',
+  };
+}
+
 export async function fetchEmailToClosetFeed(): Promise<ClosetItem[]> {
   const feedUrl = loadEmailFeedUrl();
   if (!feedUrl) return [];

@@ -360,6 +360,23 @@ export const App: React.FC = () => {
     [applyRemoteHouseholdDocs, triggerSavedIndicator],
   );
 
+  // Sync live household config immediately when paired via inline banner or Settings paste box
+  useEffect(() => {
+    const onPairingUpdated = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ config?: CloudSyncConfig; targetOwner?: OwnerId }>)
+        .detail;
+      if (detail?.config) {
+        syncCfgRef.current = detail.config;
+        setSyncConfig(detail.config);
+        void runFullSyncNow(detail.config);
+      } else if (syncCfgRef.current?.enabled) {
+        void runFullSyncNow(undefined, true);
+      }
+    };
+    window.addEventListener('vc:pairing-updated', onPairingUpdated);
+    return () => window.removeEventListener('vc:pairing-updated', onPairingUpdated);
+  }, [runFullSyncNow]);
+
   const updateOverlay = useCallback(
     (updater: (prev: PersistentAppOverlay) => PersistentAppOverlay, syncRemote = true) => {
       setOverlay((prev) => {

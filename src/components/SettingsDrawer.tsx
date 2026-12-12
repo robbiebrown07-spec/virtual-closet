@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import type { ApiHealthStatus, ClosetStoreData, OwnerId } from '../types';
 import {
+  applyPairingInput,
   buildSyncPairingUrl,
   loadDeviceGeminiKey,
   saveDeviceGeminiKey,
@@ -72,6 +73,7 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
   onClose,
 }) => {
   const [apiKeyInput, setApiKeyInput] = useState('');
+  const [pairLinkInput, setPairLinkInput] = useState('');
   const [gistTokenInput, setGistTokenInput] = useState('');
   const [savingKey, setSavingKey] = useState(false);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
@@ -251,21 +253,58 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
             </p>
 
             {!syncConfig?.enabled ? (
-              <div>
-                <button
-                  type="button"
-                  className="btn btn--sm btn--primary"
-                  disabled={syncBusy}
-                  data-testid="enable-sync-btn"
-                  onClick={async () => {
-                    const cfg = await onEnableSync();
-                    setStatusMsg("Cross-phone sync is ON! Tap 'Send Sync Link to Briar' below to pair her phone.");
-                    void cfg;
-                  }}
-                >
-                  <Link2 size={14} />
-                  <span>{syncBusy ? 'Starting Sync...' : 'Turn On Cross-Phone Sync'}</span>
-                </button>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                <div>
+                  <button
+                    type="button"
+                    className="btn btn--sm btn--primary"
+                    disabled={syncBusy}
+                    data-testid="enable-sync-btn"
+                    onClick={async () => {
+                      const cfg = await onEnableSync();
+                      setStatusMsg("Cross-phone sync is ON! Tap 'Send Sync Link to Briar' below to pair her phone.");
+                      void cfg;
+                    }}
+                  >
+                    <Link2 size={14} />
+                    <span>{syncBusy ? 'Starting Sync...' : 'Turn On Cross-Phone Sync'}</span>
+                  </button>
+                </div>
+
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                  <span style={{ fontSize: 12, color: 'var(--ink-2)' }}>
+                    Already have a private household sync link (or setting up a Home Screen app)? Paste it once below:
+                  </span>
+                  <div style={{ display: 'flex', gap: 8 }}>
+                    <input
+                      type="password"
+                      style={{ flex: 1, fontSize: 12.5 }}
+                      value={pairLinkInput}
+                      onChange={(e) => setPairLinkInput(e.target.value)}
+                      placeholder="Paste private household link (#vc-sync=...)..."
+                    />
+                    <button
+                      type="button"
+                      className="btn btn--sm btn--primary"
+                      disabled={!pairLinkInput.trim() || syncBusy}
+                      onClick={() => {
+                        const res = applyPairingInput(pairLinkInput);
+                        if (!res.ok) {
+                          setStatusMsg(res.error);
+                          return;
+                        }
+                        setPairLinkInput('');
+                        setStatusMsg(
+                          res.kind === 'household-link'
+                            ? 'Paired this device! Household sync and live AI try-on are now ready.'
+                            : 'Saved your Gemini AI key on this device!',
+                        );
+                      }}
+                    >
+                      Connect
+                    </button>
+                  </div>
+                </div>
               </div>
             ) : (
               <>

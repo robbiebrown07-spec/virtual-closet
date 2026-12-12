@@ -31,7 +31,7 @@ import {
   type BuilderFormalityChoice,
   type BuilderWarmthChoice,
 } from '../lib/builder-ai';
-import { loadDeviceGeminiKey } from '../lib/cloud-sync';
+import { applyPairingInput, loadDeviceGeminiKey } from '../lib/cloud-sync';
 import { scoreItemCompatibility } from '../lib/compatibility';
 import {
   computeAiTryOnCacheKey,
@@ -166,6 +166,8 @@ export const TryOn3DView: React.FC<TryOn3DViewProps> = ({
     text: string;
     needsKey?: boolean;
   } | null>(null);
+  const [pairInput, setPairInput] = useState('');
+  const [pairErr, setPairErr] = useState<string | null>(null);
 
   const [avatarOutOfView, setAvatarOutOfView] = useState<boolean>(false);
   const [topbarBottom, setTopbarBottom] = useState<number>(96);
@@ -421,7 +423,7 @@ export const TryOn3DView: React.FC<TryOn3DViewProps> = ({
         if (err instanceof GeminiQuotaOrKeyError) {
           setRenderNotice({
             text: err.message,
-            needsKey: false,
+            needsKey: err.isMissingKey,
           });
         } else {
           setRenderNotice({
@@ -1505,16 +1507,66 @@ export const TryOn3DView: React.FC<TryOn3DViewProps> = ({
             <div
               style={{
                 marginTop: 10,
-                padding: '9px 11px',
+                padding: '10px 12px',
                 borderRadius: 12,
                 background: '#fef7e0',
                 border: '1px solid #fde293',
                 color: '#3c4043',
                 fontSize: 12,
                 lineHeight: 1.4,
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 8,
               }}
             >
               <span>{renderNotice.text}</span>
+              {renderNotice.needsKey && (
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    const res = applyPairingInput(pairInput);
+                    if (!res.ok) {
+                      setPairErr(res.error);
+                      return;
+                    }
+                    setPairErr(null);
+                    setPairInput('');
+                    setRenderNotice(null);
+                    void triggerLiveTryOnRender(true);
+                  }}
+                  style={{ display: 'flex', gap: 6, alignItems: 'center' }}
+                >
+                  <input
+                    type="password"
+                    value={pairInput}
+                    onChange={(e) => {
+                      setPairInput(e.target.value);
+                      if (pairErr) setPairErr(null);
+                    }}
+                    placeholder="Paste private household link or AI key…"
+                    style={{
+                      flex: 1,
+                      minWidth: 0,
+                      height: 32,
+                      padding: '0 10px',
+                      borderRadius: 8,
+                      border: '1px solid var(--line-strong)',
+                      background: '#ffffff',
+                      fontSize: 12,
+                      color: 'var(--ink)',
+                    }}
+                  />
+                  <button
+                    type="submit"
+                    className="btn btn--sm btn--primary"
+                    disabled={!pairInput.trim()}
+                    style={{ height: 32, padding: '0 10px', fontSize: 11.5, flexShrink: 0 }}
+                  >
+                    Connect
+                  </button>
+                </form>
+              )}
+              {pairErr && <span style={{ fontSize: 11.5, color: '#c5221f' }}>{pairErr}</span>}
             </div>
           )}
         </div>
