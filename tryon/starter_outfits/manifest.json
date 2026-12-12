@@ -4193,6 +4193,76 @@
       "imageUrl": "tryon/items/briar-9632.webp"
     },
     {
+      "id": "item-briar-9633",
+      "itemId": "briar-9633",
+      "owner": "briar",
+      "title": "Ghanda Colorblock Corduroy Cuffed Shorts",
+      "slots": {
+        "bottom": "briar-9633"
+      },
+      "styling": {},
+      "imageUrl": "tryon/items/briar-9633.webp",
+      "ponytailImageUrl": "tryon/items/briar-9633_pony.webp"
+    },
+    {
+      "id": "item-briar-9634",
+      "itemId": "briar-9634",
+      "owner": "briar",
+      "title": "Gap Dark Brown Embroidered Seashell Skort",
+      "slots": {
+        "bottom": "briar-9634"
+      },
+      "styling": {},
+      "imageUrl": "tryon/items/briar-9634.webp",
+      "ponytailImageUrl": "tryon/items/briar-9634_pony.webp"
+    },
+    {
+      "id": "item-briar-9635",
+      "itemId": "briar-9635",
+      "owner": "briar",
+      "title": "Zara Sheer Rust Spotted Long-Sleeve Mesh Top",
+      "slots": {
+        "top": "briar-9635"
+      },
+      "styling": {},
+      "imageUrl": "tryon/items/briar-9635.webp"
+    },
+    {
+      "id": "item-briar-9636",
+      "itemId": "briar-9636",
+      "owner": "briar",
+      "title": "Uniqlo Dark Olive Sleeveless Crewneck Top",
+      "slots": {
+        "top": "briar-9636"
+      },
+      "styling": {},
+      "imageUrl": "tryon/items/briar-9636.webp"
+    },
+    {
+      "id": "item-briar-9637",
+      "itemId": "briar-9637",
+      "owner": "briar",
+      "title": "Coral & White Striped Tie-Waist Wrap Midi Skirt",
+      "slots": {
+        "bottom": "briar-9637"
+      },
+      "styling": {},
+      "imageUrl": "tryon/items/briar-9637.webp",
+      "ponytailImageUrl": "tryon/items/briar-9637_pony.webp"
+    },
+    {
+      "id": "item-briar-9638",
+      "itemId": "briar-9638",
+      "owner": "briar",
+      "title": "Brown & White Gingham Drawstring Linen Shorts",
+      "slots": {
+        "bottom": "briar-9638"
+      },
+      "styling": {},
+      "imageUrl": "tryon/items/briar-9638.webp",
+      "ponytailImageUrl": "tryon/items/briar-9638_pony.webp"
+    },
+    {
       "id": "item-briar-cap-8773",
       "itemId": "briar-cap-8773",
       "owner": "briar",
