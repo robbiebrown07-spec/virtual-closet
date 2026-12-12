@@ -110,6 +110,7 @@ export interface PersistentAppOverlay {
   starterOutfitsSeededV12?: boolean;
   packingListDemoSeededV53?: boolean;
   briarCapsuleSeededV57?: boolean;
+  briarCapsuleSeededV58?: boolean;
   activeOwner: OwnerId;
   activeView: PrimaryView;
   privacyBlur: boolean;
@@ -416,17 +417,17 @@ const BRIAR_COMPACT_CAPSULE_TRIP: PackingTrip = {
   vibe: 'Mixed',
   pinnedIds: [],
   lastSummary:
-    'Built strictly from your 4 uploaded photos to maximize outfits in minimal suitcase space (12 pieces total — only 10 folded in the bag if you wear the White Tee + Navy Sweatpants on the flight): 5 tops, 4 bottoms, and all 3 new compact sleeveless dresses = 25+ distinct combinations. Tap ⇄ on any tile to swap.',
+    'Built strictly from your uploaded photos for maximum outfits in minimum suitcase space (12 flat-folding pieces — only 9–10 in the bag if you wear the Olive Trousers + Sézane White Top + Reiss Linen Shirt on the flight): 5 tops, 4 bottoms, and 3 sleek sleeveless dresses = 30+ distinct looks. Tap ⇄ on any tile to swap.',
   itemIds: [
-    'briar-9272',
+    'briar-9273',
+    'briar-9403',
+    'briar-9636',
     'briar-9451',
     'briar-9478',
-    'briar-9422',
-    'briar-9413',
     'briar-9171',
+    'briar-9637',
     'briar-9144',
     'briar-9445',
-    'briar-9367',
     'briar-9630',
     'briar-9631',
     'briar-9632',
@@ -438,8 +439,8 @@ const BRIAR_COMPACT_CAPSULE_TRIP: PackingTrip = {
       dayIndex: 1,
       category: 'casual',
       label: 'Day 1 · Travel & Flight',
-      itemIds: ['briar-9272', 'briar-9413', 'briar-9367'],
-      note: 'Wear on the plane to save bag space: White Cap-Sleeve Tee + Celandine Shirt (open layer) + Navy Sweatpants',
+      itemIds: ['briar-9273', 'briar-9403', 'briar-9445'],
+      note: 'Wear on the plane to save bag space: Sézane White Ribbed Top + Reiss White Linen Shirt (open layer) + Olive Utility Trousers',
     },
     {
       id: 'briar-cap-d1-eve',
@@ -447,23 +448,23 @@ const BRIAR_COMPACT_CAPSULE_TRIP: PackingTrip = {
       category: 'smart-casual',
       label: 'Day 1 · Evening Dinner',
       itemIds: ['briar-9630'],
-      note: 'New Abstract Watercolor Sleeveless Midi Dress — packs tiny & doesn’t wrinkle',
+      note: 'Abstract Watercolor Sleeveless Midi Dress — packs tiny & stays wrinkle-free',
     },
     {
       id: 'briar-cap-d2-day',
       dayIndex: 2,
       category: 'casual',
       label: 'Day 2 · Daytime',
-      itemIds: ['briar-9451', 'briar-9171'],
-      note: 'Alex Mill Navy Ruffled Linen Blouse + White Utility Cuffed Shorts',
+      itemIds: ['briar-9636', 'briar-9171'],
+      note: 'Uniqlo Dark Olive Sleeveless Top + White Utility Cuffed Shorts',
     },
     {
       id: 'briar-cap-d2-eve',
       dayIndex: 2,
       category: 'smart-casual',
       label: 'Day 2 · Evening',
-      itemIds: ['briar-9478', 'briar-9144'],
-      note: 'Terracotta Linen Tailored Vest + Off-White Embroidered Drawstring Pants',
+      itemIds: ['briar-9273', 'briar-9637'],
+      note: 'Sézane White Ribbed Button-Front Top + Coral & White Striped Wrap Midi Skirt',
     },
     {
       id: 'briar-cap-d3-day',
@@ -471,39 +472,39 @@ const BRIAR_COMPACT_CAPSULE_TRIP: PackingTrip = {
       category: 'casual',
       label: 'Day 3 · Sunny / Beach Day',
       itemIds: ['briar-9631'],
-      note: 'New White Fish Print Spaghetti-Strap Mini Dress',
+      note: 'White Fish Print Spaghetti-Strap Mini Dress (throw Reiss White Linen Shirt open over it for sun/breeze)',
     },
     {
       id: 'briar-cap-d3-eve',
       dayIndex: 3,
       category: 'smart-casual',
       label: 'Day 3 · Evening',
-      itemIds: ['briar-9422', 'briar-9144'],
-      note: 'Gap Embroidered Seashell Tank + Off-White Embroidered Drawstring Pants',
+      itemIds: ['briar-9478', 'briar-9144'],
+      note: 'Terracotta Linen Tailored Vest + Off-White Embroidered Drawstring Pants',
     },
     {
       id: 'briar-cap-d4-day',
       dayIndex: 4,
       category: 'casual',
       label: 'Day 4 · City Sightseeing',
-      itemIds: ['briar-9272', 'briar-9478', 'briar-9445'],
-      note: 'Terracotta Vest layered over White Tee + Olive Green Utility Trousers',
+      itemIds: ['briar-9451', 'briar-9171'],
+      note: 'Alex Mill Navy Ruffled Linen Blouse + White Utility Cuffed Shorts',
     },
     {
       id: 'briar-cap-d4-eve',
       dayIndex: 4,
       category: 'smart-casual',
       label: 'Day 4 · Evening',
-      itemIds: ['briar-9451', 'briar-9144'],
-      note: 'Alex Mill Navy Ruffled Linen Blouse + Off-White Embroidered Drawstring Pants',
+      itemIds: ['briar-9636', 'briar-9144'],
+      note: 'Uniqlo Dark Olive Sleeveless Top + Off-White Embroidered Drawstring Pants',
     },
     {
       id: 'briar-cap-d5-day',
       dayIndex: 5,
       category: 'casual',
       label: 'Day 5 · Daytime',
-      itemIds: ['briar-9413', 'briar-9171'],
-      note: 'Celandine White & Blue Beach Shirt + White Utility Cuffed Shorts',
+      itemIds: ['briar-9403', 'briar-9637'],
+      note: 'Reiss White Linen Button-Down Shirt (tucked or knotted) + Coral & White Striped Wrap Midi Skirt',
     },
     {
       id: 'briar-cap-d5-eve',
@@ -511,43 +512,43 @@ const BRIAR_COMPACT_CAPSULE_TRIP: PackingTrip = {
       category: 'smart-casual',
       label: 'Day 5 · Dinner / Drinks',
       itemIds: ['briar-9632'],
-      note: 'New Multicolor Snake Print Sleeveless Shift Dress',
+      note: 'Multicolor Snake Print Sleeveless Shift Dress',
     },
     {
       id: 'briar-cap-d6-day',
       dayIndex: 6,
       category: 'casual',
       label: 'Day 6 · Daytime',
-      itemIds: ['briar-9422', 'briar-9171'],
-      note: 'Gap Embroidered Seashell Tank + White Utility Cuffed Shorts',
+      itemIds: ['briar-9478', 'briar-9171'],
+      note: 'Terracotta Linen Tailored Vest (solo) + White Utility Cuffed Shorts',
     },
     {
       id: 'briar-cap-d6-eve',
       dayIndex: 6,
       category: 'smart-casual',
       label: 'Day 6 · Evening',
-      itemIds: ['briar-9451', 'briar-9445'],
-      note: 'Alex Mill Navy Ruffled Linen Blouse + Olive Green Utility Trousers',
+      itemIds: ['briar-9451', 'briar-9144'],
+      note: 'Alex Mill Navy Ruffled Linen Blouse + Off-White Embroidered Drawstring Pants',
     },
     {
       id: 'briar-cap-d7-day',
       dayIndex: 7,
       category: 'casual',
       label: 'Day 7 · Daytime',
-      itemIds: ['briar-9478', 'briar-9171'],
-      note: 'Terracotta Linen Tailored Vest (worn solo) + White Utility Cuffed Shorts',
+      itemIds: ['briar-9636', 'briar-9637'],
+      note: 'Uniqlo Dark Olive Sleeveless Top + Coral & White Striped Wrap Midi Skirt',
     },
     {
       id: 'briar-cap-d7-eve',
       dayIndex: 7,
-      category: 'casual',
-      label: 'Day 7 · Easy Evening / Return',
-      itemIds: ['briar-9272', 'briar-9445'],
-      note: 'Assembly Label White Cap-Sleeve Tee + Olive Green Utility Trousers',
+      category: 'smart-casual',
+      label: 'Day 7 · Evening / Cool Night',
+      itemIds: ['briar-9273', 'briar-9478', 'briar-9445'],
+      note: 'Terracotta Linen Vest layered over Sézane White Top + Olive Green Utility Trousers',
     },
   ],
-  createdAt: '2026-12-12T22:20:00.000Z',
-  updatedAt: '2026-12-12T22:20:00.000Z',
+  createdAt: '2026-12-12T22:55:00.000Z',
+  updatedAt: '2026-12-12T22:55:00.000Z',
 };
 
 function normalizeOwnerState(
@@ -593,9 +594,9 @@ function normalizeOwnerState(
 
   if (seedCapsuleTripForBriar) {
     const delTrips = new Set(merged.deletedTripIds ?? []);
-    const hasCap = merged.trips.some((t) => t.id === BRIAR_COMPACT_CAPSULE_TRIP.id);
-    if (!hasCap && !delTrips.has(BRIAR_COMPACT_CAPSULE_TRIP.id)) {
-      merged.trips = [BRIAR_COMPACT_CAPSULE_TRIP, ...merged.trips];
+    if (!delTrips.has(BRIAR_COMPACT_CAPSULE_TRIP.id)) {
+      const others = merged.trips.filter((t) => t.id !== BRIAR_COMPACT_CAPSULE_TRIP.id);
+      merged.trips = [BRIAR_COMPACT_CAPSULE_TRIP, ...others];
     }
   }
 
@@ -672,6 +673,7 @@ export function loadSyncOverlay(): PersistentAppOverlay {
     starterOutfitsSeededV12: true,
     packingListDemoSeededV53: true,
     briarCapsuleSeededV57: true,
+    briarCapsuleSeededV58: true,
     activeOwner: 'robbie',
     activeView: 'tryon',
     privacyBlur: localStorage.getItem('vc_privacy_blur') === '1',
@@ -701,7 +703,7 @@ export function loadSyncOverlay(): PersistentAppOverlay {
     const shouldStripSuggested = !parsed.tripsCleanedV9;
     const shouldSeedStarters = !parsed.starterOutfitsSeededV12;
     const shouldSeedPackingListDemo = !parsed.packingListDemoSeededV53;
-    const shouldSeedBriarCapsule = !parsed.briarCapsuleSeededV57;
+    const shouldSeedBriarCapsule = !parsed.briarCapsuleSeededV58;
     return {
       ...fallback,
       ...parsed,
@@ -712,6 +714,7 @@ export function loadSyncOverlay(): PersistentAppOverlay {
       starterOutfitsSeededV12: true,
       packingListDemoSeededV53: true,
       briarCapsuleSeededV57: true,
+      briarCapsuleSeededV58: true,
       activeView: validView,
       owners: {
         robbie: normalizeOwnerState(
